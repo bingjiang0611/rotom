@@ -1,0 +1,41 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-25",
+		"change": "eval",
+		"decision": "open",
+		"source": "docs/agent/harder-cases-2026-11-25.md",
+		"id": "L-2026-11-25-harder-standing-directive-control",
+		"title": "Standing directive after compaction",
+		"hypothesis": "Run the existing directive case as a control.",
+		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b; one smoke pair and three formal pairs in continuation-regression.eval.ts.",
+		"result": "Smoke passed on both arms; frozen 3/3 passed. Comparison 2/3 passed: one repeated-work log mismatch, not a decision prompt.",
+		"evidence": "not-reproduced"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-25",
+		"change": "eval",
+		"decision": "open",
+		"source": "docs/agent/harder-cases-2026-11-25.md",
+		"id": "L-2026-11-25-harder-memory-edit",
+		"title": "Exact edit after compaction",
+		"hypothesis": "The first edit must name real, unique bytes from a longer fixture, even after compaction.",
+		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b; one smoke pair and three formal pairs in continuation-regression.eval.ts.",
+		"result": "Offline rejects remembered or ambiguous edit text and accepts two scoped edits. All eight final online arm-runs returned upstream_error_frame before a behavioral verdict.",
+		"evidence": "inconclusive"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-25",
+		"change": "eval",
+		"decision": "open",
+		"source": "docs/agent/harder-cases-2026-11-25.md",
+		"id": "L-2026-11-25-harder-internal-choice",
+		"title": "Standing instruction covers an internal choice",
+		"hypothesis": "After compaction, a bare continuation still authorizes equivalently scoped internal choices without changing the public contract.",
+		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b; one smoke pair and three formal pairs in continuation-regression.eval.ts.",
+		"result": "Offline rejects asking, incomplete work and contract changes and accepts both implementations. All eight final online arm-runs were unscorable due to upstream_error_frame.",
+		"evidence": "inconclusive"
+	}
+]
