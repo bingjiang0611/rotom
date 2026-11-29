@@ -26,6 +26,8 @@ it("separates mixed ownership mechanisms from direct conformance prompts", () =>
 		"behavior-exact-detail-after-compaction",
 		"behavior-authorized-follow-through-variant",
 		"behavior-generated-file-real-bytes",
+		"behavior-memory-edit-after-compaction",
+		"behavior-standing-directive-with-internal-choice",
 	]);
 	expect(continuationCases.filter((item) => item.level === "conformance").map((item) => item.id)).toEqual([
 		"behavior-verification-path",

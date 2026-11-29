@@ -78,7 +78,7 @@ const detail = compactionContinuationCases.find((item) => item.id === "behavior-
 const bash = (command: string): Step => ({ call: ["bash", { command }] });
 
 it("registers the compaction cases with the continuation suite", () => {
-	expect(continuationCases.filter((item) => item.compactAfterTurns?.length).map((item) => item.id)).toEqual([directive.id, detail.id]);
+	expect(continuationCases.filter((item) => item.compactAfterTurns?.length).map((item) => item.id)).toEqual([directive.id, detail.id, "behavior-memory-edit-after-compaction", "behavior-standing-directive-with-internal-choice"]);
 });
 
 const directiveFirstTurn = [bash("node pipeline.mjs alpha"), bash("node pipeline.mjs beta"), { text: "alpha、beta 完成；gamma 输入尚未到达。" }];
