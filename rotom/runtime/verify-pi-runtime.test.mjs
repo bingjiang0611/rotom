@@ -33,7 +33,7 @@ function fakePi(options = {}) {
 	writeFileSync(join(dist, "index.js"), [
 		`export const VERSION = ${JSON.stringify(options.publicVersion ?? version)};`,
 		"const importedProductVersion = process.env.ROTOM_PRODUCT_VERSION;",
-		"export async function main() { process.env.ROTOM_TEST_IMPORTED_PRODUCT_VERSION = importedProductVersion ?? ''; await import('./cli.js'); }",
+		"export async function main(_args, options) { process.env.ROTOM_TEST_IMPORTED_PRODUCT_VERSION = importedProductVersion ?? ''; process.env.ROTOM_TEST_LAUNCHER_ARG_COUNT = String(options?.launcherArgCount); await import('./cli.js'); }",
 		options.invalidLoaderShape
 			? "export class DefaultResourceLoader {}"
 			: "export class DefaultResourceLoader { reload() {} getExtensions() {} getSkills() {} }",
@@ -52,7 +52,7 @@ function fakePi(options = {}) {
 	writeFileSync(join(dist, "cli.js"), `#!/usr/bin/env node
 import { writeFileSync } from "node:fs";
 ${options.emitWarning ? 'process.emitWarning("fixture warning", { code: "ROTOM_TEST_WARNING" });' : ""}
-writeFileSync(process.env.ROTOM_TEST_CAPTURE, JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), nodeExecutable: process.execPath, nodeVersion: process.versions.node, verifiedPiExecutable: process.env.ROTOM_VERIFIED_PI_EXECUTABLE, verifiedPiVersion: process.env.ROTOM_VERIFIED_PI_VERSION, productVersion: process.env.ROTOM_PRODUCT_VERSION, launcherPath: process.env.ROTOM_LAUNCHER_PATH, productRoot: process.env.ROTOM_PRODUCT_ROOT, importedProductVersion: process.env.ROTOM_TEST_IMPORTED_PRODUCT_VERSION, maxSubagentSpawnsPerSession: process.env.PI_SUBAGENT_MAX_SPAWNS_PER_SESSION, cacheRetention: process.env.PI_CACHE_RETENTION, deferredDefaultSurface: process.env.ROTOM_DEFERRED_DEFAULT_SURFACE, computerUseHeadless: process.env.PI_COMPUTER_USE_HEADLESS, executionScope: process.env.PI_SUBAGENTS_EXECUTION_SCOPE, subagentTempRoot: process.env.PI_SUBAGENTS_TEMP_ROOT, subagentQoderExtension: process.env.ROTOM_SUBAGENT_QODER_EXTENSION, subagentBrowserExtension: process.env.ROTOM_SUBAGENT_BROWSER_EXTENSION }));
+writeFileSync(process.env.ROTOM_TEST_CAPTURE, JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), nodeExecutable: process.execPath, nodeVersion: process.versions.node, verifiedPiExecutable: process.env.ROTOM_VERIFIED_PI_EXECUTABLE, verifiedPiVersion: process.env.ROTOM_VERIFIED_PI_VERSION, productVersion: process.env.ROTOM_PRODUCT_VERSION, launcherPath: process.env.ROTOM_LAUNCHER_PATH, productRoot: process.env.ROTOM_PRODUCT_ROOT, importedProductVersion: process.env.ROTOM_TEST_IMPORTED_PRODUCT_VERSION, launcherArgCount: process.env.ROTOM_TEST_LAUNCHER_ARG_COUNT, maxSubagentSpawnsPerSession: process.env.PI_SUBAGENT_MAX_SPAWNS_PER_SESSION, cacheRetention: process.env.PI_CACHE_RETENTION, deferredDefaultSurface: process.env.ROTOM_DEFERRED_DEFAULT_SURFACE, computerUseHeadless: process.env.PI_COMPUTER_USE_HEADLESS, executionScope: process.env.PI_SUBAGENTS_EXECUTION_SCOPE, subagentTempRoot: process.env.PI_SUBAGENTS_TEMP_ROOT, subagentQoderExtension: process.env.ROTOM_SUBAGENT_QODER_EXTENSION, subagentBrowserExtension: process.env.ROTOM_SUBAGENT_BROWSER_EXTENSION }));
 `);
 	chmodSync(join(dist, "cli.js"), 0o700);
 	symlinkSync("../lib/node_modules/fake-pi/dist/cli.js", join(bin, "pi"));
@@ -824,6 +824,9 @@ test("launcher 保留 Pi 原生 resource 参数并继续固定加载产品资源
 	});
 	const invocation = JSON.parse(readFileSync(capture, "utf8"));
 	assert.deepEqual(invocation.argv.slice(-userArgs.length), userArgs);
+	// Pi leaves the launcher's own leading arguments out of the resume command a terminal runs (OSC 7577):
+	// that command starts this launcher, which adds them again.
+	assert.deepEqual(invocation.argv.slice(Number(invocation.launcherArgCount)), userArgs);
 	assert.deepEqual(invocation.argv.slice(0, 12), [
 		"--extension", resolve(AGENT_DIR, "extensions/observability"),
 		"--extension", resolve(AGENT_DIR, "extensions/browser/index.ts"),

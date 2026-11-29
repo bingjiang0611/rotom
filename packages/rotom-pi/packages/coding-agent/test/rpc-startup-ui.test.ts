@@ -48,6 +48,9 @@ describe("RPC startup extension UI", () => {
 		const failure = new Error("Extension startup failed");
 		const host = {
 			session: {
+				// Pi 1.7 subscribes before binding, so session_start events reach the client.
+				subscribe: vi.fn(() => () => {}),
+				agent: { subscribe: vi.fn(() => () => {}) },
 				bindExtensions: vi.fn(async () => {
 					throw failure;
 				}),

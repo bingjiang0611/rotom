@@ -92,7 +92,7 @@ export class RotomHeader implements Component {
 		for (const resource of this.resources ?? []) resource.invalidate();
 	}
 
-	private renderResources(width: number): string[] {
+	private renderResources(width: number): readonly string[] {
 		if (!this.resources?.length) {
 			return new Text(
 				theme.fg("dim", this.resources ? "No context, skills or extensions" : "Loading resources…"),

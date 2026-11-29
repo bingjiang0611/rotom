@@ -134,14 +134,16 @@ function productRuntimeArgs(agentDir) {
 	return args;
 }
 
-async function runPi(verified, args) {
+async function runPi(verified, args, launcherArgCount = 0) {
 	process.argv = [process.execPath, verified.executable, ...args];
 	process.title = "pi";
 	process.env.PI_CODING_AGENT = "true";
 	process.env.AI_AGENT = "pi";
 	// Preserve Node diagnostics. No warning currently has evidence warranting suppression.
 	const runtime = await import(pathToFileURL(verified.runtimeEntry).href);
-	await runtime.main(args);
+	// The product's own leading arguments stay out of the resume command a terminal runs (OSC 7577):
+	// that command starts this launcher, which adds them again.
+	await runtime.main(args, { launcherArgCount });
 }
 
 export async function launchRuntime(rawArgs = process.argv.slice(2)) {
@@ -221,7 +223,8 @@ export async function launchRuntime(rawArgs = process.argv.slice(2)) {
 	process.env.ROTOM_SUBAGENT_BROWSER_EXTENSION = resolve(agentDir, "extensions/browser/index.ts");
 	await initializeSubagentStore(agentDir);
 	const herdrArgs = options.herdrExtension ? ["--extension", options.herdrExtension] : [];
-	await runPi(verified, [...productRuntimeArgs(agentDir), ...herdrArgs, ...options.userArgs]);
+	const launcherArgs = [...productRuntimeArgs(agentDir), ...herdrArgs];
+	await runPi(verified, [...launcherArgs, ...options.userArgs], launcherArgs.length);
 }
 
 const invokedPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => undefined) : undefined;

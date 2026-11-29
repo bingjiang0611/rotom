@@ -12,6 +12,7 @@ test("fork npm environment keeps explicit proxy settings without inheriting unre
 			PATH: "/bin",
 			HTTPS_PROXY: "https://proxy.example",
 			NO_PROXY: "localhost",
+			NODE_EXTRA_CA_CERTS: "/etc/proxy-ca.pem",
 			https_proxy: "https://ignored.example",
 			TOKEN: "secret",
 		}),
@@ -25,6 +26,7 @@ test("fork npm environment keeps explicit proxy settings without inheriting unre
 			PI_TELEMETRY: "0",
 			HTTPS_PROXY: "https://proxy.example",
 			NO_PROXY: "localhost",
+			NODE_EXTRA_CA_CERTS: "/etc/proxy-ca.pem",
 		},
 	);
 });

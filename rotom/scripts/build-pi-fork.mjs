@@ -10,7 +10,8 @@ const repository = resolve(import.meta.dirname, "../..");
 const source = resolve(repository, "packages/rotom-pi");
 const runtime = resolve(repository, "rotom/runtime/pi");
 const skipped = new Set(["node_modules", "dist", ".git", "coverage", ".DS_Store"]);
-const PROXY_ENVIRONMENT = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+// NODE_EXTRA_CA_CERTS belongs with the proxy: a proxy that re-terminates TLS is unusable without its CA.
+const PROXY_ENVIRONMENT = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"];
 
 export async function sourceFiles(root = source, prefix = "") {
 	if (root === source && prefix === "") {

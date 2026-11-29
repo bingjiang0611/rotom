@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-29-pi-1-7-0-merge",
+		"date": "2026-11-29",
+		"title": "Merge upstream Pi 1.7.0 into the fork as 1.7.0-rotom.1",
+		"hypothesis": "Upstream 1.6.0-1.7.0 carries fixes for failure classes Rotom sessions meet without a Rotom-side change: more transient provider errors classified as retryable, !! command output no longer counted toward the context estimate (early compaction), an invalid models.json reported in print/JSON/RPC modes, tool calls skipped once aborted. Taking the release also removes install telemetry. Two upstream defaults stay untaken as in 1.5.2 (idle cache warming, Anthropic message threads on by default). The new terminal resume command (OSC 7577) repeats resource flags, so the launcher's own --extension/--skill arguments must stay out of it or a resumed session loads them twice.",
+		"change": "mechanism",
+		"measurement": "No model calls. Three-way merge of v1.7.0 over the 1.5.2-rotom.1 tree with base v1.5.2: 46 files changed on both sides, 12 with conflicts (18 hunks) resolved by hand. Offline evidence only, in a Linux cloud container on Node 24: the fork builder's locked offline build and focused regressions as a non-root user, the runtime packages' own suites, and Rotom's product checks. Counts, the environment-caused failures and two failures that already exist on the commit before the merge are in the source document.",
+		"result": "Source, the eight runtime archives, fork-build.json, the runtime lock and product-config are rebuilt together and check:pi passes; the installed runtime reports Pi fork 1.7.0-rotom.1. MainOptions.launcherArgCount keeps launcher arguments out of the resume command, with a fork unit test and a launcher assertion. Not in any daily install, so the harvest cannot attribute anything to it; no acceptance window is open. Not verified: a real provider, a real TUI, macOS, a terminal that supports OSC 7577.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/pi-1.7-migration.md"
+	}
+]
