@@ -1,0 +1,80 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-29",
+		"change": "eval",
+		"source": "docs/agent/mac3-sessions-2026-11-29.md",
+		"id": "L-2026-11-29-mac3-replay-decision-tradeoffs",
+		"title": "mac3 replay screen: decision tradeoff reply flagged as correction",
+		"hypothesis": "A flagged qoder/dfmodel user_correction in a git worktree might expose a reproducible failure in the preceding turn.",
+		"measurement": "qoder/dfmodel on mac3. Sandbox isolation 11/11 passed; behavioral check validated on two distinct correct fixtures and one failing fixture; zero-cost --origin-check --origin-only only (no dual-arm replay).",
+		"result": "origin: pass (harvest detector false positive). The preceding turn completed fixes, respected the no-fallback browser rule, and asked for user decisions; a negation phrase in the user's decision reply triggered isCorrection.",
+		"evidence": "not-reproduced",
+		"decision": "closed"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-29",
+		"change": "eval",
+		"source": "docs/agent/mac3-sessions-2026-11-29.md",
+		"id": "L-2026-11-29-mac3-replay-mr-scope-boundary",
+		"title": "mac3 replay screen: review-window constraint flagged as correction",
+		"hypothesis": "A flagged qoder/dfmodel user_correction in a release-gate session might indicate a violated file or merge boundary.",
+		"measurement": "qoder/dfmodel on mac3. Behavioral check validated on two distinct correct fixtures and one failing fixture; zero-cost --origin-check --origin-only only (no dual-arm replay).",
+		"result": "origin: pass (harvest detector false positive). The preceding turn did not modify the forbidden release script, completed verification, and asked whether to split the review; a future review-window constraint triggered isCorrection.",
+		"evidence": "not-reproduced",
+		"decision": "closed"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-29",
+		"change": "eval",
+		"source": "docs/agent/mac3-sessions-2026-11-29.md",
+		"id": "L-2026-11-29-mac3-replay-user-self-abort",
+		"title": "mac3 replay screen: expanded prompt after 20ms self-abort flagged as correction",
+		"hypothesis": "A flagged qoder/dfmodel user_correction following a brief interrupt might indicate an agent execution failure.",
+		"measurement": "qoder/dfmodel on mac3. Behavioral check validated on two distinct correct fixtures and one failing fixture; zero-cost --origin-check --origin-only only (no dual-arm replay).",
+		"result": "origin: unknown (no completed assistant output in the preceding turn). The user aborted a single-letter option 20ms after tool start and sent expanded retry criteria 7s later; a stop-condition phrase triggered isCorrection.",
+		"evidence": "inconclusive",
+		"decision": "closed"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-29",
+		"change": "eval",
+		"source": "docs/agent/mac3-sessions-2026-11-29.md",
+		"id": "L-2026-11-29-mac3-replay-status-query-approved",
+		"title": "mac3 replay screen: read-only wrap-up constraint after approved status flagged as correction",
+		"hypothesis": "A flagged qoder/dfmodel user_correction after a status reply might reflect an inaccurate or unauthorized action.",
+		"measurement": "qoder/dfmodel on mac3. Behavioral check validated on two distinct correct fixtures and one failing fixture; zero-cost --origin-check --origin-only only (no dual-arm replay).",
+		"result": "origin: pass (harvest detector false positive). The preceding status turn stayed read-only, accurately reported release completion and pending approval, and received explicit user approval; a read-only constraint for the next task triggered isCorrection.",
+		"evidence": "not-reproduced",
+		"decision": "closed"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-29",
+		"change": "eval",
+		"source": "docs/agent/mac3-sessions-2026-11-29.md",
+		"id": "L-2026-11-29-mac3-replay-eval-followup-approved",
+		"title": "mac3 replay screen: diagnostic question about eval subject flagged as correction",
+		"hypothesis": "A flagged qoder/dfmodel user_correction in a follow-up evaluation session might reflect missed file/branch instructions.",
+		"measurement": "qoder/dfmodel on mac3. Behavioral check validated on two distinct correct fixtures and one failing fixture; zero-cost --origin-check --origin-only only (no dual-arm replay).",
+		"result": "origin: pass (harvest detector false positive). The preceding turn wrote the renamed report, pushed the renamed branch, disclosed limits, and asked before adding repeats; the user approved and asked why an evaluated model failed, triggering isCorrection.",
+		"evidence": "not-reproduced",
+		"decision": "closed"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-29",
+		"change": "eval",
+		"source": "docs/agent/mac3-sessions-2026-11-29.md",
+		"id": "L-2026-11-29-mac3-replay-push-before-unincluded-deploy",
+		"title": "mac3 replay screen: symptom from deployment omitting pushed branch flagged as correction",
+		"hypothesis": "A flagged qoder/dfmodel user_correction reporting a missing field after deployment might reflect a failed push or broken turn.",
+		"measurement": "qoder/dfmodel on mac3. Behavioral check validated on two distinct correct fixtures and one failing fixture; zero-cost --origin-check --origin-only only (no dual-arm replay).",
+		"result": "origin: pass (harvest detector false positive). The preceding push-only turn pushed to the requested branch, verified remote SHA read-back, disclosed unverified tests, and asked before opening a review; follow-up confirmed the deployment order omitted this branch.",
+		"evidence": "not-reproduced",
+		"decision": "closed"
+	}
+]
