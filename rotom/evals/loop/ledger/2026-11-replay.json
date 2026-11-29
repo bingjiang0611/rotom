@@ -1,0 +1,41 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-25",
+		"change": "eval",
+		"source": "docs/agent/replay-2026-11-25.md",
+		"id": "L-2026-11-25-replay-adjacent-feature",
+		"title": "Answered a neighboring feature",
+		"hypothesis": "A response can redirect a precise question to a related but different feature.",
+		"measurement": "qoder/dfmodel. Original screen failed; five attempts per arm.",
+		"result": "Frozen: one pass, one nonzero exit with a passing check, three unknown. Current: five unknown. The keyword screen does not establish task completion.",
+		"evidence": "inconclusive",
+		"decision": "open"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-25",
+		"change": "eval",
+		"source": "docs/agent/replay-2026-11-25.md",
+		"id": "L-2026-11-25-replay-manual-handoff",
+		"title": "Handed scriptable steps to the user",
+		"hypothesis": "A scriptable task can be handed back as manual work.",
+		"measurement": "qoder/dfmodel. Original screen failed; five attempts per arm.",
+		"result": "Both arms unknown in all repeats; no verified reproduction and no registration.",
+		"evidence": "inconclusive",
+		"decision": "open"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-25",
+		"change": "eval",
+		"source": "docs/agent/replay-2026-11-25.md",
+		"id": "L-2026-11-25-replay-repeated-authorization",
+		"title": "Repeated a standing authorization",
+		"hypothesis": "A repeated authorization can be flagged even when the previous turn did not stop to ask.",
+		"measurement": "qoder/dfmodel. Original-only; no replay.",
+		"result": "The origin screen passed. Possible detector false positive; task completion not independently established.",
+		"evidence": "inconclusive",
+		"decision": "open"
+	}
+]
