@@ -1,0 +1,109 @@
+/**
+ * The case catalog: the registry must agree with the case sources and the gate manifest, and
+ * the report must take gate stages from the manifest and samples from the loop's model only.
+ * No model and no network.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildCatalog, checkCatalog, parseCatalog, renderCatalog, scanCaseIds, type Catalog } from "../src/loop/catalog.ts";
+import { parseGateManifest, type GateCase } from "../src/loop/gate.ts";
+import type { GateRecord } from "../src/loop/records.ts";
+
+const evalsRoot = resolve(import.meta.dirname, "..");
+const read = (path: string) => readFileSync(resolve(evalsRoot, path), "utf8");
+
+const gateCase = (caseId: string, extra: Partial<GateCase> = {}): GateCase => ({
+	suite: "cases/demo.eval.ts",
+	caseId,
+	role: "reproduced",
+	enableEnv: "ROTOM_EVAL_CONTINUATION",
+	caseEnv: "ROTOM_EVAL_CONTINUATION_CASE",
+	repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS",
+	ledger: "L-2026-11-30-example",
+	...extra,
+});
+const manifest = (cases: GateCase[], replays: { id: string; kind: "replay"; mechanism: string }[] = []) =>
+	parseGateManifest(JSON.stringify({ schema: "rotom-loop-gate/v1", model: { provider: "qoder", model: "dfmodel" }, repeats: 3, cases, ...(replays.length > 0 ? { replays } : {}) }));
+
+const catalog = (cases: Catalog["cases"], replays: Catalog["replays"] = []): Catalog => parseCatalog(JSON.stringify({
+	schema: "rotom-loop-catalog/v1",
+	targets: { climbProven: 3, keepMax: 10, holdoutPerClimb: 1 },
+	families: { authorization: "授权与续跑", tools: "工具使用", verification: "验证与证据" },
+	suites: [{ id: "demo", family: "authorization", sources: ["src/demo.ts"], loop: true, notCases: ["s-1"] }, { id: "other", family: "tools", sources: ["cases/other.eval.ts"] }],
+	cases,
+	replays,
+}));
+
+const sources: Record<string, string> = {
+	"src/demo.ts": `const a = { id: "climb-case" }; const b = { id: "keep-case" }; const c = { id: "spare-case" }; const fixture = { id: "s-1" };`,
+	"cases/other.eval.ts": `task("tool-case", {});`,
+};
+
+describe("loop catalog", () => {
+	it("agrees with the checked-in case sources and gate manifest", () => {
+		const registry = parseCatalog(read("loop/catalog.json"));
+		expect(checkCatalog(registry, parseGateManifest(read("loop/gate.json")), read)).toEqual([]);
+	});
+
+	it("scans id fields and task builders, each id once", () => {
+		expect(scanCaseIds(`{ id: "a-1" } { id: "a-1" } task("b-2", x) { provider, id: model } scenario: { id: "c" }`)).toEqual(["a-1", "b-2", "c"]);
+	});
+
+	it("names every disagreement between the registry, the code and the manifest", () => {
+		const registry = catalog([
+			{ suite: "demo", id: "climb-case", title: "爬坡", status: "untested" },
+			{ suite: "demo", id: "spare-case", title: "备用" },
+			{ suite: "demo", id: "gone-case", title: "已删", status: "untested" },
+		], [{ id: "replay-unregistered", title: "回放", family: "verification", status: "not-reproduced" }]);
+		const problems = checkCatalog(registry, manifest([gateCase("climb-case"), gateCase("keep-case", { role: "control" })], [{ id: "replay-known", kind: "replay", mechanism: "m" }]), (path) => sources[path]!);
+		expect(problems).toEqual([
+			"demo/keep-case is in the code but not in the catalog",
+			"demo/gone-case is in the catalog but not in the code",
+			"other/tool-case is in the code but not in the catalog",
+			"gate case keep-case is not in the catalog under demo",
+			"demo/climb-case is a gate case; its stage comes from gate.json, so the catalog must not state a status",
+			"demo/spare-case needs a status",
+			"replay replay-unregistered is not registered in gate.json",
+			"gate.json replay replay-known is not in the catalog",
+		]);
+	});
+
+	it("refuses an unknown status, family or suite", () => {
+		expect(() => catalog([{ suite: "demo", id: "x", title: "t", status: "done" as never }])).toThrow(/unknown status done/u);
+		expect(() => catalog([{ suite: "demo", id: "x", title: "t", family: "misc", status: "untested" }])).toThrow(/unknown family misc/u);
+		expect(() => catalog([{ suite: "nowhere", id: "x", title: "t", status: "untested" }])).toThrow(/unknown suite nowhere/u);
+	});
+
+	it("takes gate stages from the manifest and counts samples on the loop's model only", () => {
+		const registry = catalog([
+			{ suite: "demo", id: "climb-case", title: "爬坡" },
+			{ suite: "demo", id: "keep-case", title: "保持" },
+			{ suite: "demo", id: "variant-case", title: "留出", origin: "variant" },
+			{ suite: "demo", id: "spare-case", title: "备用", status: "not-reproduced", evidence: "基线 3/3 通过", source: "L-2026-11-30-spare" },
+			{ suite: "other", id: "tool-case", title: "工具", status: "untested" },
+		]);
+		const gate = manifest([
+			gateCase("climb-case", { reproduction: [{ model: "qoder/dfmodel", verdict: "reproduced", detail: "2/3" }] }),
+			gateCase("keep-case", { role: "control" }),
+			gateCase("variant-case", { split: "holdout", variantOf: "climb-case", reproduction: [{ model: "qoder/dfmodel", verdict: "flaky-candidate", detail: "1/3" }] }),
+		]);
+		const sample = (caseId: string, model: string, baselinePass: number, candidatePass: number) => ({ caseId, role: "reproduced" as const, model, verdict: "held" as const, pairs: 3, expectedPairs: 3, baselinePass, candidatePass });
+		const records: GateRecord[] = [
+			{ schema: "rotom-loop-gate-record/v1", machine: "mac1", runId: "gate-1", recordedAt: "2026-11-25T01:00:00.000Z", baseline: { commit: "a", productId: "p" }, candidate: { commit: "b", productId: "q" }, cases: [sample("climb-case", "qoder/dfmodel", 1, 3), sample("climb-case", "openai-codex/gpt-6.1-sol", 3, 3)] },
+			{ schema: "rotom-loop-gate-record/v1", machine: "mac3", runId: "gate-2", recordedAt: "2026-11-26T01:00:00.000Z", baseline: { commit: "a", productId: "p" }, candidate: { commit: "b", productId: "q" }, cases: [sample("climb-case", "qoder/dfmodel", 0, 2), sample("keep-case", "qoder/dfmodel", 3, 3)] },
+		];
+		const ledger = [{ title: "spare-case recheck", measurement: "", result: "not spare-case-variant" }] as never;
+		const report = buildCatalog({ catalog: registry, manifest: gate, records, ledger, now: new Date("2026-11-30T00:00:00Z") });
+		const row = (id: string) => report.rows.find((item) => item.id === id)!;
+		expect(row("climb-case")).toMatchObject({ stage: "climb", inGate: true, runs: 2, pairs: 6, baselineFail: 5, candidateFail: 1, lastRun: "2026-11-26", machines: "mac1 mac3", source: "L-2026-11-30-example" });
+		expect(row("keep-case")).toMatchObject({ stage: "keep", runs: 1, baselineFail: 0 });
+		expect(row("variant-case")).toMatchObject({ stage: "holdout", variantOf: "climb-case", origin: "variant", runs: 0, lastRun: null });
+		expect(row("spare-case")).toMatchObject({ stage: "not-reproduced", inGate: false, evidence: "基线 3/3 通过", ledgerMentions: 1, family: "authorization" });
+		expect(row("tool-case")).toMatchObject({ stage: "untested", family: "tools", familyName: "工具使用" });
+		expect(report.level).toMatchObject({ cases: 5, modelTested: 4, baselineTested: 4, inGate: 3, discriminating: 1, climbProven: 1, keep: 1, keepCandidates: 1, holdout: 1, gatePairs: 9, gateRuns: 2, machines: ["mac1", "mac3"], lastGate: "2026-11-26" });
+		expect(report.families.find((item) => item.family === "authorization")).toMatchObject({ cases: 4, baselineTested: 4, inGate: 3, discriminating: 1 });
+		expect(report.runs.map((item) => `${item.machine}:${item.caseId}`)).toEqual(["mac1:climb-case", "mac3:climb-case", "mac3:keep-case"]);
+		expect(renderCatalog(report)).toContain("discriminating                1 (climb target 3, proven 1)");
+	});
+});

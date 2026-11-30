@@ -9,6 +9,8 @@ import { reportCommand } from "./report-commands.ts";
 import { USAGE } from "./usage.ts";
 import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
+import { buildCatalog, checkCatalog, parseCatalog, renderCatalog } from "./catalog.ts";
+import { readGateRecords } from "./records.ts";
 import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
 import { CLASSIFIER_VERSION, readCache } from "./classifier.ts";
 import { launcherComplete } from "./classifier-cli.ts";
@@ -22,6 +24,7 @@ const repoRoot = resolve(evalsRoot, "../..");
 export const GATE_MANIFEST = join(evalsRoot, "loop", "gate.json");
 export const WEEKLY_CONFIG = join(evalsRoot, "loop", "weekly.json");
 export const LEDGER = join(evalsRoot, "loop", "ledger");
+export const CATALOG = join(evalsRoot, "loop", "catalog.json");
 
 
 function stamp(): string {
@@ -190,6 +193,17 @@ async function main(argv: string[]): Promise<number> {
 		return results.some((item) => item.verdict === "regressed") ? 1 : results.some((item) => item.verdict === "unknown") ? 2 : 0;
 	}
 	if (command === "gate" || command === "gate-pool" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
+	if (command === "catalog") {
+		const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
+		const catalog = parseCatalog(readFileSync(CATALOG, "utf8"));
+		const manifest = parseGateManifest(readFileSync(GATE_MANIFEST, "utf8"));
+		const problems = checkCatalog(catalog, manifest, (path) => readFileSync(join(evalsRoot, path), "utf8"));
+		for (const problem of problems) console.error(`catalog: ${problem}`);
+		if (problems.length > 0) return 1;
+		const report = buildCatalog({ catalog, manifest, records: readGateRecords(evalsRoot), ledger: parseLedgerDir(LEDGER, repoRoot), now: new Date() });
+		process.stdout.write(values.json ? `${JSON.stringify(report, null, "\t")}\n` : renderCatalog(report));
+		return 0;
+	}
 	if (command === "classify-check") {
 		const { values } = parseArgs({ args: rest, options: { labels: { type: "string" }, cache: { type: "string" } } });
 		if (!values.labels) throw new Error("classify-check needs --labels <private label file>");

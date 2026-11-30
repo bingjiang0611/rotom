@@ -31,6 +31,24 @@
 - 留出用例在调修复期间不跑、不看：`gate` 默认跳过，整套件运行（不指定 `ROTOM_EVAL_CONTINUATION_CASE`）也跳过。爬坡用例通过而它的留出变体没有跟着通过，记为过拟合，不标 `improved`。
 - 用例可带自己的 `repeats`；`--repeats N` 覆盖所有用例，`--smoke` 恒为一对。
 
+## 用例台账：`loop catalog`
+
+`gate.json` 只登记进了 gate 的几个用例。全部用例（17 个套件里的 75 个代码用例，加 2 个私有回放）在 `rotom/evals/loop/catalog.json` 统一登记：所属套件、机制族、来源（手写 / harvest / 留出改写 / 回放），以及在 `qoder/dfmodel` 上走到了哪一步。
+
+| 阶段 | 意思 | 写在哪 |
+|---|---|---|
+| `climb` / `climb-flaky` / `keep` / `holdout` | 在 gate 里 | `gate.json`（台账不写 status） |
+| `not-reproduced` | 测过冻结基线，没失败；保持集候补 | 台账，附证据与账本 id |
+| `flaky-candidate` | 测过冻结基线，偶尔失败，未达准入线 | 台账 |
+| `retired` | 曾在 gate，区分不了改进，已移出 | 台账 |
+| `ablation` | 只比过同一版本有/无某机制，没做冻结基线对比 | 台账 |
+| `untested` | 有评分检查，但在 dfmodel 上没有基线记录 | 台账 |
+
+- `npm run loop -- catalog` 打印水位：用例总数、dfmodel 上测过几个、测过冻结基线几个、进 gate 几个、能区分改进几个（爬坡目标 3，建议值）、保持集占用（上限 10），以及各机制族的覆盖。`--json` 输出看板用的数据。
+- 台账与代码必须一致：代码里新增或删掉用例、gate.json 增删用例或回放，而台账没跟着改，`loop catalog` 拒绝运行，`test/loop-catalog.test.ts` 也会让 CI 失败。
+- 用例换阶段（例如测完冻结基线）时，改台账那一行的 `status`、`evidence`、`source`，并写账本条目；进出 gate 仍改 `gate.json`。
+- 台账只放 id、改写过的标题、计数和仓库内路径，不放会话内容。
+
 ## 多台机器
 
 结果统一放在 Git 里：`rotom/evals/loop/results/`。每台机器各写自己的子目录，一次运行一个文件，互不冲突。

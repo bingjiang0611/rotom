@@ -24,6 +24,13 @@ export const USAGE = `Usage: npm run loop -- <command>
       verified, days since the last gate and weekly run, each case's last and pooled
       results, and what is due next. No model calls; "no record" is never printed as 0.
 
+  catalog [--json]
+      Every eval case in one table: its suite, mechanism family, origin and how far it got on
+      the gate model (untested, ablation only, frozen baseline not reproduced, retired, or keep /
+      climb / holdout from loop/gate.json), with committed gate samples and the case-set depth.
+      Stages of cases outside the gate live in loop/catalog.json; the command refuses to run while
+      that registry and the case sources disagree. --json prints the report for the dashboard.
+
   freeze <ref>
       Check out <ref> as a detached worktree under ${defaultLoopDir()}/frozen/<sha>/,
       install its two dependency sets from its own locks and run the gate preflight.
