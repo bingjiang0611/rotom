@@ -126,6 +126,8 @@ export type CatalogRow = {
 	stage: Stage;
 	stageName: string;
 	inGate: boolean;
+	/** A gate case whose frozen baseline fails often enough on the loop's model to show a fix: a proven climb case, or a holdout reproduced there. */
+	discriminating: boolean;
 	variantOf: string | null;
 	evidence: string | null;
 	source: string | null;
@@ -178,18 +180,18 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 	const mentions = (id: string) => ledgerText.filter((text) => new RegExp(`(?<![\\w-])${id}(?![\\w-])`, "u").test(text)).length;
 	const samples = records.flatMap((record) => record.cases.filter((item) => item.model === model).map((item) => ({ record, item })));
 
-	const gateStage = (caseId: string): { stage: Stage; evidence: string | null } => {
+	const gateStage = (caseId: string): { stage: Stage; evidence: string | null; discriminating: boolean } => {
 		const item = gate.get(caseId)!;
 		const own = effectiveModel(item, manifest);
 		const record = (item.reproduction ?? []).find((entry) => entry.model === `${own.provider}/${own.model}`);
 		const stage: Stage = item.split === "holdout" ? "holdout" : item.role === "control" ? "keep" : record?.verdict === "reproduced" ? "climb" : "climb-flaky";
-		return { stage, evidence: record?.detail ?? null };
+		return { stage, evidence: record?.detail ?? null, discriminating: item.role === "reproduced" && record?.verdict === "reproduced" };
 	};
 
 	const rows: CatalogRow[] = [...catalog.cases, ...catalog.replays.map((row) => ({ ...row, suite: "replay" }))].map((row) => {
 		const suite = suites.get(row.suite);
 		const inGate = suite?.loop === true && gate.has(row.id);
-		const { stage, evidence } = inGate ? gateStage(row.id) : { stage: row.status!, evidence: row.evidence ?? null };
+		const { stage, evidence, discriminating } = inGate ? gateStage(row.id) : { stage: row.status!, evidence: row.evidence ?? null, discriminating: false };
 		const family = row.family ?? suite?.family ?? "verification";
 		const own = inGate ? samples.filter(({ item }) => item.caseId === row.id) : [];
 		const pairs = own.reduce((sum, { item }) => sum + item.pairs, 0);
@@ -204,6 +206,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			stage,
 			stageName: STAGES.find((entry) => entry.stage === stage)!.name,
 			inGate,
+			discriminating,
 			variantOf: inGate ? (gate.get(row.id)!.variantOf ?? null) : null,
 			evidence,
 			source: inGate ? gate.get(row.id)!.ledger : (row.source ?? null),
@@ -218,7 +221,6 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 	});
 
 	const count = (stage: Stage) => rows.filter((row) => row.stage === stage).length;
-	const discriminating = (row: CatalogRow) => row.stage === "climb" || (row.stage === "holdout" && gate.get(row.id)?.reproduction?.some((entry) => entry.model === model && entry.verdict === "reproduced") === true);
 	const familyIds = Object.keys(catalog.families);
 	const gateSamples = samples.filter(({ item }) => gate.has(item.caseId));
 	return {
@@ -229,7 +231,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 		stages: STAGES.map((entry) => ({ ...entry, count: count(entry.stage) })),
 		families: familyIds.map((family) => {
 			const own = rows.filter((row) => row.family === family);
-			return { family, name: catalog.families[family]!, cases: own.length, baselineTested: own.filter((row) => BASELINE_TESTED.has(row.stage)).length, inGate: own.filter((row) => row.inGate).length, discriminating: own.filter(discriminating).length };
+			return { family, name: catalog.families[family]!, cases: own.length, baselineTested: own.filter((row) => BASELINE_TESTED.has(row.stage)).length, inGate: own.filter((row) => row.inGate).length, discriminating: own.filter((row) => row.discriminating).length };
 		}),
 		suites: [...catalog.suites.map((suite) => ({ suite: suite.id, family: suite.family, cases: rows.filter((row) => row.suite === suite.id).length, loop: suite.loop === true, note: suite.note ?? null })), { suite: "replay", family: "verification", cases: catalog.replays.length, loop: false, note: "真实会话回放；事件内容只在本机私有目录，仓库只登记 id 与机制。" }],
 		runs: samples.map(({ record, item }) => ({ machine: record.machine, runId: record.runId, date: record.recordedAt.slice(0, 10), caseId: item.caseId, verdict: item.verdict, pairs: item.pairs, baselinePass: item.baselinePass, candidatePass: item.candidatePass })).sort((left, right) => left.date.localeCompare(right.date) || left.runId.localeCompare(right.runId)),
@@ -238,7 +240,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			modelTested: rows.filter((row) => row.stage !== "untested").length,
 			baselineTested: rows.filter((row) => BASELINE_TESTED.has(row.stage)).length,
 			inGate: rows.filter((row) => row.inGate).length,
-			discriminating: rows.filter(discriminating).length,
+			discriminating: rows.filter((row) => row.discriminating).length,
 			climbProven: count("climb"),
 			climbFlaky: count("climb-flaky"),
 			keep: count("keep"),

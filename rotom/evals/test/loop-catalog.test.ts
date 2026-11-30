@@ -96,9 +96,9 @@ describe("loop catalog", () => {
 		const ledger = [{ title: "spare-case recheck", measurement: "", result: "not spare-case-variant" }] as never;
 		const report = buildCatalog({ catalog: registry, manifest: gate, records, ledger, now: new Date("2026-11-30T00:00:00Z") });
 		const row = (id: string) => report.rows.find((item) => item.id === id)!;
-		expect(row("climb-case")).toMatchObject({ stage: "climb", inGate: true, runs: 2, pairs: 6, baselineFail: 5, candidateFail: 1, lastRun: "2026-11-26", machines: "mac1 mac3", source: "L-2026-11-30-example" });
+		expect(row("climb-case")).toMatchObject({ stage: "climb", inGate: true, discriminating: true, runs: 2, pairs: 6, baselineFail: 5, candidateFail: 1, lastRun: "2026-11-26", machines: "mac1 mac3", source: "L-2026-11-30-example" });
 		expect(row("keep-case")).toMatchObject({ stage: "keep", runs: 1, baselineFail: 0 });
-		expect(row("variant-case")).toMatchObject({ stage: "holdout", variantOf: "climb-case", origin: "variant", runs: 0, lastRun: null });
+		expect(row("variant-case")).toMatchObject({ stage: "holdout", discriminating: false, variantOf: "climb-case", origin: "variant", runs: 0, lastRun: null });
 		expect(row("spare-case")).toMatchObject({ stage: "not-reproduced", inGate: false, evidence: "基线 3/3 通过", ledgerMentions: 1, family: "authorization" });
 		expect(row("tool-case")).toMatchObject({ stage: "untested", family: "tools", familyName: "工具使用" });
 		expect(report.level).toMatchObject({ cases: 5, modelTested: 4, baselineTested: 4, inGate: 3, discriminating: 1, climbProven: 1, keep: 1, keepCandidates: 1, holdout: 1, gatePairs: 9, gateRuns: 2, machines: ["mac1", "mac3"], lastGate: "2026-11-26" });
