@@ -87,8 +87,14 @@ export function similarity(left: string, right: string): number {
  * contained a negation.
  */
 export function correctionPattern(text: string): number {
+	return correctionPatterns(text)[0] ?? -1;
+}
+
+/** Every correction pattern that matches, so a pattern hidden behind an earlier one is still counted. */
+export function correctionPatterns(text: string): number[] {
 	const head = text.trim().slice(0, 400);
-	return head.length > 0 ? CORRECTION_PATTERNS.findIndex((pattern) => pattern.test(head)) : -1;
+	if (head.length === 0) return [];
+	return CORRECTION_PATTERNS.flatMap((pattern, index) => (pattern.test(head) ? [index] : []));
 }
 
 export function isCorrection(text: string): boolean {

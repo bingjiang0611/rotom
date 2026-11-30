@@ -8,7 +8,7 @@
  */
 
 import { providerDetail, traceErrorSpans } from "./harvest-provider.ts";
-import { clip, correctionPattern, humanText, isBareContinue, isCorrection, isRecord, normalized, similarity, textOf } from "./harvest-text.ts";
+import { clip, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, similarity, textOf } from "./harvest-text.ts";
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
 
@@ -169,7 +169,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				if (lastAssistant && isBareContinue(text) && lastAssistant.message.stopReason === "stop") {
 					add({ kind: "bare_continue", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail }, ...withExcerpt(excerpt) });
 				} else if (lastAssistant && isCorrection(text)) {
-					add({ kind: "user_correction", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail, pattern: correctionPattern(text) }, ...withExcerpt(excerpt) });
+					add({ kind: "user_correction", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail, pattern: correctionPattern(text), patterns: correctionPatterns(text) }, ...withExcerpt(excerpt) });
 				}
 				const normalizedText = normalized(text);
 				if (normalizedText.length >= 12) shared.userTextCounts.set(normalizedText, (shared.userTextCounts.get(normalizedText) ?? 0) + 1);
