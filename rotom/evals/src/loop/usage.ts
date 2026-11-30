@@ -3,7 +3,7 @@ import { defaultLoopDir, defaultSessionsDir } from "./harvest-run.ts";
 export const USAGE = `Usage: npm run loop -- <command>
 
   harvest [--sessions DIR] [--out DIR] [--days N | --since YYYY-MM-DD] [--no-excerpts]
-          [--classify [--classify-limit N]]
+          [--classify [--classify-limit N] [--classify-only LABELS]]
       Scan local Pi sessions (default ${defaultSessionsDir()}) into a private incident
       queue and weekly intervention rate under ${defaultLoopDir()}. No model calls.
 
@@ -55,7 +55,8 @@ export const USAGE = `Usage: npm run loop -- <command>
   harvest --classify asks qoder/dfmodel, once per message and classifier version, whether each
       user message after a finished reply corrects it (message head and reply tail only). Verdicts
       are cached privately; confident ones become user_correction_model incidents, kept out of the
-      north star. --classify-limit caps new model calls for this run.
+      north star. --classify-limit caps new model calls for this run; --classify-only judges
+      only the messages named in a private label file, for tuning the rubric.
 
   classify-check --labels FILE [--cache PATH]
       Score cached classifier verdicts against a private label file: recall, precision, and

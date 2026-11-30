@@ -90,7 +90,7 @@ export type HarvestOptions = {
 	now?: Date;
 	excerpts: boolean;
 	/** Judge every turn after a finished reply with the correction classifier; off unless asked. */
-	classify?: { complete: Complete; cachePath: string; limit?: number };
+	classify?: { complete: Complete; cachePath: string; limit?: number; only?: ReadonlySet<string> };
 };
 
 export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; skipped: SkipCounts }> {
@@ -171,7 +171,9 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 /** Runs the classifier over the window's candidates and adds a model-judged incident per confident correction. */
 async function classifyTurns(candidates: TurnCandidate[], sessions: SessionSummary[], options: NonNullable<HarvestOptions["classify"]>, incidents: Incident[]) {
 	const bySession = new Map(sessions.map((session) => [session.sessionId, session]));
-	const result = await classifyAll(candidates, options);
+	// `only` narrows judging to labeled messages while a rubric is tuned; the rest is left unjudged.
+	const judged = options.only ? candidates.filter((item) => options.only?.has(`${item.sessionId}:${item.entryId}`)) : candidates;
+	const result = await classifyAll(judged, options);
 	let confident = 0;
 	for (const candidate of candidates) {
 		const verdict = result.verdicts.get(`${candidate.sessionId}:${candidate.entryId}`);
@@ -182,9 +184,9 @@ async function classifyTurns(candidates: TurnCandidate[], sessions: SessionSumma
 		if (session) session.incidentCounts.user_correction_model = (session.incidentCounts.user_correction_model ?? 0) + 1;
 		incidents.push({ kind: "user_correction_model", sessionId: candidate.sessionId, sessionFile: session?.sessionFile ?? "", entryId: candidate.entryId, timestamp: candidate.timestamp, detail: { model: candidate.model, confidence: verdict.confidence, keyword: candidate.keyword, version: CLASSIFIER_VERSION } });
 	}
-	const judged = [...result.verdicts.values()];
+	const verdicts = [...result.verdicts.values()];
 	return {
 		candidates: candidates.map((item) => ({ id: `${item.sessionId}:${item.entryId}`, keyword: item.keyword, model: item.model })),
-		summary: { version: CLASSIFIER_VERSION, candidates: candidates.length, keywordHits: candidates.filter((item) => item.keyword).length, cached: result.cached, called: result.called, unknown: result.unknown, skipped: result.skipped, judgedCorrection: judged.filter((verdict) => verdict.correction).length, confidentCorrection: confident },
+		summary: { version: CLASSIFIER_VERSION, candidates: candidates.length, keywordHits: candidates.filter((item) => item.keyword).length, cached: result.cached, called: result.called, unknown: result.unknown, skipped: result.skipped, judgedCorrection: verdicts.filter((verdict) => verdict.correction).length, confidentCorrection: confident },
 	};
 }

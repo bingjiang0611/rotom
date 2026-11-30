@@ -31,10 +31,11 @@ function stamp(): string {
 /** The private verdict cache; one file per machine, never in Git. */
 const classifierCachePath = () => join(defaultLoopDir(), "classifier", "cache.jsonl");
 
-function classifyOptions(limit: string | undefined) {
+function classifyOptions(limit: string | undefined, onlyLabels: string | undefined) {
 	const max = limit === undefined ? undefined : Number(limit);
 	if (max !== undefined && (!Number.isSafeInteger(max) || max < 0)) throw new Error("--classify-limit must be a whole number");
-	return { complete: launcherComplete(resolve(evalsRoot, "..", "bin", "rotom-launcher")), cachePath: classifierCachePath(), ...(max === undefined ? {} : { limit: max }) };
+	const only = onlyLabels === undefined ? undefined : new Set(parseCorrectionLabels(readFileSync(onlyLabels, "utf8")).map((label) => label.id));
+	return { complete: launcherComplete(resolve(evalsRoot, "..", "bin", "rotom-launcher")), cachePath: classifierCachePath(), ...(max === undefined ? {} : { limit: max }), ...(only ? { only } : {}) };
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -42,7 +43,7 @@ async function main(argv: string[]): Promise<number> {
 	if (command === "harvest") {
 		const { values } = parseArgs({
 			args: rest,
-			options: { sessions: { type: "string" }, out: { type: "string" }, days: { type: "string" }, since: { type: "string" }, "no-excerpts": { type: "boolean" }, classify: { type: "boolean" }, "classify-limit": { type: "string" } },
+			options: { sessions: { type: "string" }, out: { type: "string" }, days: { type: "string" }, since: { type: "string" }, "no-excerpts": { type: "boolean" }, classify: { type: "boolean" }, "classify-limit": { type: "string" }, "classify-only": { type: "string" } },
 		});
 		if (values.days && values.since) throw new Error("use --days or --since, not both");
 		const days = values.days ? Number(values.days) : 28;
@@ -54,7 +55,7 @@ async function main(argv: string[]): Promise<number> {
 			outRoot: values.out ?? defaultLoopDir(),
 			since,
 			excerpts: !values["no-excerpts"],
-			...(values.classify ? { classify: classifyOptions(values["classify-limit"]) } : {}),
+			...(values.classify ? { classify: classifyOptions(values["classify-limit"], values["classify-only"]) } : {}),
 		});
 		console.log(`sessions=${result.sessions.length} incidents=${result.incidents.length} skipped=${Object.entries(result.skipped).map(([reason, count]) => `${reason}:${count}`).join(",") || "0"}`);
 		console.log(`report: ${join(result.outDir, "report.md")}`);

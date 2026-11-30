@@ -127,6 +127,11 @@ describe("candidates and the harvest", () => {
 		const written = await readFile(join(result.outDir, "candidates.jsonl"), "utf8");
 		expect(written).not.toContain("需修改");
 		expect(written.trim().split("\n")).toHaveLength(2);
+		// Narrowed to labeled messages, the others are listed but never sent.
+		const sent: string[] = [];
+		const narrowed = await harvest({ sessionsDir: join(root, "sessions"), outRoot: join(root, "loop2"), since: new Date("2026-01-01T00:00:00Z"), now: new Date("2026-11-09T00:00:00Z"), excerpts: false, classify: { complete: async (_s, input) => (sent.push(input), no), cachePath: join(root, "loop2", "cache.jsonl"), only: new Set(["none:none"]) } });
+		expect(sent).toEqual([]);
+		expect(JSON.parse(await readFile(join(narrowed.outDir, "classify.json"), "utf8"))).toMatchObject({ candidates: 2, called: 0 });
 	});
 });
 
