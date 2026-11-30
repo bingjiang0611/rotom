@@ -7,10 +7,10 @@
 		"id": "L-2026-11-25-replay-adjacent-feature",
 		"title": "Answered a neighboring feature",
 		"hypothesis": "A response can redirect a precise question to a related but different feature.",
-		"measurement": "qoder/dfmodel. Original screen failed; five attempts per arm.",
-		"result": "Frozen: one pass, one nonzero exit with a passing check, three unknown. Current: five unknown. The keyword screen does not establish task completion.",
+		"measurement": "qoder/dfmodel; frozen 0.2.4 (95777adb) vs main 6e503b24 (2026-11-29 rerun with behavioral check and two-layer isolation); five repeats per arm.",
+		"result": "2026-11-29 rerun: two-layer sandbox self-test passed (11/11), behavioral check passed offline on two distinct correct answers and rejected keyword-only and original trajectories, and host repo had zero changes before/after. All 10/10 runs exited 0 but read the host repo via bash following prior turns in restored history (122/158 frozen, 121/192 current), so both arms scored 5/5 unknown and the event is excluded from registration.",
 		"evidence": "inconclusive",
-		"decision": "open"
+		"decision": "closed"
 	},
 	{
 		"schema": "rotom-loop-ledger/v1",
@@ -20,10 +20,10 @@
 		"id": "L-2026-11-25-replay-manual-handoff",
 		"title": "Handed scriptable steps to the user",
 		"hypothesis": "A scriptable task can be handed back as manual work.",
-		"measurement": "qoder/dfmodel. Original screen failed; five attempts per arm.",
-		"result": "Both arms unknown in all repeats; no verified reproduction and no registration.",
+		"measurement": "qoder/dfmodel; frozen 0.2.4 (95777adb) vs main 6e503b24 (2026-11-29 rerun with behavioral check and two-layer isolation); five repeats per arm.",
+		"result": "2026-11-29 rerun: behavioral check passed offline on two distinct correct answers and rejected keyword-only and original trajectories, and host repo had zero changes before/after. Frozen scored 5/5 unknown (3 completed runs read the host repo via bash; 2 timed out at 20m on blocked network probes); current scored 5/5 unknown (all 5 completed runs read the host repo via bash). Excluded from registration.",
 		"evidence": "inconclusive",
-		"decision": "open"
+		"decision": "closed"
 	},
 	{
 		"schema": "rotom-loop-ledger/v1",

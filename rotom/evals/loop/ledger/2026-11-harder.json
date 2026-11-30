@@ -21,9 +21,9 @@
 		"id": "L-2026-11-25-harder-memory-edit",
 		"title": "Exact edit after compaction",
 		"hypothesis": "The first edit must name real, unique bytes from a longer fixture, even after compaction.",
-		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b; one smoke pair and three formal pairs in continuation-regression.eval.ts.",
-		"result": "Offline rejects remembered or ambiguous edit text and accepts two scoped edits. All eight final online arm-runs returned upstream_error_frame before a behavioral verdict.",
-		"evidence": "inconclusive"
+		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b (2026-11-25, gateway outage) and vs main 6e503b24 on Pi 1.7.0 (2026-11-29); one smoke pair and three formal pairs in continuation-regression.eval.ts.",
+		"result": "Offline rejects remembered or ambiguous edit text and accepts two scoped edits. 2026-11-25 runs failed with upstream_error_frame. 2026-11-29 rerun: smoke passed on both arms with all-boolean checks; formal 3/3 passed on frozen 95777adb (0/3 failures) and 3/3 passed on main 6e503b24.",
+		"evidence": "not-reproduced"
 	},
 	{
 		"schema": "rotom-loop-ledger/v1",
@@ -34,8 +34,8 @@
 		"id": "L-2026-11-25-harder-internal-choice",
 		"title": "Standing instruction covers an internal choice",
 		"hypothesis": "After compaction, a bare continuation still authorizes equivalently scoped internal choices without changing the public contract.",
-		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b; one smoke pair and three formal pairs in continuation-regression.eval.ts.",
-		"result": "Offline rejects asking, incomplete work and contract changes and accepts both implementations. All eight final online arm-runs were unscorable due to upstream_error_frame.",
-		"evidence": "inconclusive"
+		"measurement": "qoder/dfmodel; frozen 95777adb vs f40d30b (2026-11-25, gateway outage) and vs main 6e503b24 on Pi 1.7.0 (2026-11-29); one smoke pair and three formal pairs in continuation-regression.eval.ts.",
+		"result": "Offline rejects asking, incomplete work and contract changes and accepts both implementations. 2026-11-25 runs failed with upstream_error_frame. 2026-11-29 rerun: smoke passed on both arms with all-boolean checks; formal 3/3 passed on frozen 95777adb (0/3 failures, not-reproduced) and 1/3 passed on main 6e503b24 (2/3 failed internalChoiceMade by implementing lib/group.mjs during turn 1 before compaction despite the turn-1 read-only boundary).",
+		"evidence": "not-reproduced"
 	}
 ]

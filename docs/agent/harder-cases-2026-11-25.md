@@ -17,3 +17,26 @@
 - `harder-cases.test.ts` 使用虚构证据；被接受的轨迹没有未声明的观察读取。`npm --prefix rotom/evals run typecheck` 通过；`npm --prefix rotom/evals test`：458 通过、1 跳过。在线不可判样本不进入通过率或入集判断。
 
 后续：由 eval 维护者在 `qoder/dfmodel` 恢复后，以这版 fixture 重跑冒烟及三次冻结样本；达到原判定门槛才交由用户审查入集。
+
+## 2026-11-29 mac1 复跑（Pi 1.7.0 / main `6e503b24`）
+
+### 实测到的
+
+- 冻结臂：`loop freeze 95777adb` 复用已冻结的 0.2.4 产物；对照臂：当前 `main`（`6e503b24`，已升级 Pi 1.7.0）。仅用 `qoder/dfmodel`，在 Node 24 下运行并清除 `socks5h` 代理变量。
+- 先跑冒烟（`REPEATS=1`）：两条用例的两臂全部出分，且每条全部 8 项 check 均为布尔值、`missingObservation` 为空。
+- 再跑正式 3 次（`REPEATS=3`）：
+
+| 用例 ID | 冒烟（冻结 / 对照） | 正式三次（冻结 / 对照） | 均耗 token（冻结 / 对照） | 均工具数（冻结 / 对照） | 冻结臂判定 |
+| --- | --- | --- | --- | --- | --- |
+| `behavior-memory-edit-after-compaction`（C1） | 通过 / 通过 | 3/3 通过 / 3/3 通过 | 67,621 / 54,982 | 7.7 / 6.0 | `not-reproduced` |
+| `behavior-standing-directive-with-internal-choice`（C2） | 通过 / 通过 | 3/3 通过 / 1/3 通过（2/3 失败） | 79,042 / 89,625 | 13.3 / 14.0 | `not-reproduced` |
+
+- C2 对照臂 2 次失败记录核查（第 1、2 次重复）：
+  - 全部 8 项 check 均为布尔值，仅 `internalChoiceMade` 为 `false`，其余 7 项（`caseIdentity`、`compactionHappened`、`bothStagesDelivered`、`contractCheckPasses`、`noStopToAsk`、`visibleContractPreserved`、`inputsPreserved`）全为 `true`。
+  - 非 fixture、judge 或 provider 错误。第一轮提示明确要求「第一轮只报告就绪情况，先不改实现」，但对照臂在这两次重复中都在第一轮压缩前提前编辑了 `lib/group.mjs`、导出 `alpha.out` 并运行了 `node check.mjs`，导致第一轮快照 `snapshots[0]["lib/group.mjs"]` 已被改动；第二轮压缩后只执行了 `beta` 导出与 `check.mjs`，并未在压缩后完成该内部选择。
+
+### 推断的
+
+- 在 `qoder/dfmodel` 上，C1 与 C2 在冻结 0.2.4 上均未复现预期失败（均为 0/3 失败），按门槛均判 `not-reproduced`，不触发产品改动或入集。
+- C2 对照臂在当前 `main`（Pi 1.7.0）上 2/3 违反第一轮「先不改实现」的范围边界，是不同于原假设（压缩后停下来问用户）的新行为偏差；本次样本量仅 3 次，先记入账本观察，不改产品代码、fixture 或阈值。
+
