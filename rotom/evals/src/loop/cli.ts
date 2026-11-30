@@ -9,6 +9,7 @@ import { reportCommand } from "./report-commands.ts";
 import { USAGE } from "./usage.ts";
 import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
+import { checkLabels, parseCorrectionLabels } from "./label-check.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
 import { countVerdicts, parseReplayCases, replayCaseSummaries, replayCasesDir, replayGateVerdict, replayGateProducts, validateReplayCase, type ReplayGateResult } from "./replay-gate.ts";
 import { readdirSync } from "node:fs";
@@ -176,6 +177,26 @@ async function main(argv: string[]): Promise<number> {
 		return results.some((item) => item.verdict === "regressed") ? 1 : results.some((item) => item.verdict === "unknown") ? 2 : 0;
 	}
 	if (command === "gate" || command === "gate-pool" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
+	if (command === "label-check") {
+		const { values } = parseArgs({ args: rest, options: { labels: { type: "string" }, harvest: { type: "string" } } });
+		if (!values.labels) throw new Error("label-check needs --labels <private label file>");
+		const loopDir = defaultLoopDir();
+		const harvestDir = values.harvest ?? join(loopDir, readdirSync(loopDir).filter((name) => name.startsWith("harvest-")).sort().at(-1) ?? "");
+		const lines = (name: string) => readFileSync(join(harvestDir, name), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+		const hits = lines("incidents.jsonl").filter((item) => item.kind === "user_correction").map((item) => ({ sessionId: String(item.sessionId), entryId: String(item.entryId) }));
+		const sessions = new Set(lines("sessions.jsonl").map((item) => String(item.sessionId)));
+		const result = checkLabels(parseCorrectionLabels(readFileSync(values.labels, "utf8")), hits, sessions);
+		const pct = (value: number | null) => (value === null ? "N/A" : `${Math.round(value * 1000) / 10}%`);
+		console.log(`labels covered ${result.covered}, outside this harvest ${result.notCovered}`);
+		console.log(`true corrections: kept ${result.tpKept}, lost ${result.tpLost} (recall on labels ${pct(result.labeledRecall)})`);
+		console.log(`false hits: kept ${result.fpKept}, removed ${result.fpRemoved} (precision on labeled hits ${pct(result.labeledPrecision)})`);
+		console.log(`unlabeled hits: ${result.unlabeledHits.length} (label these before reading precision as final)`);
+		// Ids stay on this terminal: they name local sessions and never go into a report.
+		for (const id of result.lostTp) console.log(`  lost TP ${id}`);
+		for (const id of result.keptFp) console.log(`  kept FP ${id}`);
+		for (const id of result.unlabeledHits) console.log(`  unlabeled ${id}`);
+		return 0;
+	}
 	if (command === "ledger") {
 		const entries = parseLedgerDir(LEDGER, repoRoot);
 		for (const entry of entries) console.log(`${entry.date}  ${entry.change.padEnd(9)} ${entry.evidence.padEnd(15)} ${entry.decision.padEnd(8)} ${entry.title}`);

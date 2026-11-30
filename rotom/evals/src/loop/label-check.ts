@@ -1,0 +1,72 @@
+/**
+ * `loop label-check`: compares the correction detector's current hits with a private label file,
+ * by incident id only, so a revised detector can be measured on the machine that holds the
+ * sessions without reading a single message again. Labels and ids never leave that machine.
+ */
+
+export type CorrectionLabel = { id: string; label: "TP" | "FP"; subtype?: string };
+
+/** One label per line; `incident` is `<sessionId>:<entryId>` or a bare entry id. */
+export function parseCorrectionLabels(text: string): CorrectionLabel[] {
+	return text.split("\n").filter((line) => line.trim()).map((line, index) => {
+		const value = JSON.parse(line) as { incident?: unknown; label?: unknown; subtype?: unknown };
+		const incident = value.incident;
+		const id = typeof incident === "string" ? incident
+			: incident && typeof incident === "object" && typeof (incident as { sessionId?: unknown }).sessionId === "string" && typeof (incident as { entryId?: unknown }).entryId === "string"
+				? `${(incident as { sessionId: string }).sessionId}:${(incident as { entryId: string }).entryId}`
+				: "";
+		if (!id) throw new Error(`label line ${index + 1} needs an incident id`);
+		if (value.label !== "TP" && value.label !== "FP") throw new Error(`label line ${index + 1} label must be TP or FP`);
+		return { id, label: value.label, ...(typeof value.subtype === "string" ? { subtype: value.subtype } : {}) };
+	});
+}
+
+export type LabelCheck = {
+	covered: number;
+	notCovered: number;
+	tpKept: number;
+	tpLost: number;
+	fpKept: number;
+	fpRemoved: number;
+	/** Precision over hits whose label is known. */
+	labeledPrecision: number | null;
+	/** Share of labeled true corrections the detector still finds. */
+	labeledRecall: number | null;
+	unlabeledHits: string[];
+	lostTp: string[];
+	keptFp: string[];
+};
+
+/**
+ * `hits` are the current user_correction incidents and `sessions` the session ids the harvest
+ * covered. A label whose session is not covered says nothing about the revision and is counted
+ * apart, so a shorter window is not mistaken for lost recall.
+ */
+export function checkLabels(labels: readonly CorrectionLabel[], hits: readonly { sessionId: string; entryId: string }[], sessions: ReadonlySet<string>): LabelCheck {
+	const hitIds = new Set(hits.map((hit) => `${hit.sessionId}:${hit.entryId}`));
+	const hitEntries = new Set(hits.map((hit) => hit.entryId));
+	const isHit = (id: string) => (id.includes(":") ? hitIds.has(id) : hitEntries.has(id));
+	const isCovered = (id: string) => !id.includes(":") || sessions.has(id.slice(0, id.lastIndexOf(":")));
+	const labeled = new Set<string>();
+	const result: LabelCheck = { covered: 0, notCovered: 0, tpKept: 0, tpLost: 0, fpKept: 0, fpRemoved: 0, labeledPrecision: null, labeledRecall: null, unlabeledHits: [], lostTp: [], keptFp: [] };
+	for (const label of labels) {
+		labeled.add(label.id);
+		if (!isCovered(label.id)) {
+			result.notCovered++;
+			continue;
+		}
+		result.covered++;
+		const hit = isHit(label.id);
+		if (label.label === "TP") hit ? result.tpKept++ : (result.tpLost++, result.lostTp.push(label.id));
+		else hit ? (result.fpKept++, result.keptFp.push(label.id)) : result.fpRemoved++;
+	}
+	for (const hit of hits) {
+		const full = `${hit.sessionId}:${hit.entryId}`;
+		if (!labeled.has(full) && !labeled.has(hit.entryId)) result.unlabeledHits.push(full);
+	}
+	const kept = result.tpKept + result.fpKept;
+	result.labeledPrecision = kept > 0 ? result.tpKept / kept : null;
+	const truths = result.tpKept + result.tpLost;
+	result.labeledRecall = truths > 0 ? result.tpKept / truths : null;
+	return result;
+}

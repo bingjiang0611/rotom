@@ -51,6 +51,11 @@ export const USAGE = `Usage: npm run loop -- <command>
       by product fingerprint (the product tree without evals), model and case, then judge
       the pooled pass and fail counts. --local reads this machine's private history instead.
 
+  label-check --labels FILE [--harvest DIR]
+      Compare the user_correction hits of a harvest (default: the newest) with a private
+      label file of {incident, label: TP|FP} lines: true corrections kept and lost, false
+      hits kept and removed, and hits with no label yet. Ids are printed locally only.
+
   ledger
       Validate every loop/ledger/<month>.json shard and print the experiment history.
 

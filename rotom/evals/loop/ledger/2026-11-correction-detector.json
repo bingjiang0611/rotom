@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-30-correction-detector-precision",
+		"date": "2026-11-30",
+		"title": "Narrow the user-correction detector to the phrases the labels show are real",
+		"hypothesis": "mac1 labeled all 67 user_correction hits of 56 days: 31 true, 36 false (46.3% precision). The false hits came mostly from questions (为什么不, 为什么没, 还是没懂, a leading 不是……吗) and forward-looking instructions (不要再, 如果现在不是这样), while 我说的是… (8/8) and 还是不行 (12/13) were nearly always real. Dropping or narrowing the question and instruction phrases should raise precision sharply at a small recall cost, so harvest queues and replay candidates stop being dominated by non-failures.",
+		"change": "eval",
+		"measurement": "Offline: every rewritten example in docs/agent/correction-detector-labels-2026-11-30.md is a test; 13 false-hit shapes are no longer flagged, 7 true-correction shapes still are, and two true corrections worded like questions are pinned as deliberately given up. On the labeled set itself the change is unmeasured: `loop label-check` compares a new harvest with mac1's private labels by incident id and has not been run yet. The three misses from the 40-message sample (a format objection with 不要用, structured review feedback) are not addressed: matching them by keyword would bring back forward-looking instructions.",
+		"result": "Patterns 0, 1, 2, 4 and 5 narrowed in harvest-text.ts with their slot numbers kept; English patterns unchanged (no hits in the labeled window). Intervention rates computed after this change are not comparable with earlier ones: fewer user_correction events means lower v1 and v2 rates on the same sessions, and acceptance baselines registered earlier were measured with the old detector.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/correction-detector-labels-2026-11-30.md"
+	}
+]

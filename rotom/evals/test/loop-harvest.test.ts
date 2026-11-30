@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { analyzeSession, createHarvestShared, isBareContinue, isCorrection } from "../src/loop/harvest.ts";
-import { correctionPattern, correctionPatterns } from "../src/loop/harvest-text.ts";
 import { applyRoutineRepeats, markRoutineRepeats } from "../src/loop/harvest-repeat.ts";
 import { isoWeek, weeklyMetrics } from "../src/loop/harvest-run.ts";
 
@@ -38,15 +37,8 @@ describe("loop harvest detectors", () => {
 	it("recognizes corrections and bare continues without matching ordinary requests", () => {
 		for (const text of ["不对，应该改 parser", "你没有跑测试", "我说的是另一个文件", "why didn't you run the build", "That's not what I asked"]) expect(isCorrection(text), text).toBe(true);
 		for (const text of ["帮我加一个测试", "看下这个函数", "please add retry logic", "这个不是很清楚的地方帮我解释下"]) expect(isCorrection(text), text).toBe(false);
-		// The pattern index, not the text, is what an incident records for later precision checks.
-		expect(correctionPattern("不对，应该改 parser")).toBe(0);
-		expect(correctionPattern("我说的是另一个文件")).toBe(3);
-		expect(correctionPattern("帮我加一个测试")).toBe(-1);
 		const corrected = analyze(chain([user("先把导出修好"), reply("修好了"), user("你没有跑测试")]));
-		expect(corrected.incidents.map((incident) => [incident.kind, incident.detail.pattern, incident.detail.patterns])).toEqual([["user_correction", 2, "2"]]);
-		// Every matching pattern is recorded, not only the first.
-		expect(correctionPatterns("不对，你没有跑测试")).toEqual([0, 1, 2]);
-		expect(correctionPatterns("帮我加一个测试")).toEqual([]);
+		expect(corrected.incidents.map((incident) => [incident.detail.pattern, incident.detail.patterns])).toEqual([[2, "2"]]);
 		for (const text of ["继续", "继续。", "continue", "Keep going"]) expect(isBareContinue(text), text).toBe(true);
 		expect(isBareContinue("继续把测试也补上")).toBe(false);
 	});

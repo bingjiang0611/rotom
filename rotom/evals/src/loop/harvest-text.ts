@@ -6,13 +6,23 @@ import type { Block } from "./harvest-tree.ts";
 export const EXCERPT_CHARS = 240;
 
 // Strong-ish phrases only; precision over recall, since every hit costs triage time.
+// Revised 2026-11-30 from 67 labeled hits on one machine (31 true, 36 false): questions and
+// forward-looking instructions caused most false hits (`为什么不`, `为什么没`, `还是没懂`, a leading
+// `不是……吗`, `不要再`), while `我说的是…` and `还是不行` were almost always real. Indices keep their
+// slots so recorded pattern numbers stay comparable; a slot's meaning is documented here.
 const CORRECTION_PATTERNS: readonly RegExp[] = [
-	/^(不对|不是|错了|搞错|理解错)/u,
-	/(不对[，,。!！]|不是这样|你搞错|你理解错|理解错了|搞错了)/u,
-	/(你没有|你没|你漏了|漏掉了|你忘了|你又)/u,
+	// 0: a reply that opens by rejecting the last answer. A bare leading `不是` was mostly a question.
+	/^(不对|错了|搞错|理解错)/u,
+	// 1: misunderstanding, or a reminder of something already agreed.
+	/(你搞错|你理解错|理解错了|搞错了|不是之前说过|不是说过|不是说好)/u,
+	// 2: something the agent left out, named with an action; `你没动过…吧` is a question, not one.
+	/(你没有?[^，,。？?！!\n]{0,4}?(?:跑|测|改|做|按|看|读|写|提交|推送|运行|验证|检查|处理|更新)|你漏了|漏掉了|你忘了|你又)/u,
+	// 3: restating what was asked.
 	/(我说的是|我是说|我的意思是|我让你|不是让你|我要的是|我没让你|我没有让你)/u,
-	/(为什么没|为什么不|为什么又|怎么又|又错|还是不行|还是没|还是错)/u,
-	/(别再|不要再|不要这样|不需要你|谁让你)/u,
+	// 4: the same failure again. `还是没` counts only with an outcome, not `还是没懂` or `还是没有…`.
+	/(为什么又|怎么又|又错|还是不行|还是错|还是没(?:好|用|生效|修好|解决|效果|变化|成功|反应))/u,
+	// 5: objecting to what was done. `不要再` / `别再` set rules for later steps far more often.
+	/(不要这样|谁让你)/u,
 	/\b(that'?s (wrong|not right|not what)|not what i (asked|meant|said|wanted))\b/iu,
 	/\b(you (didn'?t|did not|forgot|missed|ignored)|i (said|asked|told you)|why did(n'?t)? you|still (broken|failing|wrong|not working))\b/iu,
 	/^(no[,.! ]|wrong\b|stop\b)/iu,
