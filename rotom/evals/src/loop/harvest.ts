@@ -169,7 +169,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				if (lastAssistant && isBareContinue(text) && lastAssistant.message.stopReason === "stop") {
 					add({ kind: "bare_continue", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail }, ...withExcerpt(excerpt) });
 				} else if (lastAssistant && isCorrection(text)) {
-					add({ kind: "user_correction", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail, pattern: correctionPattern(text), patterns: correctionPatterns(text) }, ...withExcerpt(excerpt) });
+					add({ kind: "user_correction", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail, pattern: correctionPattern(text), patterns: correctionPatterns(text).join(",") }, ...withExcerpt(excerpt) });
 				}
 				const normalizedText = normalized(text);
 				if (normalizedText.length >= 12) shared.userTextCounts.set(normalizedText, (shared.userTextCounts.get(normalizedText) ?? 0) + 1);

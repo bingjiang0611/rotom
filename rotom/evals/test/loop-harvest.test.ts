@@ -43,7 +43,7 @@ describe("loop harvest detectors", () => {
 		expect(correctionPattern("我说的是另一个文件")).toBe(3);
 		expect(correctionPattern("帮我加一个测试")).toBe(-1);
 		const corrected = analyze(chain([user("先把导出修好"), reply("修好了"), user("你没有跑测试")]));
-		expect(corrected.incidents.map((incident) => [incident.kind, incident.detail.pattern, incident.detail.patterns])).toEqual([["user_correction", 2, [2]]]);
+		expect(corrected.incidents.map((incident) => [incident.kind, incident.detail.pattern, incident.detail.patterns])).toEqual([["user_correction", 2, "2"]]);
 		// Every matching pattern is recorded, not only the first.
 		expect(correctionPatterns("不对，你没有跑测试")).toEqual([0, 1, 2]);
 		expect(correctionPatterns("帮我加一个测试")).toEqual([]);
