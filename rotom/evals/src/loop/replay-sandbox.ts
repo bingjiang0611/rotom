@@ -39,26 +39,31 @@ export function sandboxProfile(base: string, privateRoots: readonly string[] = [
 	const root = resolveReal(base);
 	const host = hostRepo ? resolveReal(hostRepo) : undefined;
 	const unreadable = (outside.unreadable ?? []).filter((path) => existsSync(path)).map(resolveReal);
-	const readable = (outside.readable ?? []).filter((path) => existsSync(path)).map(resolveReal);
+	const reopened = [...(outside.readable ?? []).filter((path) => existsSync(path)).map(resolveReal), ...(host ? [join(host, ".git", "objects")] : [])];
+	const closed = [...unreadable, ...(host ? [host] : [])];
+	// Resolving a path stats and may list every directory above it, so each ancestor of a reopened
+	// path is readable as a node (its own entry list), never as a subtree.
+	const ancestors = [...new Set(reopened.flatMap((path) => {
+		const chain: string[] = [];
+		for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) chain.push(dir);
+		return chain;
+	}))].filter((dir) => closed.some((path) => dir === path || dir.startsWith(`${path}/`)));
 	// Nothing outside the run is writable. TMPDIR points inside it, so a tool's temp files are covered.
 	const writable = [root, ...(scratch ? [resolveReal(scratch)] : []), "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/fd", "/dev/tty"].filter((path) => path === root || existsSync(path));
 	return [
 		"(version 1)",
 		"(allow default)",
-		...(unreadable.length > 0
+		...(closed.length > 0
 			? [
-					"; The user's home and the host's parent workspace are unreadable; the run and the shell's Node are opened back up.",
-					...unreadable.map((path) => `(deny file-read* (subpath ${JSON.stringify(path)}))`),
-					...readable.map((path) => `(allow file-read* (subpath ${JSON.stringify(path)}))`),
-					"; git through xcrun reads its lookup cache in the Darwin temp dir, which a denied parent may cover.",
+					"; Closed: the user's home, the host's parent workspace and the host checkout. Contents are",
+					"; unreadable; metadata stays readable so paths through them still resolve.",
+					...closed.map((path) => `(deny file-read* (subpath ${JSON.stringify(path)}))`),
+					...closed.map((path) => `(allow file-read-metadata (subpath ${JSON.stringify(path)}))`),
+					"; Reopened: the run, the shell's Node, and the object store the shared clone borrows.",
+					...reopened.map((path) => `(allow file-read* (subpath ${JSON.stringify(path)}))`),
+					...ancestors.map((path) => `(allow file-read* (literal ${JSON.stringify(path)}))`),
+					"; git through xcrun reads its lookup cache in the Darwin temp dir, which a closed parent may cover.",
 					'(allow file-read* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))',
-				]
-			: []),
-		...(host
-			? [
-					"; The host checkout is unreadable; only its object store, which the shared clone borrows, stays readable.",
-					`(deny file-read* (subpath ${JSON.stringify(host)}))`,
-					`(allow file-read* (subpath ${JSON.stringify(join(host, ".git", "objects"))}))`,
 				]
 			: []),
 		// Last, so no allow above can reopen a credential directory.

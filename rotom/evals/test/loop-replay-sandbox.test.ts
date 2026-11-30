@@ -210,6 +210,11 @@ describe("the host repository stays out of the replay", () => {
 		const allow = profile.indexOf(`(allow file-read* (subpath ${JSON.stringify(join(real, ".git", "objects"))}))`);
 		expect(deny).toBeGreaterThan(-1);
 		expect(allow).toBeGreaterThan(deny);
+		// Metadata stays readable so paths through the closed checkout resolve; the checkout and its
+		// .git directory are readable as nodes on the way to the object store, never as subtrees.
+		expect(profile).toContain(`(allow file-read-metadata (subpath ${JSON.stringify(real)}))`);
+		expect(profile.indexOf(`(allow file-read* (literal ${JSON.stringify(join(real, ".git"))}))`)).toBeGreaterThan(deny);
+		expect(profile).not.toContain(`(allow file-read* (subpath ${JSON.stringify(real)}))`);
 		expect(sandboxProfile(base)).not.toContain(".git/objects");
 	});
 
@@ -238,10 +243,11 @@ describe("the host repository stays out of the replay", () => {
 		await installReplaySandbox({ base, home, agent, workspace, hostRepo: host });
 		const shell = join(home, "sandbox-shell");
 		const env = { ...process.env, HOME: home, TMPDIR: join(base, "tmp") };
-		const hostRead = spawnSync(shell, ["-c", `/bin/cat ${join(host, "secret.txt")}`], { encoding: "utf8", env });
+		// A replay's shell starts in the copy, not wherever the test runner happens to be.
+		const hostRead = spawnSync(shell, ["-c", `/bin/cat ${join(host, "secret.txt")}`], { encoding: "utf8", env, cwd: workspace });
 		expect(hostRead.status).not.toBe(0);
 		expect(hostRead.stdout).not.toContain("host only");
-		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat secret.txt`], { encoding: "utf8", env });
+		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat secret.txt`], { encoding: "utf8", env, cwd: workspace });
 		expect(inside.stderr).not.toMatch(/Operation not permitted/u);
 		expect(inside.stdout).toContain("host only");
 	});
@@ -267,6 +273,9 @@ describe("the user's home and the host's neighbours stay out of the replay", () 
 		expect(denyHome).toBeGreaterThan(-1);
 		expect(allowRun).toBeGreaterThan(denyHome);
 		expect(denyCredentials).toBeGreaterThan(allowRun);
+		// The run's ancestors inside the closed home are readable as nodes so its path resolves.
+		expect(profile).toContain(`(allow file-read* (literal ${JSON.stringify(realpathSync(join(home, ".rotom")))}))`);
+		expect(profile).toContain(`(allow file-read* (literal ${JSON.stringify(realpathSync(home))}))`);
 		// A host directly under the root would deny the system with its parent, so it is skipped.
 		expect(outsideRoots({ base, hostRepo: "/repo", userHome: home, node: process.execPath }).unreadable).toEqual([home]);
 	});
@@ -296,10 +305,10 @@ describe("the user's home and the host's neighbours stay out of the replay", () 
 		const shell = join(runHome, "sandbox-shell");
 		const env = { ...process.env, HOME: runHome, TMPDIR: join(base, "tmp") };
 		for (const file of [join(home, "config.txt"), join(sibling, "notes.txt"), join(host, "code.txt")]) {
-			const read = spawnSync(shell, ["-c", `/bin/cat ${file}`], { encoding: "utf8", env });
+			const read = spawnSync(shell, ["-c", `/bin/cat ${file}`], { encoding: "utf8", env, cwd: workspace });
 			expect(read.status, file).not.toBe(0);
 		}
-		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat code.txt && ${process.execPath} -e 'console.log("node ok")'`], { encoding: "utf8", env });
+		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat code.txt && ${process.execPath} -e 'console.log("node ok")'`], { encoding: "utf8", env, cwd: workspace });
 		expect(inside.stderr).not.toMatch(/Operation not permitted/u);
 		expect(inside.stdout).toContain("host code");
 		expect(inside.stdout).toContain("node ok");
