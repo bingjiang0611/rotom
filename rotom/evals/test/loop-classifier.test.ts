@@ -141,4 +141,16 @@ describe("classify-check", () => {
 		const verdicts = new Map([["s:1", { correction: true }], ["s:2", { correction: false }], ["s:3", { correction: true }], ["s:4", { correction: false }]]);
 		expect(checkClassifier(labels, verdicts)).toMatchObject({ judged: 4, notJudged: 1, labeledCorrections: 2, judgedCorrection: 2, truePositive: 1, recall: 0.5, precision: 0.5, missed: ["s:2"], falseHits: ["s:3"] });
 	});
+
+	it("reports the triage queue and the scores without boundary labels", () => {
+		const labels = [
+			{ id: "s:1", label: "TP" as const },
+			{ id: "s:2", label: "FP" as const, subtype: "boundary" },
+			{ id: "s:3", label: "FP" as const },
+			{ id: "s:4", label: "TP" as const, subtype: "boundary" },
+		];
+		const verdicts = new Map([["s:1", { correction: true, confidence: 0.9 }], ["s:2", { correction: true, confidence: 0.8 }], ["s:3", { correction: true, confidence: 0.5 }], ["s:4", { correction: false, confidence: 0.6 }]]);
+		const result = checkClassifier(labels, verdicts, 0.7);
+		expect(result).toMatchObject({ recall: 0.5, precision: 1 / 3, queue: { judged: 2, truePositive: 1, precision: 0.5 }, withoutBoundary: { labels: 2, recall: 1, precision: 0.5 } });
+	});
 });

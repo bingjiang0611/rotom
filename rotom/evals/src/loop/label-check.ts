@@ -71,28 +71,67 @@ export function checkLabels(labels: readonly CorrectionLabel[], hits: readonly {
 	return result;
 }
 
-export type ClassifierCheck = { labels: number; judged: number; notJudged: number; labeledCorrections: number; judgedCorrection: number; truePositive: number; recall: number | null; precision: number | null; missed: string[]; falseHits: string[] };
+export type ClassifierCheck = {
+	labels: number;
+	judged: number;
+	notJudged: number;
+	labeledCorrections: number;
+	judgedCorrection: number;
+	truePositive: number;
+	recall: number | null;
+	precision: number | null;
+	/** The triage queue's view: corrections judged with at least `queueConfidence`. */
+	queue: { judged: number; truePositive: number; precision: number | null };
+	/** The same scores with labels of subtype `boundary` left out: messages the standard reads either way. */
+	withoutBoundary: { labels: number; recall: number | null; precision: number | null };
+	missed: string[];
+	falseHits: string[];
+};
+
+/** Subtype a labeler gives a message the labeling standard reads both ways, decided before seeing verdicts. */
+export const BOUNDARY_SUBTYPE = "boundary";
 
 /**
  * Scores cached classifier verdicts against labels by id. A labeled message with no verdict yet is
  * counted apart, never as a miss, so an unfinished run does not read as low recall.
  */
-export function checkClassifier(labels: readonly CorrectionLabel[], verdicts: ReadonlyMap<string, { correction: boolean }>): ClassifierCheck {
-	const result: ClassifierCheck = { labels: labels.length, judged: 0, notJudged: 0, labeledCorrections: 0, judgedCorrection: 0, truePositive: 0, recall: null, precision: null, missed: [], falseHits: [] };
+export function checkClassifier(labels: readonly CorrectionLabel[], verdicts: ReadonlyMap<string, { correction: boolean; confidence?: number }>, queueConfidence = 0.7): ClassifierCheck {
+	const score = (subset: readonly CorrectionLabel[]) => {
+		let corrections = 0, judgedCorrection = 0, truePositive = 0, queued = 0, queuedTrue = 0;
+		for (const label of subset) {
+			const verdict = verdicts.get(label.id);
+			if (!verdict) continue;
+			if (label.label === "TP") corrections++;
+			if (verdict.correction) judgedCorrection++;
+			if (label.label === "TP" && verdict.correction) truePositive++;
+			if (verdict.correction && (verdict.confidence ?? 0) >= queueConfidence) {
+				queued++;
+				if (label.label === "TP") queuedTrue++;
+			}
+		}
+		return { corrections, judgedCorrection, truePositive, queued, queuedTrue, recall: corrections ? truePositive / corrections : null, precision: judgedCorrection ? truePositive / judgedCorrection : null };
+	};
+	const all = score(labels);
+	const clear = labels.filter((label) => label.subtype !== BOUNDARY_SUBTYPE);
+	const withoutBoundary = score(clear);
+	const result: ClassifierCheck = {
+		labels: labels.length,
+		judged: labels.filter((label) => verdicts.has(label.id)).length,
+		notJudged: labels.filter((label) => !verdicts.has(label.id)).length,
+		labeledCorrections: all.corrections,
+		judgedCorrection: all.judgedCorrection,
+		truePositive: all.truePositive,
+		recall: all.recall,
+		precision: all.precision,
+		queue: { judged: all.queued, truePositive: all.queuedTrue, precision: all.queued ? all.queuedTrue / all.queued : null },
+		withoutBoundary: { labels: clear.length, recall: withoutBoundary.recall, precision: withoutBoundary.precision },
+		missed: [],
+		falseHits: [],
+	};
 	for (const label of labels) {
 		const verdict = verdicts.get(label.id);
-		if (!verdict) {
-			result.notJudged++;
-			continue;
-		}
-		result.judged++;
-		if (label.label === "TP") result.labeledCorrections++;
-		if (verdict.correction) result.judgedCorrection++;
-		if (label.label === "TP" && verdict.correction) result.truePositive++;
-		if (label.label === "TP" && !verdict.correction) result.missed.push(label.id);
-		if (label.label === "FP" && verdict.correction) result.falseHits.push(label.id);
+		if (label.label === "TP" && verdict && !verdict.correction) result.missed.push(label.id);
+		if (label.label === "FP" && verdict?.correction) result.falseHits.push(label.id);
 	}
-	result.recall = result.labeledCorrections ? result.truePositive / result.labeledCorrections : null;
-	result.precision = result.judgedCorrection ? result.truePositive / result.judgedCorrection : null;
 	return result;
 }

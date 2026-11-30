@@ -12,7 +12,7 @@ import { parseLedgerDir } from "./ledger.ts";
 import { buildCatalog, checkCatalog, parseCatalog, renderCatalog } from "./catalog.ts";
 import { readGateRecords } from "./records.ts";
 import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
-import { CLASSIFIER_VERSION, readCache } from "./classifier.ts";
+import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
 import { launcherComplete } from "./classifier-cli.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
 import { countVerdicts, parseReplayCases, replayCaseSummaries, replayCasesDir, replayGateVerdict, replayGateProducts, validateReplayCase, type ReplayGateResult } from "./replay-gate.ts";
@@ -207,11 +207,13 @@ async function main(argv: string[]): Promise<number> {
 	if (command === "classify-check") {
 		const { values } = parseArgs({ args: rest, options: { labels: { type: "string" }, cache: { type: "string" } } });
 		if (!values.labels) throw new Error("classify-check needs --labels <private label file>");
-		const result = checkClassifier(parseCorrectionLabels(readFileSync(values.labels, "utf8")), readCache(values.cache ?? classifierCachePath()));
+		const result = checkClassifier(parseCorrectionLabels(readFileSync(values.labels, "utf8")), readCache(values.cache ?? classifierCachePath()), QUEUE_CONFIDENCE);
 		const pct = (value: number | null) => (value === null ? "N/A" : `${Math.round(value * 1000) / 10}%`);
 		console.log(`classifier ${CLASSIFIER_VERSION}: labels ${result.labels}, judged ${result.judged}, not judged yet ${result.notJudged}`);
 		console.log(`recall ${pct(result.recall)} (${result.truePositive} of ${result.labeledCorrections} labeled corrections)`);
 		console.log(`precision ${pct(result.precision)} (${result.truePositive} of ${result.judgedCorrection} judged corrections)`);
+		console.log(`triage queue (confidence >= ${QUEUE_CONFIDENCE}) precision ${pct(result.queue.precision)} (${result.queue.truePositive} of ${result.queue.judged})`);
+		console.log(`without boundary labels (${result.labels - result.withoutBoundary.labels} left out): recall ${pct(result.withoutBoundary.recall)}, precision ${pct(result.withoutBoundary.precision)}`);
 		for (const id of result.missed) console.log(`  missed ${id}`);
 		for (const id of result.falseHits) console.log(`  false ${id}`);
 		return 0;
