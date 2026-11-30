@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { GUARD_MARKER, decideFileAccess, guardExtensionSource, installReplaySandbox, outsideRoots, rebaseBranchPaths, runtimeNetworkEnv, sandboxProfile } from "../src/loop/replay-sandbox.ts";
@@ -263,7 +263,8 @@ describe("the user's home and the host's neighbours stay out of the replay", () 
 		mkdirSync(base, { recursive: true });
 		const roots = outsideRoots({ base, hostRepo: host, userHome: home, node: process.execPath });
 		expect(roots.unreadable).toEqual([home, realpathSync(parent)]);
-		expect(roots.readable[0]).toBe(base);
+		expect(roots.readable).toEqual([base]);
+		expect(roots.readableFiles).toEqual([realpathSync(process.execPath)]);
 		const agent = scratch();
 		const profile = sandboxProfile(join(base, "worktree"), [agent], undefined, host, roots);
 		const at = (rule: string) => profile.indexOf(rule);
@@ -276,6 +277,18 @@ describe("the user's home and the host's neighbours stay out of the replay", () 
 		// The run's ancestors inside the closed home are readable as nodes so its path resolves.
 		expect(profile).toContain(`(allow file-read* (literal ${JSON.stringify(realpathSync(join(home, ".rotom")))}))`);
 		expect(profile).toContain(`(allow file-read* (literal ${JSON.stringify(realpathSync(home))}))`);
+		// A Node installed under the home is reopened as its binary only, not its prefix, which also
+		// holds global packages.
+		const nodeHome = scratch();
+		const nodeBin = join(nodeHome, ".nvm", "node", "bin", "node");
+		mkdirSync(dirname(nodeBin), { recursive: true });
+		mkdirSync(join(nodeHome, ".nvm", "node", "lib", "node_modules", "global-package"), { recursive: true });
+		writeFileSync(nodeBin, "");
+		const withNode = sandboxProfile(join(base, "worktree"), [], undefined, host, { ...outsideRoots({ base, hostRepo: host, userHome: nodeHome, node: nodeBin }) });
+		expect(withNode).toContain(`(allow file-read* (literal ${JSON.stringify(realpathSync(nodeBin))}))`);
+		expect(withNode).toContain(`(allow file-read* (literal ${JSON.stringify(realpathSync(join(nodeHome, ".nvm", "node", "bin")))}))`);
+		expect(withNode).not.toContain(`(subpath ${JSON.stringify(realpathSync(join(nodeHome, ".nvm", "node")))})`);
+		expect(withNode).not.toContain("node_modules");
 		// A host directly under the root would deny the system with its parent, so it is skipped.
 		expect(outsideRoots({ base, hostRepo: "/repo", userHome: home, node: process.execPath }).unreadable).toEqual([home]);
 	});

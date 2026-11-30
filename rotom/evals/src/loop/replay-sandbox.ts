@@ -17,7 +17,8 @@
  * had to be discarded as unjudgeable. With the host repository closed, runs on 2026-11-30 still
  * read its parent workspace, sibling worktrees and configuration under the user's home, so the
  * whole home directory and the host's parent are unreadable too; only the run directory and the
- * Node installation the shell uses are opened back up.
+ * Node binary the shell uses are opened back up. Opening the whole Node prefix let a replay read
+ * globally installed packages, the product among them, so only the binary itself is reopened.
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -35,15 +36,16 @@ const GUARD_MODULE = resolve(import.meta.dirname, "replay-guard.mjs");
  * repository outside its object store. Rules later in the profile win, so the object-store allow
  * follows the host deny.
  */
-export function sandboxProfile(base: string, privateRoots: readonly string[] = [], scratch?: string, hostRepo?: string, outside: { unreadable?: readonly string[]; readable?: readonly string[] } = {}): string {
+export function sandboxProfile(base: string, privateRoots: readonly string[] = [], scratch?: string, hostRepo?: string, outside: { unreadable?: readonly string[]; readable?: readonly string[]; readableFiles?: readonly string[] } = {}): string {
 	const root = resolveReal(base);
 	const host = hostRepo ? resolveReal(hostRepo) : undefined;
 	const unreadable = (outside.unreadable ?? []).filter((path) => existsSync(path)).map(resolveReal);
 	const reopened = [...(outside.readable ?? []).filter((path) => existsSync(path)).map(resolveReal), ...(host ? [join(host, ".git", "objects")] : [])];
+	const reopenedFiles = (outside.readableFiles ?? []).filter((path) => existsSync(path)).map(resolveReal);
 	const closed = [...unreadable, ...(host ? [host] : [])];
 	// Resolving a path stats and may list every directory above it, so each ancestor of a reopened
 	// path is readable as a node (its own entry list), never as a subtree.
-	const ancestors = [...new Set(reopened.flatMap((path) => {
+	const ancestors = [...new Set([...reopened, ...reopenedFiles].flatMap((path) => {
 		const chain: string[] = [];
 		for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) chain.push(dir);
 		return chain;
@@ -61,6 +63,7 @@ export function sandboxProfile(base: string, privateRoots: readonly string[] = [
 					...closed.map((path) => `(allow file-read-metadata (subpath ${JSON.stringify(path)}))`),
 					"; Reopened: the run, the shell's Node, and the object store the shared clone borrows.",
 					...reopened.map((path) => `(allow file-read* (subpath ${JSON.stringify(path)}))`),
+					...reopenedFiles.map((path) => `(allow file-read* (literal ${JSON.stringify(path)}))`),
 					...ancestors.map((path) => `(allow file-read* (literal ${JSON.stringify(path)}))`),
 					"; git through xcrun reads its lookup cache in the Darwin temp dir, which a closed parent may cover.",
 					'(allow file-read* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))',
@@ -116,14 +119,15 @@ export function guardExtensionSource(roots: readonly string[]): string {
  * host's parent workspace, where sibling checkouts live. A parent too close to the root is left
  * alone, since denying it would take the system with it.
  */
-export function outsideRoots(options: { base: string; hostRepo?: string; userHome: string; node: string }): { unreadable: string[]; readable: string[] } {
+export function outsideRoots(options: { base: string; hostRepo?: string; userHome: string; node: string }): { unreadable: string[]; readable: string[]; readableFiles: string[] } {
 	const unreadable = [options.userHome];
 	if (options.hostRepo) {
 		const parent = dirname(resolveReal(options.hostRepo));
 		if (parent.split("/").filter(Boolean).length >= 2) unreadable.push(parent);
 	}
-	// The Node prefix (bin/node -> prefix), because a version manager installs it under the home.
-	return { unreadable, readable: [options.base, dirname(dirname(resolveReal(options.node)))] };
+	// Only the Node binary, which a version manager installs under the home; its prefix also holds
+	// global packages, and those are the user's, not the replay's.
+	return { unreadable, readable: [options.base], readableFiles: [resolveReal(options.node)] };
 }
 
 export async function installReplaySandbox(options: { base: string; home: string; agent: string; workspace: string; agentSource?: string; hostRepo?: string; userHome?: string }): Promise<{ env: Record<string, string> }> {

@@ -24,5 +24,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/loop-replay.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-30-replay-node-binary-only",
+		"date": "2026-11-30",
+		"title": "Reopen only the Node binary, not its prefix, to a replay's shell",
+		"hypothesis": "mac1's smoke replay after the home was closed still read outside the copy 14 times in one run: all inside the reopened Node prefix under the user's home, in globally installed packages that include the product's own source. The shell needs the node binary, not the global package tree, so reopening only the binary should close that path without breaking node.",
+		"change": "eval",
+		"measurement": "Offline: a unit test checks that a Node installed under the home is reopened as its binary and its bin directory node only, and that no node_modules path is reopened. The macOS sandbox tests still run node and git inside the copy in CI. No replay has been rerun yet.",
+		"result": "Implemented in replay-sandbox.ts (outsideRoots now returns readableFiles). The replay smoke on mac1 decides whether outside reads reach zero.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-replay.md"
 	}
 ]
