@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { GUARD_MARKER, decideFileAccess, guardExtensionSource, installReplaySandbox, rebaseBranchPaths, runtimeNetworkEnv, sandboxProfile } from "../src/loop/replay-sandbox.ts";
+import { GUARD_MARKER, decideFileAccess, guardExtensionSource, installReplaySandbox, outsideRoots, rebaseBranchPaths, runtimeNetworkEnv, sandboxProfile } from "../src/loop/replay-sandbox.ts";
 
 const made: string[] = [];
 
@@ -244,5 +244,64 @@ describe("the host repository stays out of the replay", () => {
 		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat secret.txt`], { encoding: "utf8", env });
 		expect(inside.stderr).not.toMatch(/Operation not permitted/u);
 		expect(inside.stdout).toContain("host only");
+	});
+});
+
+describe("the user's home and the host's neighbours stay out of the replay", () => {
+	it("closes the home and the host's parent, reopens only the run and Node, and keeps credential denies last", () => {
+		const home = scratch();
+		const parent = join(home, "workspace");
+		const host = join(parent, "repo");
+		const base = join(home, ".rotom", "loop", "replay-1");
+		mkdirSync(host, { recursive: true });
+		mkdirSync(base, { recursive: true });
+		const roots = outsideRoots({ base, hostRepo: host, userHome: home, node: process.execPath });
+		expect(roots.unreadable).toEqual([home, realpathSync(parent)]);
+		expect(roots.readable[0]).toBe(base);
+		const agent = scratch();
+		const profile = sandboxProfile(join(base, "worktree"), [agent], undefined, host, roots);
+		const at = (rule: string) => profile.indexOf(rule);
+		const denyHome = at(`(deny file-read* (subpath ${JSON.stringify(realpathSync(home))}))`);
+		const allowRun = at(`(allow file-read* (subpath ${JSON.stringify(realpathSync(base))}))`);
+		const denyCredentials = at(`(deny file-read* (subpath ${JSON.stringify(realpathSync(agent))}))`);
+		expect(denyHome).toBeGreaterThan(-1);
+		expect(allowRun).toBeGreaterThan(denyHome);
+		expect(denyCredentials).toBeGreaterThan(allowRun);
+		// A host directly under the root would deny the system with its parent, so it is skipped.
+		expect(outsideRoots({ base, hostRepo: "/repo", userHome: home, node: process.execPath }).unreadable).toEqual([home]);
+	});
+
+	it.skipIf(process.platform !== "darwin")("a sandboxed shell cannot read the home or a sibling checkout but still runs node and git in the copy", async () => {
+		const home = scratch();
+		const parent = join(home, "workspace");
+		const host = join(parent, "repo");
+		const sibling = join(parent, "sibling");
+		mkdirSync(host, { recursive: true });
+		mkdirSync(sibling);
+		writeFileSync(join(home, "config.txt"), "home only\n");
+		writeFileSync(join(sibling, "notes.txt"), "sibling only\n");
+		const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+		git(host, "init", "-q", ".");
+		writeFileSync(join(host, "code.txt"), "host code\n");
+		git(host, "add", "code.txt");
+		git(host, "-c", "user.email=replay@example.invalid", "-c", "user.name=replay", "commit", "-qm", "host commit");
+		const base = join(home, ".rotom", "loop", "replay-1");
+		const workspace = join(base, "worktree");
+		mkdirSync(base, { recursive: true });
+		expect(spawnSync("git", ["clone", "--shared", "--quiet", host, workspace]).status).toBe(0);
+		const runHome = join(base, "home");
+		const agent = scratch();
+		mkdirSync(runHome);
+		await installReplaySandbox({ base, home: runHome, agent, workspace, hostRepo: host, userHome: home });
+		const shell = join(runHome, "sandbox-shell");
+		const env = { ...process.env, HOME: runHome, TMPDIR: join(base, "tmp") };
+		for (const file of [join(home, "config.txt"), join(sibling, "notes.txt"), join(host, "code.txt")]) {
+			const read = spawnSync(shell, ["-c", `/bin/cat ${file}`], { encoding: "utf8", env });
+			expect(read.status, file).not.toBe(0);
+		}
+		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat code.txt && ${process.execPath} -e 'console.log("node ok")'`], { encoding: "utf8", env });
+		expect(inside.stderr).not.toMatch(/Operation not permitted/u);
+		expect(inside.stdout).toContain("host code");
+		expect(inside.stdout).toContain("node ok");
 	});
 });

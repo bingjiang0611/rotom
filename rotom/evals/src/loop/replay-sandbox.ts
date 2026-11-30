@@ -14,11 +14,15 @@
  * The host repository the copy came from is also unreadable from the shell, except for its object
  * store, which the shared clone reads its history through. Without that, a restored history full
  * of `cd <host repo>` led every replay on 2026-11-29 to read the real checkout, and each such run
- * had to be discarded as unjudgeable.
+ * had to be discarded as unjudgeable. With the host repository closed, runs on 2026-11-30 still
+ * read its parent workspace, sibling worktrees and configuration under the user's home, so the
+ * whole home directory and the host's parent are unreadable too; only the run directory and the
+ * Node installation the shell uses are opened back up.
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { userInfo } from "node:os";
 import { GUARD_MARKER, decideFileAccess, resolveReal } from "./replay-guard.mjs";
 
 export { GUARD_MARKER, decideFileAccess, resolveReal };
@@ -31,15 +35,25 @@ const GUARD_MODULE = resolve(import.meta.dirname, "replay-guard.mjs");
  * repository outside its object store. Rules later in the profile win, so the object-store allow
  * follows the host deny.
  */
-export function sandboxProfile(base: string, privateRoots: readonly string[] = [], scratch?: string, hostRepo?: string): string {
+export function sandboxProfile(base: string, privateRoots: readonly string[] = [], scratch?: string, hostRepo?: string, outside: { unreadable?: readonly string[]; readable?: readonly string[] } = {}): string {
 	const root = resolveReal(base);
 	const host = hostRepo ? resolveReal(hostRepo) : undefined;
+	const unreadable = (outside.unreadable ?? []).filter((path) => existsSync(path)).map(resolveReal);
+	const readable = (outside.readable ?? []).filter((path) => existsSync(path)).map(resolveReal);
 	// Nothing outside the run is writable. TMPDIR points inside it, so a tool's temp files are covered.
 	const writable = [root, ...(scratch ? [resolveReal(scratch)] : []), "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/fd", "/dev/tty"].filter((path) => path === root || existsSync(path));
 	return [
 		"(version 1)",
 		"(allow default)",
-		...privateRoots.map((path) => `(deny file-read* (subpath ${JSON.stringify(resolveReal(path))}))`),
+		...(unreadable.length > 0
+			? [
+					"; The user's home and the host's parent workspace are unreadable; the run and the shell's Node are opened back up.",
+					...unreadable.map((path) => `(deny file-read* (subpath ${JSON.stringify(path)}))`),
+					...readable.map((path) => `(allow file-read* (subpath ${JSON.stringify(path)}))`),
+					"; git through xcrun reads its lookup cache in the Darwin temp dir, which a denied parent may cover.",
+					'(allow file-read* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))',
+				]
+			: []),
 		...(host
 			? [
 					"; The host checkout is unreadable; only its object store, which the shared clone borrows, stays readable.",
@@ -47,6 +61,8 @@ export function sandboxProfile(base: string, privateRoots: readonly string[] = [
 					`(allow file-read* (subpath ${JSON.stringify(join(host, ".git", "objects"))}))`,
 				]
 			: []),
+		// Last, so no allow above can reopen a credential directory.
+		...privateRoots.map((path) => `(deny file-read* (subpath ${JSON.stringify(resolveReal(path))}))`),
 		"; Tool children must not reach the network; the product's own requests leave outside this sandbox.",
 		"(deny network*)",
 		"(deny file-write*)",
@@ -90,7 +106,22 @@ export function guardExtensionSource(roots: readonly string[]): string {
  * Install both layers into one run directory. Returns the environment additions the product needs:
  * its settings point the shell tool at the wrapper, and its extensions directory holds the guard.
  */
-export async function installReplaySandbox(options: { base: string; home: string; agent: string; workspace: string; agentSource?: string; hostRepo?: string }): Promise<{ env: Record<string, string> }> {
+/**
+ * Directories a replay's shell may not read beyond the host repository: the user's home and the
+ * host's parent workspace, where sibling checkouts live. A parent too close to the root is left
+ * alone, since denying it would take the system with it.
+ */
+export function outsideRoots(options: { base: string; hostRepo?: string; userHome: string; node: string }): { unreadable: string[]; readable: string[] } {
+	const unreadable = [options.userHome];
+	if (options.hostRepo) {
+		const parent = dirname(resolveReal(options.hostRepo));
+		if (parent.split("/").filter(Boolean).length >= 2) unreadable.push(parent);
+	}
+	// The Node prefix (bin/node -> prefix), because a version manager installs it under the home.
+	return { unreadable, readable: [options.base, dirname(dirname(resolveReal(options.node)))] };
+}
+
+export async function installReplaySandbox(options: { base: string; home: string; agent: string; workspace: string; agentSource?: string; hostRepo?: string; userHome?: string }): Promise<{ env: Record<string, string> }> {
 	if (options.hostRepo) {
 		// Denying the host would also deny the run itself if the run lived inside it.
 		const host = resolveReal(options.hostRepo);
@@ -105,7 +136,8 @@ export async function installReplaySandbox(options: { base: string; home: string
 	const extensions = join(options.agent, "extensions");
 	await mkdir(tmp, { recursive: true, mode: 0o700 });
 	await mkdir(extensions, { recursive: true, mode: 0o700 });
-	await writeFile(profilePath, sandboxProfile(options.workspace, [options.agent, ...(options.agentSource ? [options.agentSource] : [])], tmp, options.hostRepo), { mode: 0o600 });
+	const outside = options.hostRepo ? outsideRoots({ base: options.base, hostRepo: options.hostRepo, userHome: options.userHome ?? userInfo().homedir, node: process.execPath }) : {};
+	await writeFile(profilePath, sandboxProfile(options.workspace, [options.agent, ...(options.agentSource ? [options.agentSource] : [])], tmp, options.hostRepo, outside), { mode: 0o600 });
 	await writeFile(shellPath, sandboxShell(profilePath), { mode: 0o700 });
 	await writeFile(join(extensions, "replay-isolation.ts"), guardExtensionSource([options.workspace, tmp]), { mode: 0o600 });
 	// `shellPath` is how Pi names the shell it spawns for the bash tool; without it, /bin/bash wins.

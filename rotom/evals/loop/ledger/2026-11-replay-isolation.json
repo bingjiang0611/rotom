@@ -11,5 +11,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/loop-replay.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-30-replay-home-isolation",
+		"date": "2026-11-30",
+		"title": "Close the user's home and the host's parent workspace to a replay's shell",
+		"hypothesis": "With the host checkout unreadable, mac1's replays on 2026-11-30 still read outside the copy in 4 of 6 completed runs (8 to 26 bash reads each): the host's parent workspace, sibling worktrees and runtime or configuration directories under the user's home. Denying reads of the whole home and of the host's parent, and reopening only the run directory and the shell's Node installation, should leave only system paths readable outside the copy.",
+		"change": "eval",
+		"measurement": "Offline: a unit test pins the profile order (home and parent denied, run and Node reopened after, credential directories denied last) and skips a parent directly under the root. A macOS-only test runs a real sandbox-exec shell with a fake home: reading a home file, a sibling checkout and the host checkout all fail, while git, a read and node in the copy succeed. It runs in the macOS CI. No replay has been rerun yet.",
+		"result": "Implemented in replay-sandbox.ts (outsideRoots). Whether the two 2026-11-25 incidents now give judgeable runs is unmeasured until mac1 replays them again.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-replay.md"
 	}
 ]
