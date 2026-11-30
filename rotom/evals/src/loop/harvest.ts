@@ -31,7 +31,8 @@ export const FAILURE_KINDS = [
 	"compaction_failed",
 ] as const;
 export type FailureKind = (typeof FAILURE_KINDS)[number];
-export type IncidentKind = InterventionKind | FailureKind;
+/** `user_correction_model` is the model-judged signal: reported beside the north star, never in it. */
+export type IncidentKind = InterventionKind | FailureKind | "user_correction_model";
 
 export type Incident = {
 	kind: IncidentKind;
@@ -73,7 +74,12 @@ export type HarvestShared = {
 	userTextCounts: Map<string, number>;
 	/** Repeats held until the walk ends, when the cross-session counts are final. */
 	repeatCandidates: RepeatCandidate[];
+	/** Set only when the harvest classifies corrections with a model: every turn after a finished reply. */
+	turnCandidates?: TurnCandidate[];
 };
+
+/** A user message right after a finished reply, as the correction classifier sees it. Local only. */
+export type TurnCandidate = { sessionId: string; entryId: string; timestamp: string; user: string; assistant: string; keyword: boolean; model: string };
 
 export function createHarvestShared(): HarvestShared {
 	return { incidentKeys: new Set<string>(), userEntries: new Set<string>(), turnModels: new Map<string, string>(), userTextCounts: new Map<string, number>(), repeatCandidates: [] };
@@ -166,6 +172,9 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				const previousAssistantText = lastAssistant ? textOf(lastAssistant.message.content) : "";
 				const excerpt = { user: clip(text), assistant: previousAssistantText ? clip(previousAssistantText, true) : undefined };
 				const modelDetail = modelKey(currentModel);
+				if (shared.turnCandidates && isNewTurn && text.trim() && lastAssistant?.message.stopReason === "stop" && !isBareContinue(text)) {
+					shared.turnCandidates.push({ sessionId, entryId: entry.id, timestamp: entry.timestamp, user: text.slice(0, 1500), assistant: previousAssistantText.slice(-1200), keyword: isCorrection(text), model: String(modelDetail.model ?? "unknown") });
+				}
 				if (lastAssistant && isBareContinue(text) && lastAssistant.message.stopReason === "stop") {
 					add({ kind: "bare_continue", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail }, ...withExcerpt(excerpt) });
 				} else if (lastAssistant && isCorrection(text)) {

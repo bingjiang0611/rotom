@@ -3,10 +3,11 @@
  * `~/.rotom/loop/harvest-<stamp>/` directory. Analysis of one session lives in
  * `harvest.ts`; the report text and the weekly metric live in `harvest-report.ts`.
  */
+import { CLASSIFIER_VERSION, classifyAll, QUEUE_CONFIDENCE, type Complete } from "./classifier.ts";
 import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { type CompactionObservation, analyzeCompactions, compactionMetrics } from "./compaction-harvest.ts";
-import { HARVEST_SCHEMA, type Incident, type SessionSummary, analyzeSession, createHarvestShared } from "./harvest.ts";
+import { HARVEST_SCHEMA, type Incident, type SessionSummary, type TurnCandidate, analyzeSession, createHarvestShared } from "./harvest.ts";
 import { applyRoutineRepeats, markRoutineRepeats } from "./harvest-repeat.ts";
 import { renderReport, type SkipCounts, type SkipReason } from "./harvest-report.ts";
 import { weeklyMetrics } from "./harvest-report.ts";
@@ -82,7 +83,15 @@ export function defaultLoopDir(env: NodeJS.ProcessEnv = process.env): string {
 	return env.ROTOM_LOOP_DIR || join(env.HOME ?? "", ".rotom", "loop");
 }
 
-export type HarvestOptions = { sessionsDir: string; outRoot: string; since: Date; now?: Date; excerpts: boolean };
+export type HarvestOptions = {
+	sessionsDir: string;
+	outRoot: string;
+	since: Date;
+	now?: Date;
+	excerpts: boolean;
+	/** Judge every turn after a finished reply with the correction classifier; off unless asked. */
+	classify?: { complete: Complete; cachePath: string; limit?: number };
+};
 
 export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; skipped: SkipCounts }> {
 	const now = options.now ?? new Date();
@@ -95,6 +104,7 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 	const compactions: CompactionObservation[] = [];
 	const seenCompactions = new Set<string>();
 	const shared = createHarvestShared();
+	if (options.classify) shared.turnCandidates = [];
 	for (const file of files) {
 		const info = await lstat(file);
 		if (info.mtime < options.since) {
@@ -122,6 +132,7 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 	}
 
 	applyRoutineRepeats(sessions, markRoutineRepeats(shared));
+	const classified = options.classify && shared.turnCandidates ? await classifyTurns(shared.turnCandidates, sessions, options.classify, incidents) : undefined;
 
 	const stamp = now.toISOString().replace(/[:.]/gu, "-");
 	const outRoot = resolve(options.outRoot);
@@ -132,6 +143,11 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 	const since = options.since.toISOString();
 	await write("sessions.jsonl", sessions.map((session) => JSON.stringify(session)).join("\n") + (sessions.length ? "\n" : ""));
 	await write("incidents.jsonl", incidents.map((incident) => JSON.stringify(incident)).join("\n") + (incidents.length ? "\n" : ""));
+	if (classified) {
+		// Ids and flags only: labeling reads the sessions themselves, so no message text is copied here.
+		await write("candidates.jsonl", classified.candidates.map((item) => JSON.stringify(item)).join("\n") + (classified.candidates.length ? "\n" : ""));
+		await write("classify.json", `${JSON.stringify(classified.summary, null, 2)}\n`);
+	}
 	await write("compactions.jsonl", compactions.map((compaction) => JSON.stringify(compaction)).join("\n") + (compactions.length ? "\n" : ""));
 	await write(
 		"summary.json",
@@ -150,4 +166,25 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 		}),
 	);
 	return { outDir, sessions, incidents, compactions, skipped };
+}
+
+/** Runs the classifier over the window's candidates and adds a model-judged incident per confident correction. */
+async function classifyTurns(candidates: TurnCandidate[], sessions: SessionSummary[], options: NonNullable<HarvestOptions["classify"]>, incidents: Incident[]) {
+	const bySession = new Map(sessions.map((session) => [session.sessionId, session]));
+	const result = await classifyAll(candidates, options);
+	let confident = 0;
+	for (const candidate of candidates) {
+		const verdict = result.verdicts.get(`${candidate.sessionId}:${candidate.entryId}`);
+		if (!verdict?.correction || verdict.confidence < QUEUE_CONFIDENCE) continue;
+		confident++;
+		const session = bySession.get(candidate.sessionId);
+		// Counted on the session so the triage queue sees it; north star v2 is computed elsewhere and does not.
+		if (session) session.incidentCounts.user_correction_model = (session.incidentCounts.user_correction_model ?? 0) + 1;
+		incidents.push({ kind: "user_correction_model", sessionId: candidate.sessionId, sessionFile: session?.sessionFile ?? "", entryId: candidate.entryId, timestamp: candidate.timestamp, detail: { model: candidate.model, confidence: verdict.confidence, keyword: candidate.keyword, version: CLASSIFIER_VERSION } });
+	}
+	const judged = [...result.verdicts.values()];
+	return {
+		candidates: candidates.map((item) => ({ id: `${item.sessionId}:${item.entryId}`, keyword: item.keyword, model: item.model })),
+		summary: { version: CLASSIFIER_VERSION, candidates: candidates.length, keywordHits: candidates.filter((item) => item.keyword).length, cached: result.cached, called: result.called, unknown: result.unknown, skipped: result.skipped, judgedCorrection: judged.filter((verdict) => verdict.correction).length, confidentCorrection: confident },
+	};
 }

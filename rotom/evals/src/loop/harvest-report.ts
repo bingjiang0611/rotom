@@ -68,6 +68,8 @@ export function weeklyMetrics(sessions: readonly SessionSummary[]): WeekMetric[]
 
 const TRIAGE_WEIGHT: Record<IncidentKind, number> = {
 	user_correction: 3,
+	// Model-judged corrections rank after keyword hits until the classifier passes its holdout.
+	user_correction_model: 2,
 	user_repeat: 2,
 	bare_continue: 2,
 	user_interrupt: 1,

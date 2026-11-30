@@ -3,6 +3,7 @@ import { defaultLoopDir, defaultSessionsDir } from "./harvest-run.ts";
 export const USAGE = `Usage: npm run loop -- <command>
 
   harvest [--sessions DIR] [--out DIR] [--days N | --since YYYY-MM-DD] [--no-excerpts]
+          [--classify [--classify-limit N]]
       Scan local Pi sessions (default ${defaultSessionsDir()}) into a private incident
       queue and weekly intervention rate under ${defaultLoopDir()}. No model calls.
 
@@ -50,6 +51,15 @@ export const USAGE = `Usage: npm run loop -- <command>
       Merge the committed gate records of every machine for each case since ISO, grouped
       by product fingerprint (the product tree without evals), model and case, then judge
       the pooled pass and fail counts. --local reads this machine's private history instead.
+
+  harvest --classify asks qoder/dfmodel, once per message and classifier version, whether each
+      user message after a finished reply corrects it (message head and reply tail only). Verdicts
+      are cached privately; confident ones become user_correction_model incidents, kept out of the
+      north star. --classify-limit caps new model calls for this run.
+
+  classify-check --labels FILE [--cache PATH]
+      Score cached classifier verdicts against a private label file: recall, precision, and
+      labeled messages not judged yet. Ids are printed locally only.
 
   label-check --labels FILE [--harvest DIR]
       Compare the user_correction hits of a harvest (default: the newest) with a private

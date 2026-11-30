@@ -37,5 +37,18 @@
 		"evidence": "improved",
 		"decision": "shipped",
 		"source": "docs/agent/correction-detector-holdout-mac3-2026-11-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-30-correction-classifier-offline",
+		"date": "2026-11-30",
+		"title": "Model-judged correction signal: offline parts of the classifier",
+		"hypothesis": "Steps 1 to 3 of docs/agent/correction-classifier-design-2026-11-30.md can be built and pinned without a model call, so the machines that hold the sessions only spend dfmodel calls on labeling and judging.",
+		"change": "eval",
+		"measurement": "Offline tests with a scripted model: verdict parsing refuses anything ambiguous; each message is judged once per classifier version, new calls are capped, concurrency is bounded and a failed call is retried once and left uncached; candidates are only new user messages after a finished reply, without injected text or bare continues; confident verdicts become user_correction_model incidents that leave the north star unchanged; written candidate lists hold ids and flags only; classify-check keeps unjudged labels apart from misses.",
+		"result": "loop harvest --classify [--classify-limit N] and loop classify-check --labels FILE are in place. The user approved the call volume, a side-by-side weekly column after the holdout passes, and the extra labeling on 2026-11-30. No model call has been made; recall and precision are unmeasured.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/correction-classifier-design-2026-11-30.md"
 	}
 ]

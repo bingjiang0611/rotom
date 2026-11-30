@@ -70,3 +70,29 @@ export function checkLabels(labels: readonly CorrectionLabel[], hits: readonly {
 	result.labeledRecall = truths > 0 ? result.tpKept / truths : null;
 	return result;
 }
+
+export type ClassifierCheck = { labels: number; judged: number; notJudged: number; labeledCorrections: number; judgedCorrection: number; truePositive: number; recall: number | null; precision: number | null; missed: string[]; falseHits: string[] };
+
+/**
+ * Scores cached classifier verdicts against labels by id. A labeled message with no verdict yet is
+ * counted apart, never as a miss, so an unfinished run does not read as low recall.
+ */
+export function checkClassifier(labels: readonly CorrectionLabel[], verdicts: ReadonlyMap<string, { correction: boolean }>): ClassifierCheck {
+	const result: ClassifierCheck = { labels: labels.length, judged: 0, notJudged: 0, labeledCorrections: 0, judgedCorrection: 0, truePositive: 0, recall: null, precision: null, missed: [], falseHits: [] };
+	for (const label of labels) {
+		const verdict = verdicts.get(label.id);
+		if (!verdict) {
+			result.notJudged++;
+			continue;
+		}
+		result.judged++;
+		if (label.label === "TP") result.labeledCorrections++;
+		if (verdict.correction) result.judgedCorrection++;
+		if (label.label === "TP" && verdict.correction) result.truePositive++;
+		if (label.label === "TP" && !verdict.correction) result.missed.push(label.id);
+		if (label.label === "FP" && verdict.correction) result.falseHits.push(label.id);
+	}
+	result.recall = result.labeledCorrections ? result.truePositive / result.labeledCorrections : null;
+	result.precision = result.judgedCorrection ? result.truePositive / result.judgedCorrection : null;
+	return result;
+}

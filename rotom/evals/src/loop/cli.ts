@@ -9,7 +9,9 @@ import { reportCommand } from "./report-commands.ts";
 import { USAGE } from "./usage.ts";
 import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
-import { checkLabels, parseCorrectionLabels } from "./label-check.ts";
+import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
+import { CLASSIFIER_VERSION, readCache } from "./classifier.ts";
+import { launcherComplete } from "./classifier-cli.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
 import { countVerdicts, parseReplayCases, replayCaseSummaries, replayCasesDir, replayGateVerdict, replayGateProducts, validateReplayCase, type ReplayGateResult } from "./replay-gate.ts";
 import { readdirSync } from "node:fs";
@@ -26,12 +28,21 @@ function stamp(): string {
 	return new Date().toISOString().replace(/[:.]/gu, "-");
 }
 
+/** The private verdict cache; one file per machine, never in Git. */
+const classifierCachePath = () => join(defaultLoopDir(), "classifier", "cache.jsonl");
+
+function classifyOptions(limit: string | undefined) {
+	const max = limit === undefined ? undefined : Number(limit);
+	if (max !== undefined && (!Number.isSafeInteger(max) || max < 0)) throw new Error("--classify-limit must be a whole number");
+	return { complete: launcherComplete(resolve(evalsRoot, "..", "bin", "rotom-launcher")), cachePath: classifierCachePath(), ...(max === undefined ? {} : { limit: max }) };
+}
+
 async function main(argv: string[]): Promise<number> {
 	const [command, ...rest] = argv;
 	if (command === "harvest") {
 		const { values } = parseArgs({
 			args: rest,
-			options: { sessions: { type: "string" }, out: { type: "string" }, days: { type: "string" }, since: { type: "string" }, "no-excerpts": { type: "boolean" } },
+			options: { sessions: { type: "string" }, out: { type: "string" }, days: { type: "string" }, since: { type: "string" }, "no-excerpts": { type: "boolean" }, classify: { type: "boolean" }, "classify-limit": { type: "string" } },
 		});
 		if (values.days && values.since) throw new Error("use --days or --since, not both");
 		const days = values.days ? Number(values.days) : 28;
@@ -43,6 +54,7 @@ async function main(argv: string[]): Promise<number> {
 			outRoot: values.out ?? defaultLoopDir(),
 			since,
 			excerpts: !values["no-excerpts"],
+			...(values.classify ? { classify: classifyOptions(values["classify-limit"]) } : {}),
 		});
 		console.log(`sessions=${result.sessions.length} incidents=${result.incidents.length} skipped=${Object.entries(result.skipped).map(([reason, count]) => `${reason}:${count}`).join(",") || "0"}`);
 		console.log(`report: ${join(result.outDir, "report.md")}`);
@@ -177,6 +189,18 @@ async function main(argv: string[]): Promise<number> {
 		return results.some((item) => item.verdict === "regressed") ? 1 : results.some((item) => item.verdict === "unknown") ? 2 : 0;
 	}
 	if (command === "gate" || command === "gate-pool" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
+	if (command === "classify-check") {
+		const { values } = parseArgs({ args: rest, options: { labels: { type: "string" }, cache: { type: "string" } } });
+		if (!values.labels) throw new Error("classify-check needs --labels <private label file>");
+		const result = checkClassifier(parseCorrectionLabels(readFileSync(values.labels, "utf8")), readCache(values.cache ?? classifierCachePath()));
+		const pct = (value: number | null) => (value === null ? "N/A" : `${Math.round(value * 1000) / 10}%`);
+		console.log(`classifier ${CLASSIFIER_VERSION}: labels ${result.labels}, judged ${result.judged}, not judged yet ${result.notJudged}`);
+		console.log(`recall ${pct(result.recall)} (${result.truePositive} of ${result.labeledCorrections} labeled corrections)`);
+		console.log(`precision ${pct(result.precision)} (${result.truePositive} of ${result.judgedCorrection} judged corrections)`);
+		for (const id of result.missed) console.log(`  missed ${id}`);
+		for (const id of result.falseHits) console.log(`  false ${id}`);
+		return 0;
+	}
 	if (command === "label-check") {
 		const { values } = parseArgs({ args: rest, options: { labels: { type: "string" }, harvest: { type: "string" } } });
 		if (!values.labels) throw new Error("label-check needs --labels <private label file>");
