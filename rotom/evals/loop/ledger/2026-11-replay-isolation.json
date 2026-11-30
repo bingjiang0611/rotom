@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-30-replay-host-isolation",
+		"date": "2026-11-30",
+		"title": "Rebase host paths in replayed sessions and make the host checkout unreadable from the shell",
+		"hypothesis": "Every replay on 2026-11-29 (18 completed runs over two incidents, both arms) was discarded as unjudgeable because the restored session history named the host repository by absolute path and the model followed it with bash, which the sandbox allowed because it only denied writes. Rewriting the host path to the copy's in the restored branch, and denying shell reads of the host checkout except its object store, should let the same incidents produce judgeable runs.",
+		"change": "eval",
+		"measurement": "Offline: unit tests for the path rewrite (whole path components only, raw and JSON-escaped text, a sibling directory untouched), for the profile order (host read denied, its .git/objects allowed after), and for refusing a run directory inside the host. A macOS-only test runs a real sandbox-exec shell: reading a host file fails while git log and reads in the shared clone succeed; it runs in the macOS CI. No replay has been rerun yet.",
+		"result": "Implemented in rotom/evals/src/loop/replay-sandbox.ts and wired into replay-run.ts. Whether the two incidents from 2026-11-29 now reproduce is unmeasured until they are replayed again on mac1.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-replay.md"
+	}
+]

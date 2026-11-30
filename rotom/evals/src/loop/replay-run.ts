@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { installReplaySandbox, runtimeNetworkEnv } from "./replay-sandbox.ts";
+import { installReplaySandbox, rebaseBranchPaths, runtimeNetworkEnv } from "./replay-sandbox.ts";
 import { REPLAY_TOOLS, productEntry, admissionFor, newTurnStats, originalTranscript, refusalFor, readBranch, repositoryCheck, sandboxShim, scrubbedEnvironment, timepoint, type Admission, type CheckVerdict, type NewTurnStats, type ReplayPlan } from "./replay.ts";
 
 /** Files copied into the replay agent dir so the runtime can authenticate without an inherited env. */
@@ -91,10 +91,10 @@ async function runOnce(options: {
 	const sessions = join(agent, "sessions");
 	await privateDir(sessions);
 	const branchFile = join(sessions, `${basename(plan.sessionFile).replace(/\.jsonl$/u, "")}-replay.jsonl`);
-	await writeFile(branchFile, `${plan.branch.lines.join("\n")}\n`, { mode: 0o600 });
+	await writeFile(branchFile, `${rebaseBranchPaths(plan.branch.lines, plan.repoRoot, workspace).join("\n")}\n`, { mode: 0o600 });
 	const shim = join(home, "sandbox.sh");
 	await writeFile(shim, sandboxShim(), { mode: 0o600 });
-	const sandbox = await installReplaySandbox({ base, home, agent, workspace, agentSource: options.agentSource });
+	const sandbox = await installReplaySandbox({ base, home, agent, workspace, agentSource: options.agentSource, hostRepo: plan.repoRoot });
 
 	const entry = productEntry(product.directory, existsSync);
 	if ("error" in entry) throw new Error(entry.error);

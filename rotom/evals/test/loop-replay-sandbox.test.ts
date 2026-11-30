@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { GUARD_MARKER, decideFileAccess, guardExtensionSource, installReplaySandbox, runtimeNetworkEnv, sandboxProfile } from "../src/loop/replay-sandbox.ts";
+import { GUARD_MARKER, decideFileAccess, guardExtensionSource, installReplaySandbox, rebaseBranchPaths, runtimeNetworkEnv, sandboxProfile } from "../src/loop/replay-sandbox.ts";
 
 const made: string[] = [];
 
@@ -178,5 +178,71 @@ describe("a sandboxed shell can still do the replay's own work", () => {
 		expect(run.stderr).not.toMatch(/Operation not permitted/u);
 		expect(run.stdout).toContain("export const answer = 42;");
 		expect(run.stdout).toContain("1");
+	});
+});
+
+describe("the host repository stays out of the replay", () => {
+	it("rebases whole host path components in the restored branch, in raw and JSON text", () => {
+		const host = scratch();
+		const workspace = "/run/worktree";
+		const lines = [
+			JSON.stringify({ type: "session", cwd: host }),
+			JSON.stringify({ command: `cd ${host} && ls ${host}/src` }),
+			JSON.stringify({ command: `cat ${host}/a.txt\nls ${host}` }),
+			JSON.stringify({ command: `ls ${host}-other ${host}x` }),
+		];
+		const rebased = rebaseBranchPaths(lines, host, workspace);
+		expect(JSON.parse(rebased[0] as string).cwd).toBe(workspace);
+		expect(JSON.parse(rebased[1] as string).command).toBe(`cd ${workspace} && ls ${workspace}/src`);
+		expect(JSON.parse(rebased[2] as string).command).toBe(`cat ${workspace}/a.txt\nls ${workspace}`);
+		// A sibling whose name merely starts with the host path is a different directory.
+		expect(JSON.parse(rebased[3] as string).command).toBe(`ls ${host}-other ${host}x`);
+		const real = realpathSync(host);
+		if (real !== host) expect(rebaseBranchPaths([`cd ${real}`], host, workspace)).toEqual([`cd ${workspace}`]);
+	});
+
+	it("denies reading the host checkout but keeps its object store readable, in that order", () => {
+		const base = scratch();
+		const host = scratch();
+		const profile = sandboxProfile(base, [], undefined, host);
+		const real = realpathSync(host);
+		const deny = profile.indexOf(`(deny file-read* (subpath ${JSON.stringify(real)}))`);
+		const allow = profile.indexOf(`(allow file-read* (subpath ${JSON.stringify(join(real, ".git", "objects"))}))`);
+		expect(deny).toBeGreaterThan(-1);
+		expect(allow).toBeGreaterThan(deny);
+		expect(sandboxProfile(base)).not.toContain(".git/objects");
+	});
+
+	it("refuses to install when the run would sit inside the host repository", async () => {
+		const host = scratch();
+		const base = join(host, "run");
+		mkdirSync(join(base, "home"), { recursive: true });
+		mkdirSync(join(base, "agent"));
+		await expect(installReplaySandbox({ base, home: join(base, "home"), agent: join(base, "agent"), workspace: base, hostRepo: host })).rejects.toThrow(/inside the host repository/u);
+	});
+
+	it.skipIf(process.platform !== "darwin")("a sandboxed shell cannot read the host checkout but git in the shared clone still works", async () => {
+		const host = scratch();
+		const base = scratch();
+		const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+		git(host, "init", "-q", ".");
+		writeFileSync(join(host, "secret.txt"), "host only\n");
+		git(host, "add", "secret.txt");
+		git(host, "-c", "user.email=replay@example.invalid", "-c", "user.name=replay", "commit", "-qm", "host commit");
+		const workspace = join(base, "worktree");
+		expect(spawnSync("git", ["clone", "--shared", "--quiet", host, workspace]).status).toBe(0);
+		const home = join(base, "home");
+		const agent = join(base, "agent");
+		mkdirSync(home);
+		mkdirSync(agent);
+		await installReplaySandbox({ base, home, agent, workspace, hostRepo: host });
+		const shell = join(home, "sandbox-shell");
+		const env = { ...process.env, HOME: home, TMPDIR: join(base, "tmp") };
+		const hostRead = spawnSync(shell, ["-c", `/bin/cat ${join(host, "secret.txt")}`], { encoding: "utf8", env });
+		expect(hostRead.status).not.toBe(0);
+		expect(hostRead.stdout).not.toContain("host only");
+		const inside = spawnSync(shell, ["-c", `cd ${workspace} && git log --oneline | wc -l && /bin/cat secret.txt`], { encoding: "utf8", env });
+		expect(inside.stderr).not.toMatch(/Operation not permitted/u);
+		expect(inside.stdout).toContain("host only");
 	});
 });
