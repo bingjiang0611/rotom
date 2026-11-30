@@ -37,5 +37,18 @@
 		"result": "The origin screen passed. Possible detector false positive; task completion not independently established.",
 		"evidence": "inconclusive",
 		"decision": "open"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"date": "2026-11-30",
+		"change": "eval",
+		"source": "docs/agent/replay-2026-11-25.md",
+		"id": "L-2026-11-30-replay-isolation-recheck",
+		"title": "Recheck replay isolation after host-checkout read deny (75d8f6b2)",
+		"hypothesis": "Denying host-checkout reads and rebasing restored branch paths prevents unrefused out-of-copy reads during real-session replay.",
+		"measurement": "qoder/dfmodel; frozen 0.2.4 (95777adb) vs main 75d8f6b2; Event 1 with 15/15 sandbox self-test pass and behavioral check.",
+		"result": "Host checkout reads were refused by sandbox-exec and host repo 1 had zero post-replay changes, but 4 of 6 completed runs still performed unrefused out-of-copy bash reads (22, 26, 8, and 18 calls) against the parent workspace directory, sibling worktrees, and user-home runtime/config directories. Stopped per non-zero out-of-copy access rule before Event 2; no cases registered.",
+		"evidence": "inconclusive",
+		"decision": "open"
 	}
 ]
