@@ -24,5 +24,18 @@
 		"evidence": "inconclusive",
 		"decision": "open",
 		"source": "docs/agent/correction-detector-labels-2026-11-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-30-correction-detector-holdout",
+		"date": "2026-11-30",
+		"title": "Holdout on mac3: the narrowed correction detector keeps its precision gain, and recall is the real gap",
+		"hypothesis": "If the two revisions only fit mac1's labels, mac3's sessions, which played no part in tuning, would show the old false-hit phrases replaced by new ones or the true corrections lost.",
+		"change": "eval",
+		"measurement": "mac3, 56 days, 111 sessions, 649 user turns, two harvests on the same day (before: e6d30f49, after: 0f0f4c3), union of hits labeled by hand: before 13 hits, 4 true and 9 false (30.8%); after 2 hits, both true, no new hits; 2 of the 4 true corrections kept. A 40-message sample of unflagged messages (seed 20261130) held 4 missed corrections, all long numbered-list messages. Sample sizes are small and the precision intervals overlap.",
+		"result": "Direction confirmed on data the revisions never saw: false hits gone, no new kind of false hit. Recall is low on both machines and both versions: the keyword detector misses corrections written as structured review lists, which the 40-message samples put at roughly 7.5% (mac1) and 10% (mac3) of unflagged user messages, far more than the corrections it does catch. The intervention rate built on this detector therefore counts a narrow slice of corrections and should be read as a trend of that slice, not a count of how often the user steps in.",
+		"evidence": "improved",
+		"decision": "shipped",
+		"source": "docs/agent/correction-detector-holdout-mac3-2026-11-30.md"
 	}
 ]
