@@ -79,9 +79,20 @@ export function similarity(left: string, right: string): number {
 	return shared / (a.size + b.size - shared);
 }
 
-export function isCorrection(text: string): boolean {
+/**
+ * Index of the first correction pattern that matches, or -1. Recorded on each correction
+ * incident (never the text), so the false-positive rate of each pattern can be measured against
+ * replay origin checks on the machine that holds the sessions: on 2026-11-29 all six dfmodel
+ * corrections on one machine were false positives, mostly constraints or new requests that
+ * contained a negation.
+ */
+export function correctionPattern(text: string): number {
 	const head = text.trim().slice(0, 400);
-	return head.length > 0 && CORRECTION_PATTERNS.some((pattern) => pattern.test(head));
+	return head.length > 0 ? CORRECTION_PATTERNS.findIndex((pattern) => pattern.test(head)) : -1;
+}
+
+export function isCorrection(text: string): boolean {
+	return correctionPattern(text) >= 0;
 }
 
 export function isBareContinue(text: string): boolean {
