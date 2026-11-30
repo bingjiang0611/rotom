@@ -13,10 +13,11 @@ export const EXCERPT_CHARS = 240;
 const CORRECTION_PATTERNS: readonly RegExp[] = [
 	// 0: a reply that opens by rejecting the last answer. A bare leading `不是` was mostly a question.
 	/^(不对|错了|搞错|理解错)/u,
-	// 1: misunderstanding, or a reminder of something already agreed.
-	/(你搞错|你理解错|理解错了|搞错了|不是之前说过|不是说过|不是说好)/u,
-	// 2: something the agent left out, named with an action; `你没动过…吧` is a question, not one.
-	/(你没有?[^，,。？?！!\n]{0,4}?(?:跑|测|改|做|按|看|读|写|提交|推送|运行|验证|检查|处理|更新)|你漏了|漏掉了|你忘了|你又)/u,
+	// 1: misunderstanding, or a reminder of something already agreed (`不是说…吗` is a reminder).
+	/(你搞错|你理解错|理解错了|搞错了|不是之前说过|不是说)/u,
+	// 2: something the agent left out, named with an action or asked as `为什么你没…`; a check that
+	// ends in 吧/吗 (`你没改过…吧？`) is a question, not one.
+	/(你没有?[^，,。？?！!\n]{0,4}?(?:跑|测|改|做|按|看|读|写|提交|推送|运行|验证|检查|处理|更新)(?![^，,。？?！!\n]*[吧吗][？?])|为什么你没|你为什么没|你漏了|漏掉了|你忘了|你又)/u,
 	// 3: restating what was asked.
 	/(我说的是|我是说|我的意思是|我让你|不是让你|我要的是|我没让你|我没有让你)/u,
 	// 4: the same failure again. `还是没` counts only with an outcome, not `还是没懂` or `还是没有…`.

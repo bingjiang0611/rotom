@@ -15,6 +15,7 @@ const falseHits = [
 	"收尾前做一次复盘：把这周返工过的任务整理出来，写清第一遍为什么不对，下次怎么避开。",
 	"先贴出校验脚本清单给我看：清单里缺文件时必须直接报错；如果现在不是这样，先改成这样并补一条测试。",
 	"你没动过本机的 DNS 设置吧？",
+	"你没改本机的网络配置吧？",
 	"更正一下，刚才我记混了任务来源；忽略那句，你没有采用缓存方案的理由我认可，按原计划继续。",
 	"为什么不直接用分页游标来做增量同步呢？",
 	"还是没懂，这两个指标之间到底是什么关系，给我画个流程图吧。",
@@ -32,6 +33,11 @@ const trueCorrections = [
 	"恢复到上一版吧，我说的是柱状图标签不要折叠，数值为空时显示横杠就行。",
 	"按你刚才改完的版本重开终端试了，还是不行，还是报同样的连接超时。",
 	"重启以后还是没生效，配置文件里的端口没变。",
+	// Recovered after the 2026-11-30 recheck on the labeled set.
+	"官方文档都是用流式解析来处理的，为什么你没有？你这套写法是从哪来的？",
+	"配置文件写到哪去了，你为什么没用现成工具里的那份配置？",
+	"不是说首页不要展示这个统计数字吗？",
+	"不是说按参考项目的架构方案来做吗，怎么还保留了旧链路？",
 ];
 
 describe("correction detector, revised 2026-11-30", () => {
@@ -56,6 +62,10 @@ describe("correction detector, revised 2026-11-30", () => {
 		// up most false hits. Precision was chosen over them; label-check measures the cost.
 		expect(isCorrection("不是同一个账号，这张截图是我用测试账号登进去看到的。")).toBe(false);
 		expect(isCorrection("模板目录本来就引用了这个素材包，为什么不直接把新字体放进这个素材包？")).toBe(false);
+		// Still flagged and still false: an option answer that says 漏掉了, and 还是不行 about an
+		// outside system. Telling them apart needs the turn before, not a keyword.
+		expect(isCorrection("问题 1 选「其他」：直接重做成本太高，但只写说明又漏掉了一个更简单的做法，改按现有接口实现。")).toBe(true);
+		expect(isCorrection("还是不行，把那台测试服务器重启一下试试呢？")).toBe(true);
 	});
 });
 
