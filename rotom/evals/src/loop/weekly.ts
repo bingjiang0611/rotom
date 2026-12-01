@@ -143,17 +143,56 @@ export type WeeklyReport = {
 	northStar: ReturnType<typeof northStarTables>;
 	records: AcceptanceRow[];
 	providerFailures: ProviderSegmentRow[];
+	/** Present only when the week was harvested with `--classify`. Shown beside v2, never added to it. */
+	modelCorrections?: ModelCorrections;
 };
 
-export function buildWeekly(input: { sessions: readonly SessionSummary[]; incidents: readonly Incident[]; ledger: readonly LedgerEntry[]; config: WeeklyConfig; since: string; now?: Date; ranWithFix?: (session: SessionSummary, firstCommit: string) => boolean }): WeeklyReport {
+/** What `harvest --classify` reports about its run; the fields the weekly column needs. */
+export type ClassifySummary = { version: string; candidates: number; judged: number; unknown: number; skipped: number; confidentCorrection: number };
+
+export type ModelCorrections = {
+	version: string;
+	turns: number;
+	candidates: number;
+	judged: number;
+	unknown: number;
+	/** Confident model-judged corrections (the triage queue), counted only when every candidate was judged. */
+	events: number;
+	per100: number | null;
+	/** The keyword detector's corrections over the same turns, for reading the two side by side. */
+	keywordPer100: number | null;
+};
+
+/**
+ * The model-judged column. A run that left candidates unjudged (a call cap, an unknown verdict)
+ * prints its counts but no rate, because a partial count would read as a lower intervention rate.
+ */
+export function modelCorrections(summary: ClassifySummary, turns: number, incidents: readonly Incident[]): ModelCorrections {
+	const complete = summary.judged === summary.candidates && summary.unknown === 0 && summary.skipped === 0;
+	const events = incidents.filter((incident) => incident.kind === "user_correction_model").length;
+	return {
+		version: summary.version,
+		turns,
+		candidates: summary.candidates,
+		judged: summary.judged,
+		unknown: summary.unknown,
+		events,
+		per100: complete ? per100(events, turns) : null,
+		keywordPer100: per100(incidents.filter((incident) => incident.kind === "user_correction").length, turns),
+	};
+}
+
+export function buildWeekly(input: { sessions: readonly SessionSummary[]; incidents: readonly Incident[]; ledger: readonly LedgerEntry[]; config: WeeklyConfig; since: string; now?: Date; ranWithFix?: (session: SessionSummary, firstCommit: string) => boolean; classify?: ClassifySummary }): WeeklyReport {
 	const now = input.now ?? new Date();
+	const northStar = northStarTables(input.sessions);
 	return {
 		generatedAt: now.toISOString(),
 		window: { since: input.since },
 		config: input.config,
-		northStar: northStarTables(input.sessions),
+		northStar,
 		records: acceptanceRows(input.ledger, input.sessions, input.incidents, now, input.ranWithFix),
 		providerFailures: providerSegments(input.sessions, input.incidents, input.config.switchAt),
+		...(input.classify ? { modelCorrections: modelCorrections(input.classify, northStar.overall[0]?.turns ?? 0, input.incidents) } : {}),
 	};
 }
 
@@ -191,6 +230,7 @@ export function renderWeekly(report: WeeklyReport): string {
 		"### Entry",
 		"",
 		...rateTable(report.northStar.entries, "Entry"),
+		...modelCorrectionSection(report.modelCorrections),
 		"## Shipped records still waiting for evidence",
 		"",
 		"`decision=shipped` with `evidence=unmeasured`. Status uses only sessions that started after the record's own acceptance start. Below the record's exposure (the turns where its baseline predicts ten events) the status is `insufficient-exposure` and no verdict is offered; at or above it the verdict is an exact one-sided Poisson rate test at alpha 0.05, and `no-change` means only that no difference was shown.",
@@ -212,6 +252,20 @@ export function renderWeekly(report: WeeklyReport): string {
 			: ["| — | none | 0 | 0 | N/A | N/A |"]),
 		"",
 	].join("\n");
+}
+
+function modelCorrectionSection(row: ModelCorrections | undefined): string[] {
+	const head = ["## Model-judged corrections (beside v2, not part of it)", ""];
+	if (!row) return [...head, "Not run this week: pass `--classify` to judge the window's candidates with qoder/dfmodel.", ""];
+	return [
+		...head,
+		"Confident (>= 0.7) corrections judged by qoder/dfmodel among user messages that follow a finished reply, per 100 user turns. Messages after an unfinished reply are not judged, so this is a lower bound. Holdout on 2026-12-01: recall 86.7% (13/15), precision 92.9% (13/14, 95% band 68.5-98.7%). No rate is printed unless every candidate was judged.",
+		"",
+		"| Classifier | User turns | Candidates | Judged | Unknown | Model corrections | Per 100 | Keyword corrections per 100 |",
+		"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+		`| \`${row.version}\` | ${row.turns} | ${row.candidates} | ${row.judged} | ${row.unknown} | ${row.events} | ${row.per100 ?? "N/A (not every candidate judged)"} | ${row.keywordPer100 ?? "N/A"} |`,
+		"",
+	];
 }
 
 /** Writes `weekly-<YYYY-MM-DD>/` under the private loop directory and returns it. */

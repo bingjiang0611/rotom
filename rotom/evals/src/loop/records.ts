@@ -64,6 +64,8 @@ export type WeeklyRecord = {
 	overall: { turns: number; events: number; per100: number | null; band: [number, number] | null; withoutLargestPer100: number | null };
 	models: { model: string; turns: number; per100: number | null }[];
 	acceptance: { id: string; status: string }[];
+	/** Model-judged corrections beside v2, when the week ran with `--classify`; counts only. */
+	modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null };
 };
 
 export function validMachine(name: string): boolean {
@@ -261,7 +263,7 @@ export function importLocalHistory(input: { history: readonly GateHistoryRecord[
 }
 
 /** The aggregate of one weekly report that may leave the machine: no session ids, no excerpts. */
-export function weeklyRecord(machine: string, report: { generatedAt: string; window: { since: string }; northStar: { overall: { turns: number; v2: number; v2Per100: number | null; interval?: { low: number; high: number }; sensitivity: { v2Per100: number | null } }[]; models: { key: string; turns: number; v2Per100: number | null }[] }; records: { id: string; status: string }[] }): WeeklyRecord {
+export function weeklyRecord(machine: string, report: { generatedAt: string; window: { since: string }; northStar: { overall: { turns: number; v2: number; v2Per100: number | null; interval?: { low: number; high: number }; sensitivity: { v2Per100: number | null } }[]; models: { key: string; turns: number; v2Per100: number | null }[] }; records: { id: string; status: string }[]; modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null } }): WeeklyRecord {
 	const overall = report.northStar.overall[0];
 	return {
 		schema: WEEKLY_RECORD_SCHEMA,
@@ -277,6 +279,7 @@ export function weeklyRecord(machine: string, report: { generatedAt: string; win
 		},
 		models: report.northStar.models.map((row) => ({ model: row.key, turns: row.turns, per100: row.v2Per100 })),
 		acceptance: report.records.map((row) => ({ id: row.id, status: row.status })),
+		...(report.modelCorrections ? { modelCorrections: { version: report.modelCorrections.version, turns: report.modelCorrections.turns, candidates: report.modelCorrections.candidates, judged: report.modelCorrections.judged, unknown: report.modelCorrections.unknown, events: report.modelCorrections.events, per100: report.modelCorrections.per100 } } : {}),
 	};
 }
 

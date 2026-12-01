@@ -8,6 +8,7 @@
   1. North Star v2 总计、按模型、按产品版本（每行带 95% Poisson 区间和去掉最大一次会话后的敏感度列）；按模型的拆分只是观察数据：每段会话归给回答 turn 最多的模型，各模型承担的任务不同，**不能排除选择偏差**；
   2. 每条 `decision=shipped` + `evidence=unmeasured` 的记录：用它自己的 `acceptance` 只看验收起点之后的数据，给 `improved / no-change / worse / insufficient-exposure / no-metric`；没声明指标报 `no-metric`，不猜。暴露量 = 基线速率预测出 10 个事件的 turn 数，预先登记且由 `loop ledger` 校验；没到量只报 `insufficient-exposure`。到量后用单侧精确泊松检验（alpha 0.05），`no-change` 只表示没显出差异，并给出还差多少天。机制记录还登记“首个包含该修复的提交”（`acceptance.firstCommit`）：只有会话自己记录的 build commit 是该提交或其后代（`git merge-base --is-ancestor`）时才计入 turn；没有 build commit 的会话一律 unknown，另报条数。release 标签是从会话文本里匹配出来的，不再参与验收。`loop versions` 用同一份 harvest 打印产品版本时间线（谁切换的未知）；
   3. 按 provider 的“用户可见失败/100 turns”，以版本切换时刻分为 before/after 两段；失败归到其会话所在的段。
+  4. 加 `--classify` 时多一段“模型判定纠正 / 100 轮”：qoder/dfmodel 判出的置信度 ≥0.7 的纠正，和关键词纠正并排显示，**不进北极星 v2**。只判私有缓存里还没有的消息，每周约 600 条。有消息没判到（`--classify-limit` 截断或 `unknown`）就只报计数、不报比例；前一轮回复没正常结束的消息不判，所以这一列是下限。启用依据是 2026-12-01 的 mac3 留出集（召回 86.7%、准确率 92.9%，准确率 95% 区间下界 68.5%，见 [留出集记录](classifier-holdout-mac3-2026-12-01.md)）。至少并行 4 周后，再由用户决定要不要定义包含它的 v3 口径。
 
   验收分母与基线同口径：单 provider 记录只计该 provider 回答的 turn；provider 错误只计未恢复的事件。到量后并列三项单侧精确泊松检验：原计数、去掉事件最多会话的事件和 turn、发生事件的会话数 / 暴露会话数（与同口径历史会话基线比）。三项不一致或缺一项记 `uncertain`，不宣称改善或变差。额度重试另看每个错误的可见 assistant 尝试数与上限 1，不把缺少观测当成零次。
 

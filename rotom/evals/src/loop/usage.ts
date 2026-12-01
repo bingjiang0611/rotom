@@ -104,10 +104,13 @@ export const USAGE = `Usage: npm run loop -- <command>
       Run it before changing the coding policy, a tool description, or the
       continuation/stop logic.
 
-  weekly [--sessions DIR] [--days N] [--out DIR]
+  weekly [--sessions DIR] [--days N] [--out DIR] [--classify [--classify-limit N]]
       Harvest the last N days (default 28) and write ~/.rotom/loop/weekly-<date>/:
       north star v2 with bands and a sensitivity column, the observed per-model split,
       every shipped-but-unmeasured ledger record against its own acceptance metric,
       and provider-to-user failures per 100 turns before and after the switch.
-      No model calls; nothing is written to Git.
+      No model calls unless --classify, which adds model-judged corrections per 100
+      turns beside v2 (never inside it), judging only messages the private cache lacks;
+      the rate is printed only when every candidate was judged. The committed weekly
+      record carries the aggregate only.
 `;

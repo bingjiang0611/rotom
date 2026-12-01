@@ -4,6 +4,7 @@
  * `harvest.ts`; the report text and the weekly metric live in `harvest-report.ts`.
  */
 import { CLASSIFIER_VERSION, classifyAll, QUEUE_CONFIDENCE, type Complete } from "./classifier.ts";
+import type { ClassifySummary } from "./weekly.ts";
 import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { type CompactionObservation, analyzeCompactions, compactionMetrics } from "./compaction-harvest.ts";
@@ -93,7 +94,7 @@ export type HarvestOptions = {
 	classify?: { complete: Complete; cachePath: string; limit?: number; only?: ReadonlySet<string> };
 };
 
-export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; skipped: SkipCounts }> {
+export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; skipped: SkipCounts; classify?: ClassifySummary }> {
 	const now = options.now ?? new Date();
 	const sessionsDir = resolve(options.sessionsDir);
 	const rootInfo = await lstat(sessionsDir).catch(() => undefined);
@@ -165,7 +166,7 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 			compactions,
 		}),
 	);
-	return { outDir, sessions, incidents, compactions, skipped };
+	return { outDir, sessions, incidents, compactions, skipped, ...(classified ? { classify: classified.summary } : {}) };
 }
 
 /** Runs the classifier over the window's candidates and adds a model-judged incident per confident correction. */
@@ -187,6 +188,6 @@ async function classifyTurns(candidates: TurnCandidate[], sessions: SessionSumma
 	const verdicts = [...result.verdicts.values()];
 	return {
 		candidates: candidates.map((item) => ({ id: `${item.sessionId}:${item.entryId}`, keyword: item.keyword, model: item.model })),
-		summary: { version: CLASSIFIER_VERSION, candidates: candidates.length, keywordHits: candidates.filter((item) => item.keyword).length, cached: result.cached, called: result.called, unknown: result.unknown, skipped: result.skipped, judgedCorrection: verdicts.filter((verdict) => verdict.correction).length, confidentCorrection: confident },
+		summary: { version: CLASSIFIER_VERSION, candidates: candidates.length, judged: result.verdicts.size, keywordHits: candidates.filter((item) => item.keyword).length, cached: result.cached, called: result.called, unknown: result.unknown, skipped: result.skipped, judgedCorrection: verdicts.filter((verdict) => verdict.correction).length, confidentCorrection: confident },
 	};
 }

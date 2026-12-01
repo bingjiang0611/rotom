@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWeekly, parseWeeklyConfig, providerSegments, renderWeekly, acceptanceRows as productionAcceptanceRows } from "../src/loop/weekly.ts";
+import { buildWeekly, modelCorrections, parseWeeklyConfig, providerSegments, renderWeekly, acceptanceRows as productionAcceptanceRows } from "../src/loop/weekly.ts";
 import { providerCode, summarizeProviderErrors } from "../src/loop/harvest-provider.ts";
 import { parseLedger, type LedgerEntry } from "../src/loop/ledger.ts";
 import type { Incident, SessionSummary } from "../src/loop/harvest.ts";
@@ -21,6 +21,22 @@ function fakeReport(overrides: Partial<ReturnType<typeof buildWeekly>>) {
 		...overrides,
 	} as ReturnType<typeof buildWeekly>;
 }
+
+it("shows model-judged corrections beside v2 and prints no rate for a partial run", () => {
+	const incident = (kind: Incident["kind"], entryId: string) => ({ kind, sessionId: "s", sessionFile: "", entryId, timestamp: "2026-11-20T00:00:00Z", detail: {} }) as Incident;
+	const incidents = [incident("user_correction_model", "a"), incident("user_correction_model", "b"), incident("user_correction", "c"), incident("user_repeat", "d")];
+	const full = modelCorrections({ version: "80d02f0c2ca4", candidates: 50, judged: 50, unknown: 0, skipped: 0, confidentCorrection: 2 }, 200, incidents);
+	expect(full).toMatchObject({ events: 2, per100: 1, keywordPer100: 0.5 });
+	const partial = modelCorrections({ version: "80d02f0c2ca4", candidates: 50, judged: 48, unknown: 2, skipped: 0, confidentCorrection: 2 }, 200, incidents);
+	expect(partial.per100).toBeNull();
+	const capped = modelCorrections({ version: "80d02f0c2ca4", candidates: 50, judged: 30, unknown: 0, skipped: 20, confidentCorrection: 2 }, 200, incidents);
+	expect(capped.per100).toBeNull();
+
+	const text = renderWeekly(fakeReport({ modelCorrections: partial }));
+	expect(text).toContain("## Model-judged corrections (beside v2, not part of it)");
+	expect(text).toContain("| `80d02f0c2ca4` | 200 | 50 | 48 | 2 | 2 | N/A (not every candidate judged) | 0.5 |");
+	expect(renderWeekly(fakeReport({}))).toContain("Not run this week: pass `--classify`");
+});
 
 it("renders the entry dimension next to the product version", () => {
 	const report = fakeReport({

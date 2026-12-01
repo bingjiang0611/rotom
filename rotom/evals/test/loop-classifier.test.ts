@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CLASSIFIER_RUBRIC, CLASSIFIER_VERSION, classifierInput, classifyAll, parseVerdict, readCache, type Complete } from "../src/loop/classifier.ts";
+import { CLASSIFIER_RUBRIC, CLASSIFIER_VERSION, classifierInput, classifyAll, parseVerdict, readCache, type Complete, FAIL_FAST_CALLS } from "../src/loop/classifier.ts";
 import { launcherArgs } from "../src/loop/classifier-cli.ts";
 import { analyzeSession, createHarvestShared, type TurnCandidate } from "../src/loop/harvest.ts";
 import { harvest } from "../src/loop/harvest-run.ts";
@@ -101,6 +101,19 @@ describe("classifyAll", () => {
 
 		// A new rubric or model retires the cache.
 		expect(readCache(cachePath, "000000000000").size).toBe(0);
+	});
+
+	it("stops when no call ever replies instead of marking every message unknown", async () => {
+		const cachePath = join(await scratch(), "classifier", "cache.jsonl");
+		let calls = 0;
+		const complete: Complete = async () => {
+			calls++;
+			throw new Error("launcher exited: missing runtime");
+		};
+		const candidates = Array.from({ length: 40 }, (_, index) => candidate(`f${index}`));
+		await expect(classifyAll(candidates, { cachePath, complete, concurrency: 4 })).rejects.toThrow(/none replied.*missing runtime/u);
+		expect(calls).toBeLessThanOrEqual(FAIL_FAST_CALLS + 8);
+		expect(readCache(cachePath).size).toBe(0);
 	});
 });
 

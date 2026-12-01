@@ -102,6 +102,9 @@ function appendCache(path: string, entry: CacheEntry): void {
 /** One model call: rubric as system prompt, the input as the message; resolves to the raw reply. */
 export type Complete = (system: string, input: string) => Promise<string>;
 
+/** Calls that may fail, with no reply at all, before judging stops instead of marking everything unknown. */
+export const FAIL_FAST_CALLS = 8;
+
 export type ClassifyResult = { verdicts: Map<string, Verdict>; cached: number; called: number; unknown: number; skipped: number };
 
 /**
@@ -125,13 +128,26 @@ export async function classifyAll(candidates: readonly TurnCandidate[], options:
 	const limit = options.limit ?? Number.POSITIVE_INFINITY;
 	const queue = todo.slice(0, limit);
 	result.skipped = todo.length - queue.length;
+	// A launcher that cannot start fails every call the same way; judging on would only report every
+	// message unknown. Stop once that many calls have failed and none has returned a reply.
+	let replied = 0;
+	let failed: unknown;
+	let failures = 0;
 	const worker = async () => {
 		for (let candidate = queue.shift(); candidate; candidate = queue.shift()) {
+			if (replied === 0 && failures >= FAIL_FAST_CALLS) break;
 			const id = `${candidate.sessionId}:${candidate.entryId}`;
 			let verdict: Verdict | undefined;
 			for (let attempt = 0; attempt < 2 && !verdict; attempt++) {
 				result.called++;
-				verdict = await options.complete(CLASSIFIER_RUBRIC, classifierInput(candidate)).then(parseVerdict, () => undefined);
+				verdict = await options.complete(CLASSIFIER_RUBRIC, classifierInput(candidate)).then(
+					(reply) => (replied++, parseVerdict(reply)),
+					(error: unknown) => {
+						failures++;
+						failed ??= error;
+						return undefined;
+					},
+				);
 			}
 			if (!verdict) {
 				result.unknown++;
@@ -142,6 +158,7 @@ export async function classifyAll(candidates: readonly TurnCandidate[], options:
 		}
 	};
 	await Promise.all(Array.from({ length: Math.max(1, Math.min(options.concurrency ?? 4, 8)) }, worker));
+	if (replied === 0 && failures >= FAIL_FAST_CALLS) throw new Error(`classifier: the first ${failures} model calls all failed and none replied, so judging stopped: ${failed instanceof Error ? failed.message : String(failed)}`);
 	return result;
 }
 

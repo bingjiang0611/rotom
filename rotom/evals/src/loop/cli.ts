@@ -64,7 +64,7 @@ async function main(argv: string[]): Promise<number> {
 		console.log(`report: ${join(result.outDir, "report.md")}`);
 		return 0;
 	}
-	if (command === "weekly" || command === "versions") return reportCommand(command, rest, { repoRoot, evalsRoot });
+	if (command === "weekly" || command === "versions") return reportCommand(command, rest, { repoRoot, evalsRoot, classify: (limit) => classifyOptions(limit, undefined) });
 	if (command === "replay") {
 		const { values } = parseArgs({
 			args: rest,

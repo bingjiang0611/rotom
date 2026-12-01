@@ -1,6 +1,6 @@
 # 用模型补“用户纠正”的漏报：设计方案（2026-11-30）
 
-本文是方案。用户已于 2026-11-30 同意 §8 的三项；§9 的第 1–3 步已实现（`loop harvest --classify`、`loop classify-check`，代码在 `rotom/evals/src/loop/classifier*.ts`），第 4 步起由本机执行。第 4–5 步已在 mac1 完成，结果见 [开发集调参记录](classifier-dev-2026-12-01.md)：三轮都没在开发集上达到 80% 准确率，判定说明冻结为第 3 轮版本，交给留出集一次判定。
+本文是方案。用户已于 2026-11-30 同意 §8 的三项；§9 的第 1–3 步已实现（`loop harvest --classify`、`loop classify-check`，代码在 `rotom/evals/src/loop/classifier*.ts`），第 4 步起由本机执行。第 4–5 步已在 mac1 完成，结果见 [开发集调参记录](classifier-dev-2026-12-01.md)：三轮都没在开发集上达到 80% 准确率，判定说明冻结为第 3 轮版本，交给留出集一次判定。第 6 步 2026-12-01 在 mac3 完成并达标（召回 86.7%、准确率 92.9%、`unknown` 0，见 [留出集记录](classifier-holdout-mac3-2026-12-01.md)）；第 7 步已实现为 `loop weekly --classify`。
 
 留出集标注补充一条规则（2026-12-01，在看到留出集判定之前定下）：判定标准两种读法都说得通的消息（例如“不是……吗”式的确认），照常标 TP 或 FP，另加 `"subtype": "boundary"`。`loop classify-check` 同时报告全部标签的召回、准确率，去掉 boundary 标签后的召回、准确率，以及分诊队列（置信度 ≥ 0.7）的准确率。达标线仍按全部标签判。
 

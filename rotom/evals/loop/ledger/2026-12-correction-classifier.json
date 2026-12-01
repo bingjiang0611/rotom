@@ -1,0 +1,28 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-01-correction-classifier-dev",
+		"date": "2026-12-01",
+		"title": "Tune the model-judged correction rubric on a mac1 dev set, three rounds at most",
+		"hypothesis": "Neutral review lists that the keyword detector misses can be judged by qoder/dfmodel with recall at least 70% and precision at least 80%, and three rubric revisions on dev labels are enough to get there without fitting the holdout.",
+		"change": "eval",
+		"measurement": "mac1, 266 private labels (67 keyword-hit labels plus 199 misses sampled with seed 20261201; 54 corrections), 258 judged per round with --classify-only, qoder/dfmodel only, 781 calls in all, unknown 0 in every round.",
+		"result": "Recall / precision by round: 80.0% / 78.4% (original rubric), 86.0% / 72.9%, 82.0% / 75.9%; triage queue (confidence >= 0.7) 83.7%, 74.5%, 86.4%. No round reached 80% precision on all verdicts; round 3 differs from round 1 by one true and three false hits, within noise. Round 3 was frozen for the holdout. Five of its thirteen false hits are 'isn't it ...?' checks the labeling standard reads both ways; those are labeled subtype boundary from the holdout on.",
+		"evidence": "inconclusive",
+		"decision": "closed",
+		"source": "docs/agent/classifier-dev-2026-12-01.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-01-correction-classifier-holdout",
+		"date": "2026-12-01",
+		"title": "Holdout on mac3: the frozen correction rubric passes, and the weekly report shows it beside v2",
+		"hypothesis": "If the round-3 rubric only fit mac1's labels, mac3's sessions, which played no part in tuning, would fall below recall 70%, precision 80% or unknown 5%.",
+		"change": "eval",
+		"measurement": "mac3, 419 candidates since 2026-10-05, 113 private labels (13 keyword hits and 40 misses from 2026-11-30, 60 new misses with seed 20261202; 16 corrections, 5 boundary), labels hashed before judging, one judging pass with qoder/dfmodel version 80d02f0c2ca4: 96 judged, 96 calls, unknown 0. 17 labels follow an unfinished reply and are not candidates.",
+		"result": "Recall 86.7% (13/15, 95% Wilson 62.1-96.3%), precision 92.9% (13/14, 68.5-98.7%), unknown 0%; triage queue 12/12; without boundary labels recall 11/11 and precision 11/12. All three bars pass; the precision interval still reaches below 80%. Both misses acknowledge the last turn and then ask for rework. `loop weekly --classify` now prints confident model-judged corrections per 100 turns beside keyword corrections, outside north star v2, and no rate when any candidate went unjudged; the classifier stops when its first calls all fail instead of reporting every message unknown.",
+		"evidence": "improved",
+		"decision": "shipped",
+		"source": "docs/agent/classifier-holdout-mac3-2026-12-01.md"
+	}
+]
