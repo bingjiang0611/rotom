@@ -24,15 +24,15 @@ export type Stage = "climb" | "climb-flaky" | "keep" | "holdout" | RegistryStatu
 
 /** Display order, deepest first, with the words the dashboard and the text view use. */
 export const STAGES: readonly { stage: Stage; name: string; meaning: string }[] = [
-	{ stage: "climb", name: "爬坡·能区分", meaning: "在 gate 里，冻结基线稳定失败（≥2/3），修复能被看见" },
-	{ stage: "climb-flaky", name: "爬坡·不稳定", meaning: "在 gate 里，基线有时失败，未达准入线" },
-	{ stage: "holdout", name: "留出", meaning: "爬坡用例的改写版，只在判定轮跑，查过拟合" },
-	{ stage: "keep", name: "保持", meaning: "在 gate 里，基线稳定通过，失败即回归" },
-	{ stage: "flaky-candidate", name: "候选·不稳定", meaning: "测过冻结基线，偶尔失败，未进 gate" },
-	{ stage: "not-reproduced", name: "测过·未复现", meaning: "测过冻结基线，没失败；可作保持集候补" },
-	{ stage: "retired", name: "已退出", meaning: "曾在 gate，区分不了改进，已移出" },
-	{ stage: "ablation", name: "只做过消融", meaning: "在 dfmodel 上只比过同一版本有/无某机制，没做冻结基线对比" },
-	{ stage: "untested", name: "未测", meaning: "有 oracle，但在 dfmodel 上没有基线记录" },
+	{ stage: "climb", name: "爬坡·能区分", meaning: "在 gate 里；旧版本每 3 次至少失败 2 次，修好后能看出变化" },
+	{ stage: "climb-flaky", name: "爬坡·不稳定", meaning: "在 gate 里；旧版本有时失败，但达不到“3 次至少失败 2 次”" },
+	{ stage: "holdout", name: "留出", meaning: "爬坡用例换个说法重写的版本，只在最后判定时跑，检查修复是不是只对原措辞有效" },
+	{ stage: "keep", name: "保持", meaning: "在 gate 里；旧版本稳定通过，以后再失败就说明改坏了" },
+	{ stage: "flaky-candidate", name: "候选·不稳定", meaning: "和旧版本对比过，偶尔失败，没进 gate" },
+	{ stage: "not-reproduced", name: "测过·未复现", meaning: "和旧版本对比过，没失败；可以补进保持集" },
+	{ stage: "retired", name: "已退出", meaning: "曾在 gate 里，看不出改进，已移出" },
+	{ stage: "ablation", name: "只做过消融", meaning: "只比过同一版本开/关某个功能，没和旧版本对比过" },
+	{ stage: "untested", name: "未测", meaning: "有评分检查，但在 dfmodel 上从没跑过" },
 ];
 
 export type CatalogSuite = { id: string; family: string; sources: string[]; loop?: boolean; reuses?: string; notCases?: string[]; note?: string };
