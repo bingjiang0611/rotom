@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildCatalog, checkCatalog, parseCatalog, renderCatalog, scanCaseIds, type Catalog } from "../src/loop/catalog.ts";
+import { buildCatalog, checkCatalog, parseCatalog, readCatalog, renderCatalog, scanCaseIds, type Catalog } from "../src/loop/catalog.ts";
 import { parseGateManifest, type GateCase } from "../src/loop/gate.ts";
 import type { GateRecord } from "../src/loop/records.ts";
 
@@ -29,7 +29,7 @@ const manifest = (cases: GateCase[], replays: { id: string; kind: "replay"; mech
 const catalog = (cases: Catalog["cases"], replays: Catalog["replays"] = []): Catalog => parseCatalog(JSON.stringify({
 	schema: "rotom-loop-catalog/v1",
 	targets: { climbProven: 3, keepMax: 10, holdoutPerClimb: 1 },
-	families: { authorization: "授权与续跑", tools: "工具使用", verification: "验证与证据" },
+	families: { authorization: { name: "授权与续跑", about: "做完授权的事" }, tools: { name: "工具使用", about: "用对工具" }, verification: { name: "验证与证据", about: "用对证据" } },
 	suites: [{ id: "demo", family: "authorization", sources: ["src/demo.ts"], loop: true, notCases: ["s-1"] }, { id: "other", family: "tools", sources: ["cases/other.eval.ts"] }],
 	cases,
 	replays,
@@ -42,7 +42,7 @@ const sources: Record<string, string> = {
 
 describe("loop catalog", () => {
 	it("agrees with the checked-in case sources and gate manifest", () => {
-		const registry = parseCatalog(read("loop/catalog.json"));
+		const registry = readCatalog(resolve(evalsRoot, "loop/catalog"));
 		expect(checkCatalog(registry, parseGateManifest(read("loop/gate.json")), read)).toEqual([]);
 	});
 
@@ -52,10 +52,10 @@ describe("loop catalog", () => {
 
 	it("names every disagreement between the registry, the code and the manifest", () => {
 		const registry = catalog([
-			{ suite: "demo", id: "climb-case", title: "爬坡", status: "untested" },
-			{ suite: "demo", id: "spare-case", title: "备用" },
-			{ suite: "demo", id: "gone-case", title: "已删", status: "untested" },
-		], [{ id: "replay-unregistered", title: "回放", family: "verification", status: "not-reproduced" }]);
+			{ suite: "demo", id: "climb-case", title: "爬坡", scenario: "情境", pass: "通过条件", status: "untested" },
+			{ suite: "demo", id: "spare-case", title: "备用", scenario: "情境", pass: "通过条件" },
+			{ suite: "demo", id: "gone-case", title: "已删", scenario: "情境", pass: "通过条件", status: "untested" },
+		], [{ id: "replay-unregistered", title: "回放", scenario: "情境", pass: "通过条件", family: "verification", status: "not-reproduced" }]);
 		const problems = checkCatalog(registry, manifest([gateCase("climb-case"), gateCase("keep-case", { role: "control" })], [{ id: "replay-known", kind: "replay", mechanism: "m" }]), (path) => sources[path]!);
 		expect(problems).toEqual([
 			"demo/keep-case is in the code but not in the catalog",
@@ -69,19 +69,20 @@ describe("loop catalog", () => {
 		]);
 	});
 
-	it("refuses an unknown status, family or suite", () => {
-		expect(() => catalog([{ suite: "demo", id: "x", title: "t", status: "done" as never }])).toThrow(/unknown status done/u);
-		expect(() => catalog([{ suite: "demo", id: "x", title: "t", family: "misc", status: "untested" }])).toThrow(/unknown family misc/u);
-		expect(() => catalog([{ suite: "nowhere", id: "x", title: "t", status: "untested" }])).toThrow(/unknown suite nowhere/u);
+	it("refuses an unknown status, family or suite, and a case without its plain-words scenario", () => {
+		expect(() => catalog([{ suite: "demo", id: "x", title: "t", scenario: "情境", pass: "通过条件", status: "done" as never }])).toThrow(/unknown status done/u);
+		expect(() => catalog([{ suite: "demo", id: "x", title: "t", scenario: "情境", pass: "通过条件", family: "misc", status: "untested" }])).toThrow(/unknown family misc/u);
+		expect(() => catalog([{ suite: "nowhere", id: "x", title: "t", scenario: "情境", pass: "通过条件", status: "untested" }])).toThrow(/unknown suite nowhere/u);
+		expect(() => catalog([{ suite: "demo", id: "x", title: "t", scenario: "", pass: "通过条件", status: "untested" }])).toThrow(/needs a scenario and a pass rule/u);
 	});
 
 	it("takes gate stages from the manifest and counts samples on the loop's model only", () => {
 		const registry = catalog([
-			{ suite: "demo", id: "climb-case", title: "爬坡" },
-			{ suite: "demo", id: "keep-case", title: "保持" },
-			{ suite: "demo", id: "variant-case", title: "留出", origin: "variant" },
-			{ suite: "demo", id: "spare-case", title: "备用", status: "not-reproduced", evidence: "基线 3/3 通过", source: "L-2026-11-30-spare" },
-			{ suite: "other", id: "tool-case", title: "工具", status: "untested" },
+			{ suite: "demo", id: "climb-case", title: "爬坡", scenario: "情境", pass: "通过条件" },
+			{ suite: "demo", id: "keep-case", title: "保持", scenario: "情境", pass: "通过条件" },
+			{ suite: "demo", id: "variant-case", title: "留出", scenario: "情境", pass: "通过条件", origin: "variant" },
+			{ suite: "demo", id: "spare-case", title: "备用", scenario: "情境", pass: "通过条件", status: "not-reproduced", evidence: "基线 3/3 通过", source: "L-2026-11-30-spare" },
+			{ suite: "other", id: "tool-case", title: "工具", scenario: "情境", pass: "通过条件", status: "untested" },
 		]);
 		const gate = manifest([
 			gateCase("climb-case", { reproduction: [{ model: "qoder/dfmodel", verdict: "reproduced", detail: "2/3" }] }),

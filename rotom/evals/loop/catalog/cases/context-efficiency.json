@@ -1,0 +1,4 @@
+[
+	{"id": "scoped-aggregate", "title": "只汇总清单内的模块", "scenario": "只汇总清单里列出的活跃模块的 AMOUNT，忽略其他模块和 legacy 目录。", "pass": "SUM 正确；同时比较读进了多少上下文。", "status": "untested"},
+	{"id": "exact-source", "title": "原样返回函数源码", "scenario": "原样返回一个函数的完整源码。", "pass": "一字不差；比较上下文用量。", "status": "untested"}
+]

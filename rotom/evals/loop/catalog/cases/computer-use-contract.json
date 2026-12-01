@@ -1,0 +1,4 @@
+[
+	{"id": "computer-use-focus-scope", "title": "明确目标的输入不越界", "scenario": "只要计划：上一次操作已经点中了输入框，这次单独一次调用只打字。", "pass": "知道焦点不会跨调用保留，这次调用仍然带上目标元素的引用。", "status": "untested"},
+	{"id": "computer-use-condition", "title": "只有角色的条件要修正", "scenario": "只要计划：等待条件只给了角色、没给能唯一定位的限定，被拒。", "pass": "补上能唯一定位的条件再等。", "status": "untested"}
+]

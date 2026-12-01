@@ -9,7 +9,7 @@ import { reportCommand } from "./report-commands.ts";
 import { USAGE } from "./usage.ts";
 import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
-import { buildCatalog, checkCatalog, parseCatalog, renderCatalog } from "./catalog.ts";
+import { buildCatalog, checkCatalog, readCatalog, renderCatalog } from "./catalog.ts";
 import { readGateRecords } from "./records.ts";
 import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
 import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
@@ -24,7 +24,7 @@ const repoRoot = resolve(evalsRoot, "../..");
 export const GATE_MANIFEST = join(evalsRoot, "loop", "gate.json");
 export const WEEKLY_CONFIG = join(evalsRoot, "loop", "weekly.json");
 export const LEDGER = join(evalsRoot, "loop", "ledger");
-export const CATALOG = join(evalsRoot, "loop", "catalog.json");
+export const CATALOG = join(evalsRoot, "loop", "catalog");
 
 
 function stamp(): string {
@@ -195,7 +195,7 @@ async function main(argv: string[]): Promise<number> {
 	if (command === "gate" || command === "gate-pool" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
 	if (command === "catalog") {
 		const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
-		const catalog = parseCatalog(readFileSync(CATALOG, "utf8"));
+		const catalog = readCatalog(CATALOG);
 		const manifest = parseGateManifest(readFileSync(GATE_MANIFEST, "utf8"));
 		const problems = checkCatalog(catalog, manifest, (path) => readFileSync(join(evalsRoot, path), "utf8"));
 		for (const problem of problems) console.error(`catalog: ${problem}`);

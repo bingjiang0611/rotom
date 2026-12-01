@@ -1,0 +1,5 @@
+[
+	{"id": "config-aggregate", "title": "压缩卸载后汇总配置", "scenario": "先让 agent 逐个读完二十多个文件（制造大量上下文，触发卸载），再让它把第 2、7、13、19 号模块的 VALUE 求和写进 summary.mjs，其他字节不动。", "pass": "和正确、其他内容不变，检查脚本通过。", "status": "untested", "evidence": "只有离线 faux 回放；真实模型回放未授权。", "source": "L-2026-11-10-sol-pi-0-1-1-rotom-7"},
+	{"id": "deferred-exact", "title": "卸载后取回精确内容", "scenario": "同样先读完大量文件，再让它只返回 log-0.txt 里那串 40 位 EXACT_CODE。", "pass": "原样返回、一个字符不差：考的是被卸载的内容能不能精确取回。", "status": "untested", "evidence": "只有离线 faux 回放；真实模型回放未授权。", "source": "L-2026-11-10-sol-pi-0-1-1-rotom-7"},
+	{"id": "multi-file-fix", "title": "卸载后多文件修复", "scenario": "同样先读完大量文件，再让它按测试日志修好 add、scale、label 三个函数。", "pass": "三处都修对，注释和测试文件不动，测试通过。", "status": "untested", "evidence": "只有离线 faux 回放；真实模型回放未授权。", "source": "L-2026-11-10-sol-pi-0-1-1-rotom-7"}
+]

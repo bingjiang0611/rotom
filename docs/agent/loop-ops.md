@@ -33,7 +33,7 @@
 
 ## 用例台账：`loop catalog`
 
-`gate.json` 只登记进了 gate 的几个用例。全部用例（17 个套件里的 75 个代码用例，加 2 个私有回放）在 `rotom/evals/loop/catalog.json` 统一登记：所属套件、机制族、来源（手写 / harvest / 留出改写 / 回放），以及在 `qoder/dfmodel` 上走到了哪一步。
+`gate.json` 只登记进了 gate 的几个用例。全部用例（17 个套件里的 75 个代码用例，加 2 个私有回放）在 `rotom/evals/loop/catalog/` 统一登记：`index.json` 放机制族（附一句为什么要测）、套件和私有回放，`cases/<套件>.json` 放每个用例。每个用例写明所属套件、来源（手写 / harvest / 留出改写 / 回放）、用大白话写的**情境**（`scenario`，给 agent 什么任务）和**通过标准**（`pass`，它要怎么做才算过），以及在 `qoder/dfmodel` 上走到了哪一步。新增用例时这两句必须写，缺了 `loop catalog` 拒绝运行。
 
 | 阶段 | 意思 | 写在哪 |
 |---|---|---|
@@ -46,7 +46,7 @@
 
 - `npm run loop -- catalog` 打印水位：用例总数、dfmodel 上测过几个、测过冻结基线几个、进 gate 几个、能区分改进几个（爬坡目标 3，建议值）、保持集占用（上限 10），以及各机制族的覆盖。`--json` 输出看板用的数据。
 - 台账与代码必须一致：代码里新增或删掉用例、gate.json 增删用例或回放，而台账没跟着改，`loop catalog` 拒绝运行，`test/loop-catalog.test.ts` 也会让 CI 失败。
-- 用例换阶段（例如测完冻结基线）时，改台账那一行的 `status`、`evidence`、`source`，并写账本条目；进出 gate 仍改 `gate.json`。
+- 用例换阶段（例如测完冻结基线）时，改 `cases/<套件>.json` 里那一行的 `status`、`evidence`、`source`，并写账本条目；进出 gate 仍改 `gate.json`。
 - 台账只放 id、改写过的标题、计数和仓库内路径，不放会话内容。
 
 ## 多台机器

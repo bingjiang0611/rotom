@@ -2,12 +2,15 @@
  * `loop catalog`: every eval case in one table, with how far each got on the loop's model, and
  * the few numbers that say how deep the case set is ("water level").
  *
- * Inputs are files already in Git: the case registry `loop/catalog.json`, the gate manifest,
+ * Inputs are files already in Git: the case registry `loop/catalog/` (an index plus one file of
+ * cases per suite, each case with its scenario and pass rule in plain words), the gate manifest,
  * committed gate records and the ledger. Gate cases take their stage from the manifest; every
  * other case states it in the registry. A check keeps the registry honest against the case
  * sources, so a case added to code without a registry row (or the reverse) fails CI.
  * It runs nothing and calls no model; its JSON holds ids, counts and repository paths only.
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { effectiveModel, type GateManifest } from "./gate.ts";
 import type { GateRecord } from "./records.ts";
 import type { LedgerEntry } from "./ledger.ts";
@@ -33,24 +36,45 @@ export const STAGES: readonly { stage: Stage; name: string; meaning: string }[] 
 ];
 
 export type CatalogSuite = { id: string; family: string; sources: string[]; loop?: boolean; reuses?: string; notCases?: string[]; note?: string };
-export type CatalogCase = { suite: string; id: string; title: string; family?: string; origin?: "harvest" | "variant" | "replay"; status?: RegistryStatus; evidence?: string; source?: string };
+/** `scenario`: what the agent is given; `pass`: what it must do to pass. Both in plain words. */
+export type CatalogCase = { suite: string; id: string; title: string; scenario: string; pass: string; family?: string; origin?: "harvest" | "variant" | "replay"; status?: RegistryStatus; evidence?: string; source?: string };
+export type CatalogFamily = { name: string; about: string };
 export type Catalog = {
 	schema: typeof CATALOG_SCHEMA;
 	targets: { climbProven: number; keepMax: number; holdoutPerClimb: number };
-	families: Record<string, string>;
+	families: Record<string, CatalogFamily>;
 	suites: CatalogSuite[];
 	cases: CatalogCase[];
 	replays: Omit<CatalogCase, "suite">[];
 };
 
 function fail(message: string): never {
-	throw new Error(`loop/catalog.json: ${message}`);
+	throw new Error(`loop/catalog: ${message}`);
+}
+
+/** Reads `index.json` and `cases/<suite>.json` into one registry; a cases file for no suite is refused. */
+export function readCatalog(directory: string): Catalog {
+	const index = JSON.parse(readFileSync(join(directory, "index.json"), "utf8")) as Omit<Catalog, "cases">;
+	const casesDir = join(directory, "cases");
+	const suites = new Set((index.suites ?? []).map((suite) => suite.id));
+	const files = existsSync(casesDir) ? readdirSync(casesDir).filter((name) => name.endsWith(".json")).sort() : [];
+	for (const name of files) if (!suites.has(name.slice(0, -5))) fail(`cases/${name} names no suite in index.json`);
+	const cases = (index.suites ?? []).flatMap((suite) => {
+		const path = join(casesDir, `${suite.id}.json`);
+		if (!existsSync(path)) return [];
+		return (JSON.parse(readFileSync(path, "utf8")) as Omit<CatalogCase, "suite">[]).map((row) => ({ suite: suite.id, ...row }));
+	});
+	return parseCatalogValue({ ...index, cases } as Catalog);
 }
 
 export function parseCatalog(text: string): Catalog {
-	const value = JSON.parse(text) as Catalog;
+	return parseCatalogValue(JSON.parse(text) as Catalog);
+}
+
+function parseCatalogValue(value: Catalog): Catalog {
 	if (value?.schema !== CATALOG_SCHEMA) fail(`schema must be ${CATALOG_SCHEMA}`);
 	const families = new Set(Object.keys(value.families ?? {}));
+	for (const [id, family] of Object.entries(value.families ?? {})) if (!family?.name || !family.about) fail(`family ${id} needs a name and an about line`);
 	const suites = new Set<string>();
 	for (const suite of value.suites ?? []) {
 		if (suites.has(suite.id)) fail(`duplicate suite ${suite.id}`);
@@ -67,6 +91,7 @@ export function parseCatalog(text: string): Catalog {
 	}
 	for (const row of rows) {
 		if (!/^[a-z][a-z0-9-]*$/u.test(row.id ?? "") || !row.title) fail(`every case needs a lowercase id and a title (${row.id})`);
+		if (!row.scenario?.trim() || !row.pass?.trim()) fail(`case ${row.id} needs a scenario and a pass rule in plain words`);
 		if (row.family !== undefined && !families.has(row.family)) fail(`case ${row.id} has unknown family ${row.family}`);
 		if (row.status !== undefined && !REGISTRY_STATUSES.includes(row.status)) fail(`case ${row.id} has unknown status ${row.status}`);
 	}
@@ -120,6 +145,8 @@ export type CatalogRow = {
 	suite: string;
 	id: string;
 	title: string;
+	scenario: string;
+	pass: string;
 	family: string;
 	familyName: string;
 	origin: "synthetic" | "harvest" | "variant" | "replay";
@@ -147,7 +174,7 @@ export type CatalogReport = {
 	model: string;
 	rows: CatalogRow[];
 	stages: { stage: Stage; name: string; meaning: string; count: number }[];
-	families: { family: string; name: string; cases: number; baselineTested: number; inGate: number; discriminating: number }[];
+	families: { family: string; name: string; about: string; cases: number; baselineTested: number; inGate: number; discriminating: number }[];
 	suites: { suite: string; family: string; cases: number; loop: boolean; note: string | null }[];
 	runs: { machine: string; runId: string; date: string; caseId: string; verdict: string; pairs: number; baselinePass: number; candidatePass: number }[];
 	level: {
@@ -200,8 +227,10 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			suite: row.suite,
 			id: row.id,
 			title: row.title,
+			scenario: row.scenario,
+			pass: row.pass,
 			family,
-			familyName: catalog.families[family] ?? family,
+			familyName: catalog.families[family]?.name ?? family,
 			origin: row.origin ?? "synthetic",
 			stage,
 			stageName: STAGES.find((entry) => entry.stage === stage)!.name,
@@ -231,7 +260,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 		stages: STAGES.map((entry) => ({ ...entry, count: count(entry.stage) })),
 		families: familyIds.map((family) => {
 			const own = rows.filter((row) => row.family === family);
-			return { family, name: catalog.families[family]!, cases: own.length, baselineTested: own.filter((row) => BASELINE_TESTED.has(row.stage)).length, inGate: own.filter((row) => row.inGate).length, discriminating: own.filter((row) => row.discriminating).length };
+			return { family, name: catalog.families[family]!.name, about: catalog.families[family]!.about, cases: own.length, baselineTested: own.filter((row) => BASELINE_TESTED.has(row.stage)).length, inGate: own.filter((row) => row.inGate).length, discriminating: own.filter((row) => row.discriminating).length };
 		}),
 		suites: [...catalog.suites.map((suite) => ({ suite: suite.id, family: suite.family, cases: rows.filter((row) => row.suite === suite.id).length, loop: suite.loop === true, note: suite.note ?? null })), { suite: "replay", family: "verification", cases: catalog.replays.length, loop: false, note: "真实会话回放；事件内容只在本机私有目录，仓库只登记 id 与机制。" }],
 		runs: samples.map(({ record, item }) => ({ machine: record.machine, runId: record.runId, date: record.recordedAt.slice(0, 10), caseId: item.caseId, verdict: item.verdict, pairs: item.pairs, baselinePass: item.baselinePass, candidatePass: item.candidatePass })).sort((left, right) => left.date.localeCompare(right.date) || left.runId.localeCompare(right.runId)),

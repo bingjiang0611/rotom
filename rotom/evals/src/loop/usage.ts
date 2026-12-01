@@ -28,8 +28,9 @@ export const USAGE = `Usage: npm run loop -- <command>
       Every eval case in one table: its suite, mechanism family, origin and how far it got on
       the gate model (untested, ablation only, frozen baseline not reproduced, retired, or keep /
       climb / holdout from loop/gate.json), with committed gate samples and the case-set depth.
-      Stages of cases outside the gate live in loop/catalog.json; the command refuses to run while
-      that registry and the case sources disagree. --json prints the report for the dashboard.
+      Every case states its scenario and pass rule in plain words in loop/catalog/, with the stage
+      of cases outside the gate; the command refuses to run while that registry and the case
+      sources disagree. --json prints the report for the dashboard.
 
   freeze <ref>
       Check out <ref> as a detached worktree under ${defaultLoopDir()}/frozen/<sha>/,

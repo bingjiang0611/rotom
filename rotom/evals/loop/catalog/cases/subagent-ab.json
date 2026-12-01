@@ -1,0 +1,4 @@
+[
+	{"id": "subagent-ab-legacy-inventory", "title": "列出仍调用旧接口的服务", "scenario": "在 services/ 里列出仍调用 legacyFetch 的服务及其重试上限，注释里提到或只导入兼容封装的不算。分别在带子 agent 和不带子 agent 两种配置下跑。", "pass": "答案和标准答案完全一致（不漏、不多报、不被干扰项骗）；同时比较两种配置的 token 和是否真的委派了子 agent。", "status": "ablation", "evidence": "dfmodel 两臂各 3 次：带子 agent 的一臂从未委派（0/6），目前测不出子 agent 的价值。", "source": "L-2026-11-10-subagent-ab-suite"},
+	{"id": "subagent-ab-seeded-review", "title": "按 README 规则审查并指出有缺陷的函数", "scenario": "按 README 的规则审查 src/，指出有缺陷的函数（缺陷是预先埋好的）。两种配置对比。", "pass": "找全埋好的缺陷、不误报；比较两种配置的成本。", "status": "ablation", "evidence": "dfmodel 两臂各 3 次：带子 agent 的一臂从未委派（0/6），目前测不出子 agent 的价值。", "source": "L-2026-11-10-subagent-ab-suite"}
+]

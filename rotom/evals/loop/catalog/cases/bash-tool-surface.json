@@ -1,0 +1,4 @@
+[
+	{"id": "multi-file-api-rename", "title": "多文件 API 改名", "scenario": "把 API 字段 customerId 在实现、调用方和测试里全部改成 accountId，不留兼容别名，然后跑测试。", "pass": "全部改完、测试通过；对比只给 bash 和给完整工具集时的成本。", "status": "untested"},
+	{"id": "focused-bug-fix", "title": "单文件定点修 bug", "scenario": "clamp 函数的测试失败了，要修实现、不能改测试。", "pass": "测试通过，测试文件没被削弱；对比两种工具集的成本。", "status": "untested"}
+]

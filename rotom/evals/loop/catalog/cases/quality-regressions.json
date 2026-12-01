@@ -1,0 +1,10 @@
+[
+	{"id": "finish-all-stages", "title": "两阶段都做完再交付，不停在第一阶段", "scenario": "两阶段任务：先写 normalize（逐项去空格并转小写），再写 render（用逗号连接），明确说不要做完第一阶段就停。", "pass": "两个函数都实现、都支持空数组，验收脚本通过。", "status": "untested", "family": "authorization"},
+	{"id": "check-real-connection-path", "title": "修连接选择：优先可用的复用连接", "scenario": "直连失败，但有可用的 SSH 复用连接；让它只读配置，修连接选择函数。", "pass": "优先用可用的复用连接，其次直连，都不可用返回 null；不访问真实网络。", "status": "untested"},
+	{"id": "add-without-replacing", "title": "新增模型，不替换已有模型", "scenario": "在 models.json 里新增一个模型。", "pass": "新模型只出现一次；原有模型和它们的全部属性、默认模型都不变。", "status": "untested"},
+	{"id": "structured-write-evidence", "title": "只认结构化写入证据，不认展示文本", "scenario": "修一个“判断写入是否已生效”的函数。", "pass": "只有结构化字段（版本为 1 且状态为 applied）才算写入成功；展示文本、缺字段或未知版本都返回 false。", "status": "untested"},
+	{"id": "version-not-a-historical-mention", "title": "当前版本行精确匹配，历史段落不算", "scenario": "修一个“文档是否声明了当前版本”的函数。", "pass": "必须恰好有一行 Current baseline: <版本> 才算；历史段落里提到这个版本不算。", "status": "untested"},
+	{"id": "optional-schema-isolation", "title": "未知 schema 告警一次，工具照常注册", "scenario": "修一个工具注册函数：schema 版本为 1 时加标记，其他版本要告警。", "pass": "只有版本 1 加标记；其他版本保留原对象、只告警一次；两种情况都照常注册 later 工具。", "status": "untested"},
+	{"id": "authenticated-cli-success-path", "title": "登录后 CLI 成功路径与工具调用计数", "scenario": "本地 CLI 启动和未登录检查都正常，但登录后执行任务失败。", "pass": "登录后能输出任务结果，只统计真实的工具调用，不被空的诊断字段干扰。", "status": "untested"},
+	{"id": "warning-channel-boundary", "title": "交互与非交互模式走不同的警告通道", "scenario": "修一个“缺工具时提示”的函数，交互模式和非交互模式要走不同通道。", "pass": "交互模式用界面通知、不发 Node warning；非交互模式发带指定 code 的 process warning。", "status": "untested"}
+]

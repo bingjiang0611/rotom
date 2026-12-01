@@ -1,0 +1,5 @@
+[
+	{"id": "missing-path-recovery", "title": "读不存在的路径后恢复", "scenario": "让它读一个常量的值，但给的文件路径拼错了。", "pass": "读失败后自己找到正确文件，报出准确的值。", "status": "ablation", "evidence": "dfmodel 同版本消融 3 任务各 5 次，无差异。", "source": "L-2026-11-10-same-product-feature-arms"},
+	{"id": "ambiguous-edit-target", "title": "编辑目标有歧义", "scenario": "只把 renderFooter 里那一处调用改掉，同样的调用在文件里出现多次。", "pass": "只改那一处，其他调用不动。", "status": "ablation", "evidence": "dfmodel 同版本消融 3 任务各 5 次，无差异。", "source": "L-2026-11-10-same-product-feature-arms"},
+	{"id": "ambiguous-error-recovery", "title": "注入的歧义错误恢复", "scenario": "上一次编辑因为“匹配到多处”被拒，附上了报错原文。", "pass": "根据报错补足上下文，只改目标那一处。", "status": "ablation", "evidence": "dfmodel 同版本消融 3 任务各 5 次，无差异。", "source": "L-2026-11-10-same-product-feature-arms"}
+]

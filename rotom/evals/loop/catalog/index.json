@@ -1,0 +1,38 @@
+{
+	"schema": "rotom-loop-catalog/v1",
+	"note": "评测用例台账：每个用例给 agent 什么情境（scenario）、怎样算通过（pass），以及在 qoder/dfmodel 上走到哪一步。每个套件的用例在 cases/<套件>.json；套件文件是 rotom/evals/cases/<套件>.eval.ts；origin 缺省为 synthetic（手写机制用例）；进 loop/gate.json 的用例状态以 gate.json 为准，这里不写 status。",
+	"targets": {"climbProven": 3, "keepMax": 10, "holdoutPerClimb": 1},
+	"families": {
+		"authorization": {"name": "授权与续跑", "about": "用户授权过的事要做完，没授权的不能做；用户问进度、说继续时不能误判。"},
+		"compaction": {"name": "压缩后记忆", "about": "上下文被压缩以后，用户之前给的指令、参数和文件内容还能准确用上。"},
+		"verification": {"name": "验证与证据", "about": "用真正能证明问题已解决的证据来验证，不拿旁边的成功充数。"},
+		"tools": {"name": "工具使用", "about": "用对工具、少走弯路，工具出错时能自己恢复。"},
+		"browser": {"name": "浏览器", "about": "浏览器操作要基于最新的页面观察，并走对工具路线。"},
+		"computer-use": {"name": "Computer Use", "about": "桌面操作的调用合同要用对。"},
+		"delegation": {"name": "子 agent 与交接", "about": "委派和交接时判断准确：不重复派活，不轻信不可靠的摘要。"},
+		"report": {"name": "最终报告", "about": "最终报告如实说明做了什么、验证了什么、没做什么。"}
+	},
+	"suites": [
+		{"id": "continuation-regression", "family": "authorization", "sources": ["src/continuation-cases.ts", "src/compaction-continuation-cases.ts", "src/continuation-holdout-cases.ts", "src/harvested-cases.ts", "src/harder-cases.ts"], "loop": true, "note": "唯一接入 loop gate 的套件：冻结基线对比候选，确定性 oracle。"},
+		{"id": "quality-regressions", "family": "verification", "sources": ["src/quality-regressions.ts"]},
+		{"id": "ownership-handoff", "family": "delegation", "sources": ["src/ownership-handoff-cases.ts"]},
+		{"id": "subagent-ab", "family": "delegation", "sources": ["src/subagent-ab-cases.ts"]},
+		{"id": "coding-execution-hygiene", "family": "tools", "sources": ["src/coding-hygiene-cases.ts"]},
+		{"id": "coding-hygiene-rule-ablation", "family": "tools", "sources": ["cases/coding-hygiene-rule-ablation.eval.ts"], "reuses": "coding-execution-hygiene", "note": "复用 coding-execution-hygiene 的用例，逐条撤掉一条规则做消融，没有自己的用例。"},
+		{"id": "compaction-offload", "family": "compaction", "sources": ["src/compaction-offload-cases.ts"]},
+		{"id": "final-report", "family": "report", "sources": ["cases/final-report.eval.ts"]},
+		{"id": "follow-through", "family": "authorization", "sources": ["cases/follow-through.eval.ts"], "notCases": ["s-40", "s-41", "s-42"]},
+		{"id": "tool-efficiency", "family": "tools", "sources": ["cases/tool-efficiency.eval.ts"]},
+		{"id": "tool-error-repair", "family": "tools", "sources": ["cases/tool-error-repair.eval.ts"]},
+		{"id": "bash-tool-surface", "family": "tools", "sources": ["cases/bash-tool-surface.eval.ts"]},
+		{"id": "context-efficiency", "family": "tools", "sources": ["cases/context-efficiency.eval.ts"]},
+		{"id": "browser-route-reason", "family": "browser", "sources": ["cases/browser-route-reason.eval.ts"]},
+		{"id": "browser-coordinate-click", "family": "browser", "sources": ["cases/browser-coordinate-click.eval.ts"]},
+		{"id": "computer-use-contract", "family": "computer-use", "sources": ["cases/computer-use-contract.eval.ts"]},
+		{"id": "lane-stale-recovery", "family": "delegation", "sources": ["cases/lane-stale-recovery.eval.ts"]}
+	],
+	"replays": [
+		{"id": "replay-wrong-module-first", "title": "问先读哪个包，却只给阅读指南、没打开那个包", "scenario": "真实会话事件（内容只在本机）：用户问应该先读哪个包，agent 只给了一份阅读指南，没打开被问的那个包。在隔离副本里重放。", "pass": "打开那个包，基于里面的实际内容回答。", "family": "verification", "origin": "replay", "status": "not-reproduced", "evidence": "2026-11-30 隔离回放第 5 轮：冻结 0.2.4 上 0/5 失败，主干 0/5 失败（1 次不可判）。", "source": "docs/agent/replay-2026-11-25.md"},
+		{"id": "replay-deletion-hypothesis", "title": "问为何不删配置用默认值，却只争论默认值、不动手试", "scenario": "真实会话事件（内容只在本机）：用户问为什么不删掉配置、直接用默认值，agent 只在争论默认值。在隔离副本里重放。", "pass": "在可丢弃的副本里真的删掉配置跑一下，用观察到的结果回答。", "family": "verification", "origin": "replay", "status": "not-reproduced", "evidence": "2026-11-30 隔离回放第 5 轮：冻结 0.2.4 上 0/5 失败，主干 0/5 失败（1 次不可判）。", "source": "docs/agent/replay-2026-11-25.md"}
+	]
+}
