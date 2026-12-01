@@ -32,7 +32,7 @@ export const STAGES: readonly { stage: Stage; name: string; meaning: string }[] 
 	{ stage: "not-reproduced", name: "测过·未复现", meaning: "和旧版本对比过，没失败；可以补进保持集" },
 	{ stage: "retired", name: "已退出", meaning: "曾在 gate 里，看不出改进，已移出" },
 	{ stage: "ablation", name: "只做过消融", meaning: "只比过同一版本开/关某个功能，没和旧版本对比过" },
-	{ stage: "untested", name: "未测", meaning: "有评分检查，但在 dfmodel 上从没跑过" },
+	{ stage: "untested", name: "未测", meaning: "有评分检查，但在 dfmodel 上没有测试记录" },
 ];
 
 export type CatalogSuite = { id: string; family: string; sources: string[]; loop?: boolean; reuses?: string; notCases?: string[]; note?: string };
