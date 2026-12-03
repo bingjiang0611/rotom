@@ -102,6 +102,35 @@ test('tool results batch into tool messages and split images into a trailing use
   assert.equal(payload.messages[2].content[1].image_url.url, `data:image/png;base64,${png}`);
 });
 
+test('image payload is bounded from the newest message so a long session cannot dead-end on HTTP 413', () => {
+  const big = 'A'.repeat(64);
+  const image = n => ({ role: 'toolResult', toolCallId: `c${n}`, content: [{ type: 'image', mimeType: 'image/png', data: big }] });
+  const omitted = [];
+  // Two images against a one-image budget: only the newest survives on the wire.
+  const payload = buildQoderPayload(MODEL, { messages: [image(1), image(2)] }, { maxTokens: 4096, maxImageChars: `data:image/png;base64,${big}`.length, onImagesOmitted: report => omitted.push(report) });
+  assert.equal(JSON.stringify(payload).match(/"type":"image_url"/gu).length, 1);
+  const dropped = payload.messages.at(-1).content.filter(b => b.type === 'text' && b.text === '(image omitted: Qoder request size limit)');
+  assert.equal(dropped.length, 1);
+  assert.deepEqual(omitted, [{ images: 1, bytes: `data:image/png;base64,${big}`.length }]);
+});
+
+test('the image budget leaves an in-budget payload byte-identical and reports nothing', () => {
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64');
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'see' }, { type: 'image', mimeType: 'image/png', data: png }] }];
+  const baseline = buildQoderPayload(MODEL, { messages }, { maxTokens: 4096 });
+  const omitted = [];
+  const budgeted = buildQoderPayload(MODEL, { messages }, { maxTokens: 4096, maxImageChars: 1024 * 1024, onImagesOmitted: report => omitted.push(report) });
+  assert.deepEqual(budgeted, baseline);
+  assert.deepEqual(omitted, []);
+});
+
+test('a failing budget listener cannot change the payload', () => {
+  const big = 'A'.repeat(64);
+  const messages = [{ role: 'toolResult', toolCallId: 'c1', content: [{ type: 'image', mimeType: 'image/png', data: big }] }];
+  const payload = buildQoderPayload(MODEL, { messages }, { maxTokens: 4096, maxImageChars: 0, onImagesOmitted: () => { throw new Error('listener'); } });
+  assert.equal(JSON.stringify(payload).includes('image_url'), false);
+});
+
 test('non-vision models replace user and tool images with a placeholder, not image_url blocks', () => {
   const png = Buffer.from([137, 80, 78, 71]).toString('base64');
   const payload = buildQoderPayload(TEXT_ONLY, { messages: [

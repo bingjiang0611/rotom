@@ -12,7 +12,7 @@ import { DECLARED_MODELS, MODEL, MODELS, PROVIDER_ID, catalogModel, controlsFor,
 // here because every caller and test imports them from the provider entry point.
 export { MODEL, MODELS, PROVIDER_ID };
 
-export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getCredential, captureBinding, captureMetering, fetchImpl, onDiagnostic, onMetadata, onMetering,
+export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getCredential, captureBinding, captureMetering, fetchImpl, onDiagnostic, onMetadata, onMetering, onImagesOmitted,
   authMode = process.env.ROTOM_QODER_AUTH ?? 'browser', oauthOptions = {}, deviceIdentity, refreshCatalog, onCatalogStaleReuse } = {}) {
   if (!['browser', 'qodercli'].includes(authMode)) throw new QoderError('invalid_auth_mode');
   const envelope = authMode === 'browser'
@@ -143,7 +143,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
       clampMaxTokens ??= await nativeOutputBudget();
       maxTokens = clampMaxTokens(nativeModel, context, options.maxTokens);
     }
-    let payload = buildQoderPayload(nativeModel, context, { maxTokens, reasoningMode });
+    let payload = buildQoderPayload(nativeModel, context, { maxTokens, reasoningMode, onImagesOmitted });
     // Preserve Pi's BeforeProviderRequest hook: an extension may rewrite the
     // payload, but openQoderStream re-validates the result against the bound
     // model contract, so a hook cannot smuggle an unsupported modality, a

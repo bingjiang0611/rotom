@@ -38,6 +38,9 @@ describe("isContextOverflow", () => {
 		'413 {"error":{"message":"failed to parse request","code":""}}', // raw SDK error
 		'413: {"code":"plugin_request_too_large","message":"request too large"}', // status alone indicates overflow
 		"413", // bare status at end of string
+		// Qoder keeps only the status in its sanitized error surface; the generic prefix above
+		// never matches it, so this code needs its own exact pattern.
+		"Qoder: http_413",
 	])("detects provider-independent request-size overflow: %s", (errorMessage) => {
 		// The request can exceed the byte limit even with zero usage and a large token window.
 		expect(isContextOverflow(createErrorMessage(errorMessage), 1_000_000)).toBe(true);
@@ -71,6 +74,8 @@ describe("isContextOverflow", () => {
 		"custom-provider API error (400): upstream mentioned OpenAI API error (413): invalid input", // 413 not at start
 		"custom-provider API error (4130): invalid input", // 413 is a prefix, not the status
 		"4130 failed to parse request", // bare 4130 is not 413
+		"Qoder: http_4130", // only the exact sanitized status is an overflow
+		"upstream: Qoder: http_413", // the adapter's own prefix must lead
 	])("does not mistake unrelated errors for request-size overflow: %s", (errorMessage) => {
 		expect(isContextOverflow(createErrorMessage(errorMessage))).toBe(false);
 	});

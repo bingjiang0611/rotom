@@ -30,6 +30,8 @@ import type { AssistantMessage } from "../types.ts";
  * - Cerebras: "400/413 status code (no body)"
  * - Mistral: "Prompt contains X tokens ... too large for model with Y maximum context length"
  * - z.ai: `{"code":"1261","message":"Prompt too long"}`, `{"code":"1261","message":"Prompt exceeds max length"}` (CN endpoint), or silent overflow via usage.input > contextWindow
+ * - Qoder: request-size overflow reaches us as the sanitized `Qoder: http_413`, the same
+ *   code the adapter returns for any HTTP 413 body
  * - Xiaomi MiMo: Truncates input to fill contextWindow exactly, then returns finish_reason "length"
  *   with output=0 (no room left to generate). Detected via stopReason "length" + zero output +
  *   input filling the context window.
@@ -66,6 +68,10 @@ const OVERFLOW_PATTERNS = [
 	// HTTP 413 means request-size overflow regardless of provider or body text.
 	// Match raw SDK errors and formatProviderError's prefix, not a status mentioned in the body.
 	/^(?:[\w -]+ API error \(413\):|413(?:\s|:|$))/i,
+	// Qoder's sanitized error surface keeps only the status (`Qoder: http_413`), so the
+	// generic prefix above never sees it. A Qoder 413 is a body-size rejection: images
+	// are the only unbounded term and compaction drops them, so recover by compacting.
+	/^Qoder: http_413$/i,
 ];
 
 const CEREBRAS_BODYLESS_OVERFLOW_PATTERN = /^4(?:00|13)\s*(?:status code)?\s*\(no body\)/i;
@@ -116,6 +122,7 @@ const NON_OVERFLOW_PATTERNS = [
  * - DS4: "Prompt has X tokens, but the configured context size is Y tokens"
  * - DashScope/Qwen: "Range of input length should be [1, X]"
  * - z.ai: "Prompt too long"
+ * - Qoder: `Qoder: http_413` (request-size overflow)
  *
  * **Unreliable detection:**
  * - z.ai: Sometimes accepts overflow silently (detectable via usage.input > contextWindow),

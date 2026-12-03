@@ -15,7 +15,7 @@ const ERROR_CODES = new Set([
   'upstream_error_event', 'upstream_error_frame', 'request_failed', 'connection_failed',
   'stream_failed', 'invalid_tool_id', 'invalid_tool_arguments', 'model_refusal',
 ]);
-const DIAGNOSTIC_CODES = new Set(['upstream_error_frame', 'legacy_error', 'transport_failure', 'invalid_tool_id', 'invalid_tool_arguments']);
+const DIAGNOSTIC_CODES = new Set(['upstream_error_frame', 'legacy_error', 'transport_failure', 'invalid_tool_id', 'invalid_tool_arguments', 'request_images_omitted']);
 const safe = (value, max = 256) => typeof value === 'string' && value ? value.slice(0, max) : undefined;
 const record = value => value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
 
@@ -56,6 +56,14 @@ export function qoderDiagnosticAttributes(value) {
       ...(diagnostic.reason === 'changed' && ['extension', 'fragment', 'distinct'].includes(diagnostic.relation) ? { 'pi.ai.qoder.tool_id_relation': diagnostic.relation } : {}),
       ...(diagnostic.reason === 'changed' && typeof diagnostic.previousArgumentsComplete === 'boolean' ? { 'pi.ai.qoder.previous_arguments_complete': diagnostic.previousArgumentsComplete } : {}),
       ...(Number.isSafeInteger(diagnostic.wireIndex) && diagnostic.wireIndex >= 0 && diagnostic.wireIndex < 64 ? { 'pi.ai.qoder.tool_wire_index': diagnostic.wireIndex } : {}),
+    };
+  }
+  if (code === 'request_images_omitted') {
+    const images = diagnostic.images, bytes = diagnostic.bytes;
+    return {
+      'pi.ai.qoder.diagnostic_code': code,
+      ...(Number.isSafeInteger(images) && images > 0 ? { 'pi.ai.qoder.images_omitted': images } : {}),
+      ...(Number.isSafeInteger(bytes) && bytes > 0 ? { 'pi.ai.qoder.image_bytes_omitted': bytes } : {}),
     };
   }
   const status = Number.isSafeInteger(diagnostic.status) && diagnostic.status >= 0 ? diagnostic.status : undefined;

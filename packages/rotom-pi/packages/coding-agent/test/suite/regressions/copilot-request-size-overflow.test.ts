@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../harness.ts";
 
 const COPILOT_413 = 'github-copilot API error (413): {"message":"failed to parse request","code":""}';
+// Qoder keeps only the status in its sanitized error surface, so the bare 413 the generic pattern
+// matches never appears; this code needs its own exact pattern to reach the same recovery.
+const QODER_413 = "Qoder: http_413";
 const REQUEST_LIMIT = 32 * 1024 * 1024;
 const RECENT_PROMPT = "Continue the task using the recent notes.";
 
@@ -64,8 +67,7 @@ describe("Copilot request-size overflow recovery", () => {
 		while (harnesses.length > 0) harnesses.pop()?.cleanup();
 	});
 
-	it("compacts an image-heavy history and retries after the real 413", async () => {
-		const harness = await createHarness({
+	it("compacts an image-heavy history and retries after the real 413", async () => {		const harness = await createHarness({
 			provider: "github-copilot",
 			models: [{ id: "faux-copilot", contextWindow: 1_000_000 }],
 		});
@@ -98,5 +100,29 @@ describe("Copilot request-size overflow recovery", () => {
 		});
 		// The session continued to a final answer instead of dying on the 413.
 		expect(harness.session.getLastAssistantText()).toBe("Continued after compaction");
+	});
+
+	it("recovers from the sanitized Qoder 413 the same way", async () => {
+		const harness = await createHarness({
+			provider: "github-copilot",
+			models: [{ id: "faux-copilot", contextWindow: 1_000_000 }],
+		});
+		harnesses.push(harness);
+		seedImageHistory(harness, "A".repeat(384 * 1024));
+		harness.setResponses([
+			() => {
+				throw new Error(QODER_413);
+			},
+			() => fauxAssistantMessage("The old images have been reviewed. Continue with the recent task."),
+			(context) => {
+				expect(JSON.stringify(context)).not.toContain('"type":"image"');
+				return fauxAssistantMessage("Continued after Qoder compaction");
+			},
+		]);
+
+		await harness.session.prompt(RECENT_PROMPT);
+
+		expect(harness.eventsOfType("compaction_start")).toEqual([{ type: "compaction_start", reason: "overflow" }]);
+		expect(harness.session.getLastAssistantText()).toBe("Continued after Qoder compaction");
 	});
 });

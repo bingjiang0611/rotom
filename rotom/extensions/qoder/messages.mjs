@@ -31,6 +31,15 @@ const sanitize = text => text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\
 
 const NON_VISION_USER_IMAGE_PLACEHOLDER = '(image omitted: model does not support images)';
 const NON_VISION_TOOL_IMAGE_PLACEHOLDER = '(tool image omitted: model does not support images)';
+const BUDGETED_IMAGE_PLACEHOLDER = '(image omitted: Qoder request size limit)';
+// Qoder enforces a byte ceiling on the dispatched body, and images are the one
+// unbounded term: they never leave the branch, so every later turn replays them.
+// One recorded session replayed 17.05 MB of image base64 with HTTP 200 and then
+// 18.76 MB (one more screenshot) with HTTP 413, after which every request kept
+// failing because the images stayed in context (sid 01a2307e, 2026-12-03). Keep
+// the newest images under a budget well below that boundary, and tell the model
+// which older ones are gone instead of letting the session dead-end.
+export const MAX_REQUEST_IMAGE_CHARS = 8 * 1024 * 1024;
 const REASONING_CONTENT_FIELDS = ['reasoning', 'reasoning_content', 'reasoning_text'];
 
 function replaceImagesWithPlaceholder(content, placeholder) {
@@ -160,6 +169,29 @@ function reasoningDetailsFromSignature(signature) {
   } catch { return undefined; }
 }
 
+// Walk newest message last-first so the images the model most likely needs are
+// the ones kept. Every dropped image becomes one placeholder per message; a
+// listener failure cannot change the payload.
+function boundImagePayload(messages, budget, onOmitted) {
+  let used = 0, omitted = 0, omittedChars = 0;
+  for (let m = messages.length - 1; m >= 0; m--) {
+    const content = messages[m]?.content;
+    if (!Array.isArray(content)) continue;
+    let placed = false;
+    for (let b = content.length - 1; b >= 0; b--) {
+      const url = content[b]?.type === 'image_url' ? content[b].image_url?.url : undefined;
+      if (typeof url !== 'string') continue;
+      if (used + url.length <= budget) { used += url.length; continue; }
+      omitted++; omittedChars += url.length;
+      if (placed) content.splice(b, 1);
+      else content.splice(b, 1, { type: 'text', text: BUDGETED_IMAGE_PLACEHOLDER });
+      placed = true;
+    }
+  }
+  if (!omitted) return;
+  try { onOmitted?.({ images: omitted, bytes: omittedChars }); } catch { /* Metadata only. */ }
+}
+
 function convertMessages(model, context) {
   const params = [];
   const messages = transformMessages(context.messages, model);
@@ -251,10 +283,12 @@ function hasToolHistory(messages) {
 // Assemble the payload openQoderStream validates. reasoning_effort is set only
 // when a validated reasoning mode is bound; openQoderStream owns enable_thinking
 // and the non-reasoning defaults, so this must not pre-set them.
-export function buildQoderPayload(model, context, { maxTokens, reasoningMode } = {}) {
+export function buildQoderPayload(model, context, { maxTokens, reasoningMode, maxImageChars = MAX_REQUEST_IMAGE_CHARS, onImagesOmitted } = {}) {
+  const messages = convertMessages(model, context);
+  boundImagePayload(messages, maxImageChars, onImagesOmitted);
   const payload = {
     model: model.id,
-    messages: convertMessages(model, context),
+    messages,
     stream: true,
     stream_options: { include_usage: true },
     ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),

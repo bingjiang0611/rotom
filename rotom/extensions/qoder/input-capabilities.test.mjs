@@ -56,10 +56,15 @@ test('canonical base64 and reviewed image formats remain required without a 24 M
  const large=Buffer.alloc(19*1024*1024);Buffer.from([137,80,78,71,13,10,26,10]).copy(large);
  assert.equal(imageByteLength(large.toString('base64'),'image/png'),large.length);
 });
-test('image size, aggregate, count and final envelope caps do not reject a request',async()=>{
+test('an oversized image payload is budgeted, never rejected, and stays bounded',async()=>{
  const h=await harness('ultimate');
  const makePng=size=>{const bytes=Buffer.alloc(size);Buffer.from([137,80,78,71,13,10,26,10]).copy(bytes);return{...image,data:bytes.toString('base64')};};
  const images=[makePng(8*1024*1024+1),makePng(2*1024*1024),...Array(31).fill(image)];
+ // No aggregate, count or envelope cap may fail the user's request: it is still dispatched.
  await assert.rejects(h.p.api.streamSimple(h.model(),{messages:[{role:'user',content:images}]},{}),{code:'http_403'});
- assert.equal(h.requests.length,1);assert.ok(h.requests[0].bytes>24*1024*1024);
+ assert.equal(h.requests.length,1);
+ // What changes is which images reach the service: the newest fit the 8 MiB base64 budget,
+ // older ones become the placeholder, so the body stays under the observed 413 boundary.
+ assert.ok(h.requests[0].bytes<8*1024*1024);
+ assert.match(JSON.stringify(h.requests[0].body),/\(image omitted: Qoder request size limit\)/u);
 });
