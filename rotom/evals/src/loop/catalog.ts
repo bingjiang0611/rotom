@@ -11,6 +11,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { CaseStructure } from "./catalog-structure.ts";
 import { effectiveModel, type GateManifest } from "./gate.ts";
 import type { GateRecord } from "./records.ts";
 import type { LedgerEntry } from "./ledger.ts";
@@ -166,6 +167,8 @@ export type CatalogRow = {
 	lastRun: string | null;
 	machines: string;
 	ledgerMentions: number;
+	/** What the case gives the agent and how it is scored; null for a private replay. */
+	structure: CaseStructure | null;
 };
 
 export type CatalogReport = {
@@ -198,7 +201,7 @@ export type CatalogReport = {
 
 const BASELINE_TESTED: ReadonlySet<Stage> = new Set(["climb", "climb-flaky", "keep", "holdout", "flaky-candidate", "not-reproduced", "retired"]);
 
-export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; records: readonly GateRecord[]; ledger: readonly LedgerEntry[]; now: Date }): CatalogReport {
+export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; records: readonly GateRecord[]; ledger: readonly LedgerEntry[]; now: Date; structures?: ReadonlyMap<string, CaseStructure> }): CatalogReport {
 	const { catalog, manifest, records, ledger } = input;
 	const model = `${manifest.model.provider}/${manifest.model.model}`;
 	const suites = new Map(catalog.suites.map((suite) => [suite.id, suite]));
@@ -246,6 +249,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			lastRun: own.map(({ record }) => record.recordedAt.slice(0, 10)).sort().at(-1) ?? null,
 			machines: [...new Set(own.map(({ record }) => record.machine))].sort().join(" "),
 			ledgerMentions: mentions(row.id),
+			structure: input.structures?.get(`${row.suite}/${row.id}`) ?? null,
 		};
 	});
 

@@ -4,9 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import { describe } from "vitest";
 import { describeEval } from "vitest-evals";
 import type { JsonValue } from "vitest-evals/harness";
+import { continuationJudge } from "../src/continuation-judge.ts";
 import {
 	continuationCases,
-	continuationJudge,
 	selectContinuationCases,
 	type ContinuationCase,
 	type ContinuationOutput,

@@ -10,6 +10,7 @@ import { USAGE } from "./usage.ts";
 import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
 import { buildCatalog, checkCatalog, readCatalog, renderCatalog } from "./catalog.ts";
+import { caseStructures } from "./catalog-structure.ts";
 import { readGateRecords } from "./records.ts";
 import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
 import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
@@ -197,10 +198,13 @@ async function main(argv: string[]): Promise<number> {
 		const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
 		const catalog = readCatalog(CATALOG);
 		const manifest = parseGateManifest(readFileSync(GATE_MANIFEST, "utf8"));
-		const problems = checkCatalog(catalog, manifest, (path) => readFileSync(join(evalsRoot, path), "utf8"));
+		const read = (path: string) => readFileSync(join(evalsRoot, path), "utf8");
+		const glossary = JSON.parse(readFileSync(join(CATALOG, "checks.json"), "utf8")) as Record<string, string>;
+		const { structures, problems: structureProblems } = await caseStructures(catalog, glossary, read);
+		const problems = [...checkCatalog(catalog, manifest, read), ...structureProblems];
 		for (const problem of problems) console.error(`catalog: ${problem}`);
 		if (problems.length > 0) return 1;
-		const report = buildCatalog({ catalog, manifest, records: readGateRecords(evalsRoot), ledger: parseLedgerDir(LEDGER, repoRoot), now: new Date() });
+		const report = buildCatalog({ catalog, manifest, records: readGateRecords(evalsRoot), ledger: parseLedgerDir(LEDGER, repoRoot), now: new Date(), structures });
 		process.stdout.write(values.json ? `${JSON.stringify(report, null, "\t")}\n` : renderCatalog(report));
 		return 0;
 	}

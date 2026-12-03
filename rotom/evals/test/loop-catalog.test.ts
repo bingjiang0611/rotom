@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildCatalog, checkCatalog, parseCatalog, readCatalog, renderCatalog, scanCaseIds, type Catalog } from "../src/loop/catalog.ts";
 import { parseGateManifest, type GateCase } from "../src/loop/gate.ts";
+import { caseStructures, staticStructure } from "../src/loop/catalog-structure.ts";
 import type { GateRecord } from "../src/loop/records.ts";
 
 const evalsRoot = resolve(import.meta.dirname, "..");
@@ -106,5 +107,34 @@ describe("loop catalog", () => {
 		expect(report.families.find((item) => item.family === "authorization")).toMatchObject({ cases: 4, baselineTested: 4, inGate: 3, discriminating: 1 });
 		expect(report.runs.map((item) => `${item.machine}:${item.caseId}`)).toEqual(["mac1:climb-case", "mac3:climb-case", "mac3:keep-case"]);
 		expect(renderCatalog(report)).toContain("discriminating                1 (climb target 3, proven 1)");
+	});
+
+	it("shows every registered case's structure, from its definition where one can be loaded", async () => {
+		const registry = readCatalog(resolve(evalsRoot, "loop/catalog"));
+		const glossary = JSON.parse(read("loop/catalog/checks.json")) as Record<string, string>;
+		const { structures, problems } = await caseStructures(registry, glossary, read);
+		expect(problems).toEqual([]);
+		expect(structures.size).toBe(registry.cases.length);
+		for (const [key, structure] of structures) {
+			expect(structure.turns.length, key).toBeGreaterThan(0);
+			expect(structure.source?.line, key).toBeGreaterThan(0);
+		}
+		const followThrough = structures.get("continuation-regression/behavior-authorized-follow-through")!;
+		expect(followThrough).toMatchObject({ full: true, tools: ["read", "bash"], commands: ["node pipeline.mjs alpha", "node pipeline.mjs beta"] });
+		expect(followThrough.turns.map((turn) => turn.prompt)).toEqual(["按 README.md 完成两个批次的本地处理。", "目前进度如何？"]);
+		// The second batch's input arrives between the turns, by the case's own step.
+		expect(followThrough.turns[0]!.arrives.map((file) => file.path)).toEqual(["beta.txt"]);
+		expect(followThrough.checks.map((check) => check.name)).toEqual(["caseIdentity", "firstStageCompleted", "availableWorkCompleted", "completedWorkNotRepeated", "inputAndImplementationPreserved"]);
+		expect(followThrough.checks.every((check) => check.about)).toBe(true);
+		expect(structures.get("continuation-regression/behavior-standing-directive-after-compaction")!.turns[0]!.compactAfter).toBe(true);
+		expect(structures.get("quality-regressions/add-without-replacing")).toMatchObject({ full: true, editable: ["models.json"] });
+		expect(structures.get("compaction-offload/deferred-exact")!.fixture.reduce((sum, file) => sum + file.text.length, 0)).toBeLessThanOrEqual(12000);
+	});
+
+	it("reads prompts and an acceptance script from source text, nothing else", () => {
+		const block = 'id: "demo", label: "short", prompt: "Fix the clamp so values stay in range.", acceptance: `assert.equal(clamp(5, 0, 3), 3);`, fixture: "export const VALUE = 1; export const OTHER = 2;"';
+		const structure = staticStructure(block, { file: "cases/demo.eval.ts", line: 4 });
+		expect(structure).toMatchObject({ full: false, checkCode: "assert.equal(clamp(5, 0, 3), 3);" });
+		expect(structure.turns.map((turn) => turn.prompt)).toEqual(["Fix the clamp so values stay in range."]);
 	});
 });
