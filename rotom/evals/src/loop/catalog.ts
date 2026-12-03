@@ -19,7 +19,7 @@ import type { LedgerEntry } from "./ledger.ts";
 export const CATALOG_SCHEMA = "rotom-loop-catalog/v1";
 
 /** Stages a registry row may state; gate stages come from the manifest. */
-export const REGISTRY_STATUSES = ["untested", "ablation", "not-reproduced", "flaky-candidate", "retired"] as const;
+export const REGISTRY_STATUSES = ["untested", "ablation", "not-reproduced", "flaky-candidate", "reproduced", "retired"] as const;
 export type RegistryStatus = (typeof REGISTRY_STATUSES)[number];
 export type Stage = "climb" | "climb-flaky" | "keep" | "holdout" | RegistryStatus;
 
@@ -29,6 +29,7 @@ export const STAGES: readonly { stage: Stage; name: string; meaning: string }[] 
 	{ stage: "climb-flaky", name: "爬坡·不稳定", meaning: "在 gate 里；旧版本有时失败，但达不到“3 次至少失败 2 次”" },
 	{ stage: "holdout", name: "留出", meaning: "爬坡用例换个说法重写的版本，只在最后判定时跑，检查修复是不是只对原措辞有效" },
 	{ stage: "keep", name: "保持", meaning: "在 gate 里；旧版本稳定通过，以后再失败就说明改坏了" },
+	{ stage: "reproduced", name: "候选·已复现", meaning: "和旧版本对比过，旧版本每 3 次至少失败 2 次；等着进 gate 当爬坡用例" },
 	{ stage: "flaky-candidate", name: "候选·不稳定", meaning: "和旧版本对比过，偶尔失败，没进 gate" },
 	{ stage: "not-reproduced", name: "测过·未复现", meaning: "和旧版本对比过，没失败；可以补进保持集" },
 	{ stage: "retired", name: "已退出", meaning: "曾在 gate 里，看不出改进，已移出" },
@@ -199,7 +200,7 @@ export type CatalogReport = {
 	};
 };
 
-const BASELINE_TESTED: ReadonlySet<Stage> = new Set(["climb", "climb-flaky", "keep", "holdout", "flaky-candidate", "not-reproduced", "retired"]);
+const BASELINE_TESTED: ReadonlySet<Stage> = new Set(["climb", "climb-flaky", "keep", "holdout", "reproduced", "flaky-candidate", "not-reproduced", "retired"]);
 
 export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; records: readonly GateRecord[]; ledger: readonly LedgerEntry[]; now: Date; structures?: ReadonlyMap<string, CaseStructure> }): CatalogReport {
 	const { catalog, manifest, records, ledger } = input;
