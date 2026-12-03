@@ -74,6 +74,7 @@ export function installSessionPolicy(pi) {
       oauth_refresh_already_attempted_login_required: 'This Qoder refresh token was already attempted. Re-login and start a new session; do not delete refresh-attempt guards to retry.',
       oauth_device_id_unavailable: 'Qoder 安装设备 ID 不可读写（$agentDir/qoder-device-id），本次未发送或存储凭据。检查该路径的权限后重试；删除它等于换一台新设备，会让已绑定会话需要新会话。',
       account_changed_start_new_session: 'Qoder account changed. Restore the original account or start a new session; existing history was not dispatched.',
+      http_413: 'Qoder 拒绝了这次请求的体积（HTTP 413）。图片是最常见的来源；本次按上下文溢出处理，会压缩后重试一次。仍失败请 /compact，或删除带图片的旧消息，或开新会话。',
     };
     if (!help[code]) return;
     // A retried code ends one message per attempt; say it once per burst.
@@ -151,12 +152,22 @@ export async function installQoderExtension(pi, options = {}) {
     staleReuseNoticed = true;
     policy.notify('Qoder 模型目录刷新失败，本次沿用上次已知目录并继续推理；目录可能不是最新。持续失败请检查网络，或用 /qoder-models 手动刷新。');
   };
+  let imagesOmittedNoticed = false;
+  const noticeImagesOmitted = ({ images, bytes }) => {
+    emitMetadata(qoderDiagnosticAttributes({ code: 'request_images_omitted', images, bytes }));
+    // Only a stable UI notice can tell the user what the model can no longer see;
+    // the transcript keeps the images so a later re-read is unnecessary.
+    if (imagesOmittedNoticed) return;
+    imagesOmittedNoticed = true;
+    policy.notify(`Qoder 请求体积超出上游上限，只发送最近的图片（首次触发时省略了 ${images} 张较早的图片）；对话记录里的图片没有删除，需要查看时重新读取对应文件即可。`);
+  };
   const provider = await createQoderProvider({
     ...options,
     captureBinding: policy.captureBinding,
     captureMetering: policy.captureMetering,
     refreshCatalog: policy.refreshCatalog,
     onCatalogStaleReuse: noticeCatalogStaleReuse,
+    onImagesOmitted: noticeImagesOmitted,
     onDiagnostic(diagnostic) {
       emitMetadata(qoderDiagnosticAttributes(diagnostic));
       return externalDiagnostic?.(diagnostic);

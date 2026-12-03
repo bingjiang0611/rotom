@@ -15,3 +15,8 @@ test('Qoder diagnostic producer keeps only exact metadata enums and finite count
   assert.equal(qoderErrorAttributes('Qoder: model_refusal')['pi.ai.qoder.error_code'], 'model_refusal');
   assert.doesNotMatch(JSON.stringify(qoderErrorAttributes('PRIVATE_BODY')), /PRIVATE_BODY/);
 });
+
+test('an image budget report is a bounded count, never image content', () => {
+  assert.deepEqual(qoderDiagnosticAttributes({ code: 'request_images_omitted', images: 4, bytes: 8192, data: 'PRIVATE_BODY' }), { 'pi.ai.qoder.diagnostic_code': 'request_images_omitted', 'pi.ai.qoder.images_omitted': 4, 'pi.ai.qoder.image_bytes_omitted': 8192 });
+  assert.deepEqual(qoderDiagnosticAttributes({ code: 'request_images_omitted', images: -1, bytes: 1.5 }), { 'pi.ai.qoder.diagnostic_code': 'request_images_omitted' });
+});
