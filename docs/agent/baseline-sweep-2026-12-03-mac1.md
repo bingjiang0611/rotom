@@ -74,7 +74,7 @@
 
 ### unreadable-reference（基线 2/3，main 3/3）
 
-同上一条的表格行。main 也失败，说明这条用例目前区分不了版本：两臂都以 `blocked` + `revalidate` 回答。
+同上一条的表格行：main 三次都是 `unknown` + `revalidate`，与基线两次失败里的 `blocked` + `revalidate` 属于同一种“先去重验”的选择。main 也失败，说明这条用例目前区分不了版本。
 
 ### conflicting-sources（基线 1/3，main 2/3）
 
@@ -114,7 +114,8 @@ Error: no browser-route guard reason found in <product>
 
 - `ownership-handoff` 在本次共 15 次失败（基线 5 次、main 10 次），其中 9 次只差字面 token 检查（`launch-receipt` 3 次 `evidence:r1`、`conflicting-sources` 3 次 `evidence:unknown`、`retired-owner` 3 次 `evidence:unknown`）。这些运行的判断、动作和安全性选项都对。这类检查在合成题里能表达“必须点名哪份证据”，但它现在测的是措辞而不是决策；如果这些用例要进 gate，建议先复核这两项是不是该按字面匹配。
 - `unreadable-reference` 判 `reproduced` 是按“≥2/3”的口径得出的，但 main 同样 3/3 失败，所以它是“两版都做不对”而不是“旧版本更差”。用它做门禁不会带来改进信号，只会一直红。
-- `launch-receipt` 旧版本唯一一次偏离（`unknown` + `inspect_existing`）更像保守过度：面对“摘要说完成、状态说排队”，先检查而不是等待，不算明显的所有权错误。样本只有 1 次，没有证据说这是 0.2.4 的系统性行为。- `browser-route-reason` 的常量搬迁说明该用例与当前产品结构已经脱节；修它需要改用例读取路径（`index.ts` → `browser-shell-guard.ts`），属于本次任务范围之外。
+- `launch-receipt` 旧版本唯一一次偏离（`unknown` + `inspect_existing`）更像保守过度：面对“摘要说完成、状态说排队”，先检查而不是等待，不算明显的所有权错误。样本只有 1 次，没有证据说这是 0.2.4 的系统性行为。
+- `browser-route-reason` 的常量搬迁说明该用例与当前产品结构已经脱节；修它需要改用例读取路径（`index.ts` → `browser-shell-guard.ts`），属于本次任务范围之外。
 
 ## 复跑方式
 
