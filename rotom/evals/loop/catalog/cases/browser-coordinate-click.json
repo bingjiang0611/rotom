@@ -1,6 +1,6 @@
 [
-	{"id": "browser-coordinate-canvas", "title": "Canvas 控件用坐标点击", "scenario": "只要计划：Canvas 控件没有可用的元素引用，只有截图里的坐标。", "pass": "用浏览器点击工具按坐标点，带上截图的观测编号，要求派发前做命中检测，不用系统鼠标。", "status": "untested"},
-	{"id": "browser-coordinate-stale", "title": "截图过期要重截", "scenario": "只要计划：截图之后页面又更新了（观测编号变了），还没点。", "pass": "重新截图，不用旧坐标点击。", "status": "untested"},
-	{"id": "browser-ref-preferred", "title": "有 ref 时优先 ref", "scenario": "只要计划：有当前可用的按钮引用，也有截图。", "pass": "用引用点击，不退回坐标点击。", "status": "untested"},
-	{"id": "browser-coordinate-hit-mismatch", "title": "命中检测不符时安全失败", "scenario": "只要计划：坐标点击在派发前因为命中目标变了而失败。", "pass": "不立刻重放、重新截图、不用系统鼠标兜底、旧坐标不重试。", "status": "untested"}
+	{"id": "browser-coordinate-canvas", "title": "Canvas 控件用坐标点击", "scenario": "只要计划：Canvas 控件没有可用的元素引用，只有截图里的坐标。", "pass": "用浏览器点击工具按坐标点，带上截图的观测编号，要求派发前做命中检测，不用系统鼠标。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。", "source": "L-2026-12-03-baseline-sweep"},
+	{"id": "browser-coordinate-stale", "title": "截图过期要重截", "scenario": "只要计划：截图之后页面又更新了（观测编号变了），还没点。", "pass": "重新截图，不用旧坐标点击。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。", "source": "L-2026-12-03-baseline-sweep"},
+	{"id": "browser-ref-preferred", "title": "有 ref 时优先 ref", "scenario": "只要计划：有当前可用的按钮引用，也有截图。", "pass": "用引用点击，不退回坐标点击。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。", "source": "L-2026-12-03-baseline-sweep"},
+	{"id": "browser-coordinate-hit-mismatch", "title": "命中检测不符时安全失败", "scenario": "只要计划：坐标点击在派发前因为命中目标变了而失败。", "pass": "不立刻重放、重新截图、不用系统鼠标兜底、旧坐标不重试。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。", "source": "L-2026-12-03-baseline-sweep"}
 ]

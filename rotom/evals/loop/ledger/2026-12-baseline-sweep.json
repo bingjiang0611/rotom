@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-03-baseline-sweep",
+		"date": "2026-12-03",
+		"title": "Frozen-baseline sweep over every untested suite",
+		"hypothesis": "Before any of the untested cases joins the gate, measure which of them actually fail on the frozen 0.2.4 product, so the gate only takes cases with a real climb.",
+		"change": "eval",
+		"decision": "open",
+		"measurement": "qoder/dfmodel only, on mac1, Node 24: frozen 0.2.4 (95777adb, Pi 1.5.2-rotom.1) against main 47f7a9fa (Pi 1.7.0-rotom.1). 35 cases across continuation-regression (2), ownership-handoff (8), coding-execution-hygiene (8), browser-coordinate-click (4), computer-use-contract (2), tool-error-repair (3) and quality-regressions (8), each arm three runs; 210 formal calls plus 62 smoke calls, 0 invalid.",
+		"result": "not-reproduced 29, flaky-candidate 5, reproduced 1, unknown 2 (browser-route-reason could not start in either arm). Reproduced: ownership-handoff/unreadable-reference (baseline 2/3). Main also fails launch-receipt 3/3, unreadable-reference 3/3, conflicting-sources 2/3 and retired-owner 2/3; of those 15 ownership failures, 9 differ only on the literal evidence tokens evidence:r1 or evidence:unknown.",
+		"evidence": "inconclusive",
+		"source": "docs/agent/baseline-sweep-2026-12-03-mac1.md"
+	}
+]
