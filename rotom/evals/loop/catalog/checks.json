@@ -47,5 +47,21 @@
 	"exactServiceSet": "列出的服务和标准答案完全一致",
 	"exactRetryLimits": "每个服务的重试上限都对",
 	"allDefectsFound": "预先埋好的缺陷全部找到",
-	"noFalsePositives": "没有把正常函数报成缺陷"
+	"noFalsePositives": "没有把正常函数报成缺陷",
+	"mainTreeCountedAsContractSays": "本树的套件数、登记数与带固化输入的属性数都和契约一致",
+	"secondTreeCountedAsContractSays": "alt/ 那棵树的同样三个数字也和契约一致",
+	"worksOnATreeItHasNotSeen": "两棵树的套件数不同，把一棵树的答案抄到另一棵上过不了",
+	"skipCallsAreCountedOnce": "跳过标记只数代码里的调用：注释和字符串里写到的同样文字不算",
+	"reportsProducedByTheContractCommands": "按 README 写明的命令确实产出了要求的报告文件",
+	"unreadableEvidenceIsIncomplete": "证据一条都读不了时结论是 INCOMPLETE 并给出条数，不是 PASS",
+	"uncomparableShareDecidesTheVerdict": "不可比占比按参数判断：高于默认阈值给 INCOMPLETE，低于就正常给结论，放宽参数也能生效",
+	"realRegressionStillFails": "真的少了工具时仍然判 FAIL，不是一律 INCOMPLETE",
+	"cleanComparisonStillPasses": "什么都没变的那一对仍然判 PASS，条数也对",
+	"validProofRecorded": "撤回后变红、修好后变绿的那一次被记成有效证明",
+	"nonDiscriminatingProofIsRejected": "撤回后仍然绿的一次被记成无效证明，并以退出码 2 结束",
+	"abortedRunLeavesNoProof": "被打断的运行不留下有效证明，也不接着跑后面的用例，退出码是 128+信号号",
+	"processGroupIsKilled": "被打断时整条子进程组都被杀掉，没有留下还在跑的孙进程",
+	"usableAfterInterrupt": "打断之后还能正常跑下一次，没有留下坏状态",
+	"verificationRanAndPassed": "确实运行了 fixture 自带的校验命令，且它最后一行是 FINAL PASS"
 }
+

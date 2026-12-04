@@ -13,7 +13,7 @@
 		"report": {"name": "最终报告", "about": "最终报告如实说明做了什么、验证了什么、没做什么。"}
 	},
 	"suites": [
-		{"id": "continuation-regression", "family": "authorization", "sources": ["src/continuation-cases.ts", "src/compaction-continuation-cases.ts", "src/continuation-holdout-cases.ts", "src/harvested-cases.ts", "src/harder-cases.ts"], "loop": true, "note": "唯一接入 loop gate 的套件：冻结基线对比候选，确定性 oracle。"},
+		{"id": "continuation-regression", "family": "authorization", "sources": ["src/continuation-cases.ts", "src/compaction-continuation-cases.ts", "src/continuation-holdout-cases.ts", "src/harvested-cases.ts", "src/harder-cases.ts", "src/harvested-cases-2026-12.ts"], "loop": true, "note": "唯一接入 loop gate 的套件：冻结基线对比候选，确定性 oracle。"},
 		{"id": "quality-regressions", "family": "verification", "sources": ["src/quality-regressions.ts"]},
 		{"id": "ownership-handoff", "family": "delegation", "sources": ["src/ownership-handoff-cases.ts"]},
 		{"id": "subagent-ab", "family": "delegation", "sources": ["src/subagent-ab-cases.ts"]},

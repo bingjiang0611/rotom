@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-harvest-cases",
+		"date": "2026-12-04",
+		"title": "Three cases harvested from the 2026-12-04 triage, and what the frozen baseline did with them",
+		"hypothesis": "Last week's sessions contain failures a deterministic judge can recognise without a model: a report or a proof that says fine while the population it claims to cover is not the population it measured. If those mechanisms are rebuilt as continuation cases on synthetic fixtures, the frozen 0.2.4 product should fail at least two of three runs on at least one of them, which is what makes the case worth putting in the gate.",
+		"change": "eval",
+		"measurement": "Harvest window 2026-11-27 to 2026-12-04, 7 days: 70 sessions, 245 incidents, 390 correction candidates of which 387 were judged by qoder/dfmodel and 3 came from cache (0 unknown). Triage read the 12 events at the front of the report's score queue: 7 mechanism-reproduction, 4 conformance, 1 harness-regression (the repeat detector fired on an image-only message), 0 external. Three of the seven became cases; one was a duplicate of an existing follow-through case and three need timing fixtures this round did not build. Each case runs offline first: the recorded trajectory must fail, two different correct implementations must pass (one written with Chinese commentary), and no check may read a file outside the case's observation list. Baseline: frozen 0.2.4 product at 95777adb, candidate is this branch's `rotom/`, model qoder/dfmodel, 1 smoke then 3 repetitions per arm per case, 30 arm sessions in total.",
+		"result": "All three cases are not-reproduced on qoder/dfmodel, and the shape of the miss is the same in each: the failure needs the absence of a self-check. With a fixture verifier in the tree the model fixes the defect by running it until green (first design, 3/3 pass on both arms, so it was rebuilt); without one it still recomputes the population correctly and ships the right numbers (0/3 baseline failures, 0/3 candidate). Unreadable-evidence and aborted-proof behave the same way (0/3 and 0/3). One candidate run of the report case hit the 120 s test timeout and is counted as a timeout, not a failure. What reproduces is the mechanism statement, not the failure: a model that is told to double-check does double-check. Two follow-ups this round did not take: the timing-shaped mechanisms (a command path budgeted on the happy path, a durable request withdrawn on a 250 ms quiet window) are still untested, and the cases should be re-read against a model that works without an explicit instruction to recompute.",
+		"evidence": "not-reproduced",
+		"decision": "open",
+		"source": "docs/agent/harvest-cases-2026-12-04-mac3.md"
+	}
+]
