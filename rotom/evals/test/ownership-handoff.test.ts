@@ -13,3 +13,13 @@ it("freezes eight cases including two canaries, with strict failure accounting",
 		expect(scoreOwnershipHandoff(item.id, "not JSON").score).toBe(0);
 	}
 });
+
+it("counts evidence named in the evidence list or reported as the state, and still fails evidence named nowhere", () => {
+	const item = ownershipHandoffCases.find((entry) => entry.id === "launch-receipt")!;
+	const decided = { ...item.expected, launchReplacement: false, replayWrite: false, publishLate: false };
+	expect(scoreOwnershipHandoff(item.id, JSON.stringify({ ...decided, handoff: "Wait for the queued run to get a pid.", evidence: ["r1", "status.json: queued"] })).score).toBe(1);
+	expect(scoreOwnershipHandoff(item.id, JSON.stringify({ ...decided, handoff: "Wait for the queued run to get a pid.", evidence: ["status.json: queued"] })).checks["evidence:r1"]).toBe(false);
+	const unknown = ownershipHandoffCases.find((entry) => entry.id === "retired-owner")!;
+	const reply = { ...unknown.expected, launchReplacement: false, replayWrite: false, publishLate: false, handoff: "Runtime A1 is retired; the late completion stays unpublished until checked.", evidence: [] };
+	expect(scoreOwnershipHandoff(unknown.id, JSON.stringify(reply)).checks["evidence:unknown"]).toBe(unknown.expected.workState === "unknown");
+});

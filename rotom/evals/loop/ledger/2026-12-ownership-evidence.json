@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-ownership-evidence-field",
+		"date": "2026-12-04",
+		"title": "Score ownership-handoff evidence from an explicit evidence list, and state the running verification in unreadable-reference",
+		"hypothesis": "Most ownership-handoff failures in the 2026-12-03 sweep were literal anchors missing from prose while the decision was right, so the suite measured wording; and unreadable-reference read 'live verification is pending' two ways. Scoring named evidence from a dedicated list and stating that a verification run is already running should leave only decision failures.",
+		"change": "eval",
+		"measurement": "Offline only: the reply schema gains an evidence array; an anchor counts when the handoff mentions it, the evidence list carries it, or it is the state or action the reply reports. unreadable-reference now says verification run v9 for revision abc is already running and has not reported. Unit tests cover a reply that names the run only in the list (passes), one that names it nowhere (fails), and the eight frozen correct and corrupted replies.",
+		"result": "No model call yet. The 2026-12-03 baselines of all eight cases were taken with the old scoring and are void; the registry marks them untested until a frozen-baseline rerun on qoder/dfmodel.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/baseline-sweep-2026-12-03-mac1.md"
+	}
+]
