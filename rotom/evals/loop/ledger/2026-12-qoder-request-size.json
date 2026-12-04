@@ -7,7 +7,21 @@
   "hypothesis": "A Qoder request that the service rejects with 413 is a body-size rejection nothing recovers from: the adapter replays every image in the context on each turn, and Pi's overflow recovery never fires because `Qoder: http_413` matches no overflow pattern. Bounding the replayed image payload, and classifying the sanitized 413 as context overflow, should turn a permanent failure into either a normal turn or one compact-and-retry.",
   "change": "mechanism",
   "measurement": "Session forensics on the maintainer's own sessions, not a gate run. `~/.pi/agent/sessions/--Users-bingjiang-vibecoding-rate-native--` (sid 01a2307e): 1904 qoder requests; the last success carried 18 images / 17.05 MB of image base64 at 170,573 context tokens, the next request added one 1.72 MB screenshot (19 images / 18.76 MB) and returned HTTP 413, and all 7 later requests returned 413 too (63% -> 52% tokens after the user deleted a text message; images unchanged). A different session dispatched 33 images / 2.74 MB successfully, so the limit is bytes, not image count. Offline: `rotom/extensions/qoder` 282 node tests, `pi-ai` retry/overflow vitest, `coding-agent` copilot-request-size-overflow suite (new Qoder case fails with the pattern removed, passes with it), `npm run test:providers` PASS, `build:pi` + `check:pi` green on fork 1.5.2-rotom.1.",
-  "result": "The adapter now keeps the newest images under an 8 MiB base64 budget, replaces older ones with `(image omitted: Qoder request size limit)`, reports the dropped count/bytes as allowlisted metadata and one UI notice, and never rejects the request. `Qoder: http_413` is classified as request-size overflow, so Pi compacts (the summarization prompt serializes text only, so images never enter its body) and retries once. Not verified: the exact upstream byte ceiling (only bounded to 17.05-18.76 MB of image base64 by observation), and no live 413 was replayed after the fix.",
+  "result": "The adapter now keeps the newest images under an 8 MiB base64 budget, replaces older ones with `(image omitted: Qoder request size limit)`, reports the dropped count/bytes as allowlisted metadata and one UI notice, and never rejects the request. `Qoder: http_413` is classified as request-size overflow, so Pi compacts (the summarization prompt serializes text only, so images never enter its body) and retries once. Not verified: the exact upstream byte ceiling (only bounded to 17.05-18.76 MB of image base64 by observation), and no live 413 was replayed after the fix. Acceptance: 5 user-visible qoder:http_413 events in the 825 qoder turns before this commit, so the baseline is 0.61 per 100 qoder turns and the declared exposure is 1640.",
+  "acceptance": {
+   "startedAt": "2026-12-03T04:01:42Z",
+   "firstCommit": "9fca3e25",
+   "metric": "Qoder request-size (http_413) failures the user had to see",
+   "incident": "provider_error",
+   "detail": [
+    "code",
+    "qoder:http_413"
+   ],
+   "provider": "qoder",
+   "baselinePer100": 0.61,
+   "minimumTurns": 1640,
+   "expect": "lower"
+  },
   "evidence": "unmeasured",
   "decision": "shipped",
   "source": "docs/agent/contracts/runtime-resources.md"
@@ -20,7 +34,21 @@
   "hypothesis": "`invalid_tool_arguments` ends a turn even though no tool ran: `openQoderStream` parses every call before the finish event and `agent-loop.ts` returns on stopReason error before dispatching anything. That is the same situation as the already-retryable post-output stream failures, so the same bounded resend should be safe and save a manual continue.",
   "change": "mechanism",
   "measurement": "Session forensics on the maintainer's own sessions (sid 01a239d8): 119 qoder requests, one assistant message ended with `Qoder: invalid_tool_arguments` at HTTP 200 with a complete stream and finish_reason not `length`, 8630 bytes of `edit` arguments that failed JSON.parse, 2090 output tokens. Goal mode then reported `blocked`. Offline: `pi-ai` retry vitest and `rotom/extensions/qoder` transport/messages suites.",
-  "result": "`^Qoder: invalid_tool_arguments$` joins the retryable provider errors; `invalid_tool_call`, `invalid_tool_id`, `invalid_tool_choices` stay non-retryable. A resend can be billed again and consumes the same bounded budget. Not verified: no live occurrence has been retried yet, and the raw malformed argument bytes are not persisted anywhere, so a transport-side cause cannot be fully excluded.",
+  "result": "`^Qoder: invalid_tool_arguments$` joins the retryable provider errors; `invalid_tool_call`, `invalid_tool_id`, `invalid_tool_choices` stay non-retryable. A resend can be billed again and consumes the same bounded budget. Not verified: no live occurrence has been retried yet, and the raw malformed argument bytes are not persisted anywhere, so a transport-side cause cannot be fully excluded. Acceptance: 5 user-visible qoder:invalid_tool_arguments events in the 825 qoder turns before this commit, so the baseline is 0.61 per 100 qoder turns and the declared exposure is 1640.",
+  "acceptance": {
+   "startedAt": "2026-12-03T04:01:42Z",
+   "firstCommit": "9fca3e25",
+   "metric": "Qoder invalid_tool_arguments turns the user had to see",
+   "incident": "provider_error",
+   "detail": [
+    "code",
+    "qoder:invalid_tool_arguments"
+   ],
+   "provider": "qoder",
+   "baselinePer100": 0.61,
+   "minimumTurns": 1640,
+   "expect": "lower"
+  },
   "evidence": "unmeasured",
   "decision": "shipped",
   "source": "docs/agent/contracts/runtime-resources.md"
