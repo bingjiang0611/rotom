@@ -26,14 +26,13 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.14`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.15`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.14.tgz` (earlier archives are retained unchanged).
-- SHA256: `cff817463ad65a451ea53514cee9936bc1bccf8f0fc2d79263b4c9ae3b70a85d`
-- SHA512 SRI: `sha512-Q8CmGRqJqFy+FqDtZP2KK11aq7fdGgNN2GBo4fJplxygdCPi/wfNqMOAGTruDatCK9OvCdBI6Wxb1fLFkjgnWw==`
-- SHA256: `621fe1e7ce808b24b2e5f31c9e683bc9f8097e5b637256d07f7f65d179fc4c6b`
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.15.tgz` (earlier archives are retained unchanged).
+- SHA256: `471f87fec7473d9d464b485cccdace97cfe2baedbe493802d15f505bdf38b35e`
+- SHA512 SRI: `sha512-VQZ78f2+ONJwgaKF6ebN4nMu69S94x3guskB8tU3OjRRjclsEGIvG0K/VnN1vDa2WhDYtJvW8m5wru+IqxaGFw==`
 
-- `.rotom.14` refuses to call an element gone when the confirming desktop walk was itself truncated: verification is `unproven` and the outcome stays unknown. `.rotom.13`/`.rotom.14` stop an incomplete accessibility scan from satisfying absence. Only the bridge/CDP sources, two new `src/tools/` modules and package metadata differ from `.rotom.12`.
+- `.rotom.15` fixes `outlineTruncatedV1` to traverse parsed `Outline` (`root`/`nodes`) as well as raw nodes so desktop absence checks in `wait_for`/`act_ui` actually detect truncated walks, and drops the redundant `restoreOutline` call in `bridge.ts`. `.rotom.13`–`.rotom.15` stop incomplete/truncated scans from satisfying absence.
 - `.rotom.12` also SIGTERMs the Linux helper when one of its streams errors: the pipes are gone, so a live helper could never answer again and would only linger as an orphan.
 - `.rotom.11` fails one Computer Use command instead of the whole Pi process when the Linux helper cannot run: the client listens for `error` on the child's stdin/stdout/stderr, so a bridge that cannot exec returns `write EPIPE` as a tool error instead of an unhandled event. Only `src/platform/linux/helper.ts` and the version differ from `.rotom.10`.
 - `.rotom.10` corrects the component README's stale version and synchronizes the product notices: only metadata, README and provenance differ from `.rotom.9`. A documentation-identity correction, not a policy or helper upgrade.
@@ -44,7 +43,7 @@ The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.14`
 - `.rotom.5` adds automatic product/helper synchronization. All 8 native prebuilt files remain byte-identical to the published `.rotom.4`; only the installer/source layer changes. This is not a replacement of the published rotom 0.2.0 artifact.
 - The automatic path reuses the installed signing Authority's unique valid identity and seals a source-binary stamp. It prepares and verifies before stopping an identity-matched old process without another prompt, waits for unoccupied-executable readback, and never force-kills. Unknown shutdown or replacement retains its lock to prevent replay. Current native bytes plus matching Info.plist are a no-op. Manual repair retains the stop prompt. See [current evidence and limits](../../../../docs/agent/computer-use-v2/STATUS-8-auto-upgrade.md).
 - Historical `.rotom.2` moves schema descriptions, recovery and result evidence into the component. Relay-first browser fallback stays product-specific. This TS-only rebuild retains all prior native helper bytes and signatures; no helper is installed or launched.
-- `.rotom.6`–`.rotom.13` reuse the same 8 native prebuilt files byte-identical; none replaces a live helper.
+- `.rotom.6`–`.rotom.15` reuse the same 8 native prebuilt files byte-identical; none replaces a live helper.
 - Upstream: `@injaneity/pi-computer-use`, License MIT (original notice retained in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - Adds bounded IDEA background text via exact window/ref binding, synthetic internal focus and per-character full readback. Accepted AX writes without matching readback are unknown, never a reason to replay. Batches stop on unknown as well as refusal. Legacy speculative foreground retry remains off by default and unavailable in headless mode.
 - The retained macOS arm64/x64/universal prebuilt artifacts are ad-hoc signed; automatic synchronization preserves existing ad-hoc trust but never silently downgrades a certificate-signed installation. No personal certificate signatures are shipped. Windows/Linux behavior and protocol 11 mismatch handling inside old sessions are unchanged.

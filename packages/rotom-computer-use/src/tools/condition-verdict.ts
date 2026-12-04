@@ -26,24 +26,28 @@ export function confirmedGoneV1(input: { goneReported: boolean; stillPresent: bo
 }
 
 /**
- * Whether any node of an outline says its own walk was cut short.
+ * Whether any node of an outline (parsed `Outline`, `SerializedOutline`, or raw `OutlineNode`)
+ * says its own walk was cut short.
  *
  * The helper sets `truncated` exactly when it stopped at its node budget or deadline, so
  * this is direct evidence instead of a guess from node counts. Cycle-safe and bounded, and
- * it reads only the flag: node contents are interface text and stay unused here.
+ * it reads only structure flags: node contents are interface text and stay unused here.
  */
-export function outlineTruncatedV1(root: unknown): boolean {
+export function outlineTruncatedV1(input: unknown): boolean {
 	const seen = new Set<object>();
-	const stack = [root];
+	const stack: unknown[] = [input];
 	let visited = 0;
-	while (stack.length > 0 && visited < 20_000) {
+	while (stack.length > 0) {
+		if (visited >= 20_000) return true;
 		const node = stack.pop();
 		visited += 1;
 		if (!node || typeof node !== "object") continue;
 		if (seen.has(node)) continue;
 		seen.add(node);
-		const record = node as { truncated?: unknown; children?: unknown };
+		const record = node as { truncated?: unknown; root?: unknown; nodes?: unknown; children?: unknown };
 		if (record.truncated === true) return true;
+		if (record.root && typeof record.root === "object") stack.push(record.root);
+		if (Array.isArray(record.nodes)) for (const entry of record.nodes) stack.push(entry);
 		if (Array.isArray(record.children)) for (const child of record.children) stack.push(child);
 	}
 	return false;

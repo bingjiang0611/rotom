@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseLookResponse, serializeOutline } from "../src/outline.ts";
 import { confirmedGoneV1, observationVerdictV1, outlineTruncatedV1 } from "../src/tools/condition-verdict.ts";
 
 test("an incomplete scan can prove presence but never absence", () => {
@@ -39,4 +40,32 @@ test("a truncated walk is direct evidence, so an absence over it stays unknown",
 	cyclic.children.push(cyclic);
 	assert.equal(outlineTruncatedV1(cyclic), false);
 	assert.equal(outlineTruncatedV1(undefined), false);
+});
+
+test("parsed Outline and SerializedOutline wrappers carry truncated markers to bridge callers", () => {
+	const truncatedLook = parseLookResponse({
+		lookId: "look-trunc",
+		window: { windowId: 1, role: "AXWindow" },
+		outline: {
+			ref: "w0",
+			role: "AXWindow",
+			children: [
+				{ ref: "w1", role: "AXGroup", children: [] },
+				{ ref: "w2", role: "AXScrollArea", truncated: true, children: [] },
+			],
+		},
+	});
+	const cleanLook = parseLookResponse({
+		lookId: "look-clean",
+		window: { windowId: 1, role: "AXWindow" },
+		outline: {
+			ref: "w0",
+			role: "AXWindow",
+			children: [{ ref: "w1", role: "AXButton", children: [] }],
+		},
+	});
+	assert.equal(outlineTruncatedV1(truncatedLook.parsedOutline!), true);
+	assert.equal(outlineTruncatedV1(serializeOutline(truncatedLook.parsedOutline!)), true);
+	assert.equal(outlineTruncatedV1(cleanLook.parsedOutline!), false);
+	assert.equal(outlineTruncatedV1(serializeOutline(cleanLook.parsedOutline!)), false);
 });

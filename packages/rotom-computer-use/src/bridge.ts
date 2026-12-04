@@ -2212,7 +2212,7 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
 				// A satisfied absence still has to survive the post-action capture: a node the
 				// helper's capped walk never reached, or a capture that was itself truncated,
 				// cannot prove the element is gone.
-				const afterPresent = outlineConditionPresent(restoreOutline(capture.outline), condition);
+				const afterPresent = outlineConditionPresent(capture.outline, condition);
 				if (afterPresent) {
 					execution.verification.status = "failed";
 					execution.outcome = "didnt";
