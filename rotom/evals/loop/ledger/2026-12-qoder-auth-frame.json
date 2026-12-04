@@ -1,0 +1,30 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-qoder-auth-frame-rejected",
+		"date": "2026-12-04",
+		"title": "Stop spending the retry budget on a rejected Qoder credential, and say how to recover",
+		"hypothesis": "A 401/403 that arrives on a request the transport otherwise completed is an authorization rejection, not a transient upstream failure. Reporting it as upstream_error_frame makes Pi retry a permanent failure to exhaustion, and the sanitized code tells the user nothing they can act on.",
+		"change": "mechanism",
+		"measurement": "Offline: the whole Qoder suite, 286 tests passing, including a direct-frame 403, a legacy COSY envelope 403, an unaffected 503 frame, the retry decision read from the installed Pi runtime (isRetryableAssistantError: false for http_401/http_403, true for upstream_error_frame), and both session-policy notices. Control: reverting provider.mjs fails two of the three classification cases. Local evidence before the change: 28 upstream_error_frame runs over 174 sessions (26 user-visible, 22 retried, 18 exhausted four attempts, 2 recovered), and every one of the 87 frame-status records in the local traces is 403 with no 5xx.",
+		"result": "A 401/403 frame now ends as Qoder: http_<status>: Pi's retry table does not retry it, and the session policy prints the log-in-again-and-start-a-new-session hint. Nothing changes for 5xx frames, frames without a status, quota markers, truncated calls or unparseable tool arguments. Not yet in an installed runtime: the change is verified in the checkout that the dev sessions load; the daily install picks it up at the next version switch, so the acceptance window starts there. The acceptance metric below shrinks partly by definition, because the 403 subset moves to its own code; the weekly verdict alone therefore cannot show the retry budget that was saved.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"acceptance": {
+			"startedAt": "2026-12-04T13:47:25Z",
+			"metric": "user-visible qoder:upstream_error_frame / 100 Qoder turns (pre-change 26/885; affected sessions 21/174)",
+			"incident": "provider_error",
+			"detail": [
+				"code",
+				"qoder:upstream_error_frame"
+			],
+			"provider": "qoder",
+			"sessionBaselinePer100": 12.07,
+			"baselinePer100": 2.937853,
+			"minimumTurns": 341,
+			"expect": "lower",
+			"firstCommit": "cf5f8d27"
+		},
+		"source": "docs/agent/qoder-http-errors-2026-12-04.md"
+	}
+]
