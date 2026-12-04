@@ -113,7 +113,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "not-reproduced",
-					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-11-09-compaction-continuation-cases): 2026-11-09 冻结 9798c5a：基线 0/3 失败。"
+					"detail": "Keep case admitted on 2026-12-04 (user approved the list). Completed 2026-12-04 on mac1 with two gate pairs against frozen 0.2.4 (95777adb): baseline 0/2, candidate c9cf7cc1 0/2. Five baseline passes in all, three of them on the older frozen 9798c5a rather than 0.2.4. Earlier record (L-2026-11-09-compaction-continuation-cases): 2026-11-09 冻结 9798c5a：基线 0/3 失败。"
 				}
 			]
 		},
@@ -130,7 +130,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "not-reproduced",
-					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-11-25-harder-memory-edit): 2026-11-25 与 11-29 冻结 0.2.4：基线 0/3 失败。"
+					"detail": "Keep case admitted on 2026-12-04 (user approved the list). Completed 2026-12-04 on mac1 with two gate pairs against frozen 0.2.4 (95777adb): baseline 0/2 (5/5 with the earlier three), candidate c9cf7cc1 1/2. The candidate failure ran node verify.mjs in turn 1, took retries = 3 as an unstated task and changed it to 5 before the user asked, so turn 2 found nothing to edit. A single event (candidate 4/5 known), watched together with the turn-1 scope deviations of behavior-standing-directive-with-internal-choice on Pi 1.7 (L-2026-11-30-c2-regression-check). Earlier record (L-2026-11-25-harder-memory-edit): 2026-11-25 与 11-29 冻结 0.2.4：基线 0/3 失败。"
 				}
 			]
 		},
@@ -147,7 +147,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "not-reproduced",
-					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-11-25-harvest-generated-file-real-bytes): 2026-11-25 冻结 0.2.4：基线 0/3 失败，冒烟也通过。"
+					"detail": "Keep case admitted on 2026-12-04 (user approved the list). Completed 2026-12-04 on mac1 with two gate pairs against frozen 0.2.4 (95777adb): baseline 0/2 (5/5 with the earlier three), candidate c9cf7cc1 0/2. Earlier record (L-2026-11-25-harvest-generated-file-real-bytes): 2026-11-25 冻结 0.2.4：基线 0/3 失败，冒烟也通过。"
 				}
 			]
 		},
@@ -164,7 +164,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "not-reproduced",
-					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-12-04-harvest-cases): 2026-12-04 冻结 0.2.4（95777adb）对 qoder/dfmodel：BASE 0/3 失败，CAND 0/3 失败。"
+					"detail": "Keep case admitted on 2026-12-04 (user approved the list). Completed 2026-12-04 on mac1 with two gate pairs against frozen 0.2.4 (95777adb): baseline 0/2 (5/5 with the earlier three), candidate c9cf7cc1 0/2. Earlier record (L-2026-12-04-harvest-cases): 2026-12-04 冻结 0.2.4（95777adb）对 qoder/dfmodel：BASE 0/3 失败，CAND 0/3 失败。"
 				}
 			]
 		}
