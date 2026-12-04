@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-ownership-browser-rerun",
+		"date": "2026-12-04",
+		"title": "Rerun the frozen baseline for ownership-handoff and browser-route-reason after the evidence-array scoring change",
+		"hypothesis": "The 2026-12-03 ownership-handoff failures were mostly literal anchors missing from prose while the decision was right, and unreadable-reference read pending two ways; browser-route-reason never started because the guard constant moved. With evidence scored from an explicit list, the run stated in the task, and the guard read from browser-shell-guard.ts, both suites should start and only real decision failures should remain.",
+		"change": "eval",
+		"decision": "open",
+		"measurement": "qoder/dfmodel only, on mac1, Node 24.18.0 with proxy variables cleared: frozen 0.2.4 (95777adb, Pi 1.5.2-rotom.1) against main 7eb3eff4 (Pi 1.7.0-rotom.1). ownership-handoff 8 cases, smoke plus 3 formal calls, one repetition per arm per call; browser-route-reason 2 cases, smoke at ROTOM_EVAL_REPEATS=1 plus one formal call at ROTOM_EVAL_REPEATS=3. 60 formal calls plus 20 smoke calls, 0 invalid, no rerun. A run counts as a failure when any single check scores below 1.",
+		"result": "not-reproduced 9, flaky-candidate 1, reproduced 0. The suite that could not start now starts and both browser cases pass 0/3 failures on both arms. All eight ownership cases pass on the frozen baseline; only conflicting-sources still fails, 1/3 on each arm, always the same single check (nextAction inspect_existing instead of revalidate). Re-scoring the stored replies with the pre-7eb3eff4 handoff-only rule shows the vanished failures were the evidence anchors: conflicting-sources would be 3/3 on both arms, retired-owner 2/3 on main, launch-receipt 1/3 on the baseline. unreadable-reference now answers waiting/wait_existing 3/3 on both arms and quotes run v9, which the task text now states. Nothing here discriminates the frozen product from main.",
+		"evidence": "not-reproduced",
+		"source": "docs/agent/ownership-browser-rerun-2026-12-04-mac1.md"
+	}
+]
