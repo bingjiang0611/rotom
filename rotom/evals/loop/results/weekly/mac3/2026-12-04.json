@@ -1,0 +1,206 @@
+{
+	"schema": "rotom-loop-weekly-record/v1",
+	"machine": "mac3",
+	"generatedAt": "2026-12-04T12:21:20.551Z",
+	"since": "2026-11-06T12:13:51.468Z",
+	"overall": {
+		"turns": 1227,
+		"events": 22,
+		"per100": 1.8,
+		"band": [
+			1,
+			2.5
+		],
+		"withoutLargestPer100": 1.7
+	},
+	"models": [
+		{
+			"model": "qoder/dfmodel",
+			"turns": 938,
+			"per100": 1.5
+		},
+		{
+			"model": "openai-codex/gpt-6.2-sol",
+			"turns": 231,
+			"per100": 2.6
+		},
+		{
+			"model": "openai-codex/gpt-6-astra",
+			"turns": 37,
+			"per100": 5.4
+		},
+		{
+			"model": "openai-codex/gpt-5.6-sol",
+			"turns": 20,
+			"per100": 0
+		},
+		{
+			"model": "qoder/ultimate",
+			"turns": 1,
+			"per100": 0
+		}
+	],
+	"acceptance": [
+		{
+			"id": "L-2026-11-02-goal-auto-continue",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-09-post-compaction-harvest",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-ask-2-15-context-view-0-8-3",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-audit-archive-ledger-shards",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-gate-smoke-before-run",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-harvest-baseline-per-model-intervals",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-harvest-measurement-completion",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-north-star-v2-baseline",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-pi-fork-1-4-0-rotom-3",
+			"status": "worse"
+		},
+		{
+			"id": "L-2026-11-10-pi-goal-bump-50ccdc8",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-provider-error-split",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-push-range-audit",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-qoder-catalog-stale-reuse",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-qoder-stream-retry",
+			"status": "improved"
+		},
+		{
+			"id": "L-2026-11-10-replay-gate",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-replay-isolated-worktree",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-retry-after-and-quota-errors",
+			"status": "budget-met"
+		},
+		{
+			"id": "L-2026-11-10-sol-pi-0-1-1-rotom-7",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-third-party-peer-contract",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-weekly-report-blinded-experiment",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-build-identity",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-qoder-device-id-binding",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-release-load-smoke",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-replay-check-oracle",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-replay-path-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-version-gated-acceptance",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-12-computer-use-lazy-permissions",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-12-entry-provenance",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-15-computer-use-broker-cold-start",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-24-eval-ops-keep-and-holdout",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-25-compaction-failure-backoff",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-25-harvest-goal-continuations",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-correction-detector-precision",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-home-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-host-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-node-binary-only",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-03-qoder-argin-retry",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-03-qoder-request-size-recovery",
+			"status": "no-metric"
+		}
+	],
+	"modelCorrections": {
+		"version": "80d02f0c2ca4",
+		"turns": 1227,
+		"candidates": 793,
+		"judged": 793,
+		"unknown": 0,
+		"events": 128,
+		"per100": 10.4
+	}
+}
