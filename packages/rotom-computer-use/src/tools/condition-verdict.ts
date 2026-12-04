@@ -24,3 +24,27 @@ export function observationVerdictV1(input: { present: boolean; wantsAbsence: bo
 export function confirmedGoneV1(input: { goneReported: boolean; stillPresent: boolean }): boolean {
 	return input.goneReported && !input.stillPresent;
 }
+
+/**
+ * Whether any node of an outline says its own walk was cut short.
+ *
+ * The helper sets `truncated` exactly when it stopped at its node budget or deadline, so
+ * this is direct evidence instead of a guess from node counts. Cycle-safe and bounded, and
+ * it reads only the flag: node contents are interface text and stay unused here.
+ */
+export function outlineTruncatedV1(root: unknown): boolean {
+	const seen = new Set<object>();
+	const stack = [root];
+	let visited = 0;
+	while (stack.length > 0 && visited < 20_000) {
+		const node = stack.pop();
+		visited += 1;
+		if (!node || typeof node !== "object") continue;
+		if (seen.has(node)) continue;
+		seen.add(node);
+		const record = node as { truncated?: unknown; children?: unknown };
+		if (record.truncated === true) return true;
+		if (Array.isArray(record.children)) for (const child of record.children) stack.push(child);
+	}
+	return false;
+}

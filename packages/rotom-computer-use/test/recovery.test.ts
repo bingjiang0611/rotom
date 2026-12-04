@@ -131,7 +131,7 @@ function computerUseFixture() {
 }
 
 test("Computer Use 将失败/未知/已有条件暴露到正文，保留原始证据且不鼓励重放", () => {
-	for (const [outcome, verification] of [["didnt", "failed"], ["unknown", "preexisting"], ["unknown", "verified"], ["worked", "verified"], ["worked", "failed"]]) {
+	for (const [outcome, verification] of [["didnt", "failed"], ["unknown", "preexisting"], ["unknown", "unproven"], ["unknown", "verified"], ["worked", "verified"], ["worked", "failed"]]) {
 		const original = desktopActionResult(outcome, verification);
 		const before = structuredClone(original);
 		const result = computerUseEvidenceResult("act_ui", original);
@@ -147,6 +147,10 @@ test("Computer Use 将失败/未知/已有条件暴露到正文，保留原始�
 			assert.match(result.content[0].text!, /not proof of no effect/u);
 		}
 		if (verification === "preexisting") assert.match(result.content[0].text!, /already present before dispatch/u);
+		if (verification === "unproven") {
+			assert.match(result.content[0].text!, /accessibility walk was truncated/u);
+			assert.match(result.content[0].text!, /unknown, not gone/u);
+		}
 	}
 	const staleButVerified = desktopActionResult("worked", "verified", [{ error: { code: "stale_ref" } }]);
 	assert.match(computerUseEvidenceResult("act_ui", staleButVerified).content[0].text!, /Business effect remains unproven/u, "后置条件不能覆盖底层 stale");

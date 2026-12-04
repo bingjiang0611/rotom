@@ -37,7 +37,7 @@ import { TakeoverController, type TakeoverBackend } from "./takeover.ts";
 import { backgroundDelivery } from "./policy/l2-compat.ts";
 import { buildActRequest } from "./tools/act-request.ts";
 import { validateCondition, type NormalizedWaitCondition } from "./tools/condition-parse.ts";
-import { confirmedGoneV1, observationVerdictV1 } from "./tools/condition-verdict.ts";
+import { confirmedGoneV1, observationVerdictV1, outlineTruncatedV1 } from "./tools/condition-verdict.ts";
 import { attemptWithDeliveryFallback } from "./tools/act-delivery.ts";
 import { appIntent, clipboardIntent, windowIntent } from "./tools/intents.ts";
 import { scoreWindow, shouldPreferForegroundModalWindow } from "./root-selection.ts";
@@ -90,7 +90,7 @@ interface ExecutionTrace {
 	/** The user stopped this agent through the broker or the helper menu. */
 	stoppedByUser?: boolean;
 	verification?: {
-		status: "verified" | "preexisting" | "failed";
+		status: "verified" | "preexisting" | "failed" | "unproven";
 		text?: string;
 		role?: string;
 		value?: string;
@@ -1778,7 +1778,10 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 		&& (!value || normalizeText(foundTarget.node.value) === normalizeText(value))
 		&& nodeWithinScope(foundTarget.node, scopeRef, scopeExact);
 	const contradicted = raw.gone === true && stillPresent;
-	const confirmedGone = confirmedGoneV1({ goneReported: raw.gone === true, stillPresent });
+	// The confirming capture walks with the same node budget, so a truncated one cannot
+	// confirm an absence either: an unvisited node is unknown, never gone.
+	const scanTruncated = outlineTruncatedV1(refreshed.outline);
+	const confirmedGone = confirmedGoneV1({ goneReported: raw.gone === true, stillPresent }) && !scanTruncated;
 	const details: WaitForDetails = {
 		tool: "wait_for",
 		stateId: refreshed.capture.stateId,
@@ -1788,7 +1791,7 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 		found: confirmedGone || (raw.found === true && !contradicted),
 		gone: confirmedGone || undefined,
 		timedOut: raw.timedOut || undefined,
-		...(contradicted ? { scanIncomplete: true as const } : {}),
+		...(contradicted || (raw.gone === true && scanTruncated) ? { scanIncomplete: true as const } : {}),
 		target: foundTarget ? serializeOutlineSearchMatch(foundTarget) : undefined,
 		nodeCount: Number.isFinite(raw.nodeCount) ? Number(raw.nodeCount) : refreshed.outline.nodes.length,
 		text,
@@ -2205,6 +2208,21 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
 				await sleep(settleMsForExecution(execution), signal);
 			}
 			const capture = await captureCurrentTarget(signal, "auto", AUTO_IMAGE_MAX_DIMENSION, target);
+			if (condition?.gone && execution.verification?.status === "verified" && execution.verification.gone) {
+				// A satisfied absence still has to survive the post-action capture: a node the
+				// helper's capped walk never reached, or a capture that was itself truncated,
+				// cannot prove the element is gone.
+				const afterPresent = outlineConditionPresent(restoreOutline(capture.outline), condition);
+				if (afterPresent) {
+					execution.verification.status = "failed";
+					execution.outcome = "didnt";
+					execution.error = { code: "postcondition_failed", message: "The action was delivered, but the element the condition expected to be gone is still present in the post-action capture." };
+				} else if (outlineTruncatedV1(capture.outline)) {
+					execution.verification.status = "unproven";
+					execution.outcome = "unknown";
+					execution.error = { code: "postcondition_unknown", message: "The action was delivered, but the accessibility walk was truncated, so the condition's absence is unproven. Do not treat this as success or as no effect." };
+				}
+			}
 			execution.outcome = outcomeAfterObservedValues(execution.outcome ?? "unknown", executedActions, (ref) => nodeByRef(capture.outline, ref)?.value);
 			for (const action of executedActions) {
 				state.currentNote = noteAfterAct(state.currentNote ?? noteBefore, action.ref, capture.outline, { window: noteWindowForTarget(capture.target, capture.look), rootDelta: execution.rootDelta });

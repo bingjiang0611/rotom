@@ -26,15 +26,17 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.13`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.14`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.13.tgz` (earlier archives are retained unchanged).
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.14.tgz` (earlier archives are retained unchanged).
+- SHA256: `cff817463ad65a451ea53514cee9936bc1bccf8f0fc2d79263b4c9ae3b70a85d`
+- SHA512 SRI: `sha512-Q8CmGRqJqFy+FqDtZP2KK11aq7fdGgNN2GBo4fJplxygdCPi/wfNqMOAGTruDatCK9OvCdBI6Wxb1fLFkjgnWw==`
 - SHA256: `621fe1e7ce808b24b2e5f31c9e683bc9f8097e5b637256d07f7f65d179fc4c6b`
-- SHA512 SRI: `sha512-3peIEBDj9dJ7ujKfj+iE21LKg3lB1JBcJAEIv5BrCbQHXxC99LLTXPczN1utfR9yrOm0w7wrH40Nix3fDCVWNg==`
-- `.rotom.13` stops an incomplete accessibility scan from satisfying absence: a failed or cut-short read is `unknown`, not gone. Only `src/bridge.ts`, `src/cdp.ts`, `src/cdp-outline.ts`, `src/cdp-tab-pick.ts` and two new `src/tools/` files differ from `.rotom.12`.
+
+- `.rotom.14` refuses to call an element gone when the confirming desktop walk was itself truncated: verification is `unproven` and the outcome stays unknown. `.rotom.13`/`.rotom.14` stop an incomplete accessibility scan from satisfying absence. Only the bridge/CDP sources, two new `src/tools/` modules and package metadata differ from `.rotom.12`.
 - `.rotom.12` also SIGTERMs the Linux helper when one of its streams errors: the pipes are gone, so a live helper could never answer again and would only linger as an orphan.
-- `.rotom.11` fails one Computer Use command instead of the whole Pi process when the Linux helper cannot run: the client now listens for `error` on the child's stdin/stdout/stderr, so a bridge that cannot exec returns `write EPIPE` as a tool error instead of an unhandled event that killed a benchmark trial. Only `src/platform/linux/helper.ts` and the package version differ from `.rotom.10`; every native prebuilt file is reused byte-identical.
-- `.rotom.10` corrects the component README's stale version and synchronizes the product notices. Only package metadata, README and provenance differ from `.rotom.9`; every implementation file and all 8 native prebuilt files are byte-identical. The locked `.rotom.9` archive is unchanged. This is a documentation-identity correction, not a policy or helper upgrade.
+- `.rotom.11` fails one Computer Use command instead of the whole Pi process when the Linux helper cannot run: the client listens for `error` on the child's stdin/stdout/stderr, so a bridge that cannot exec returns `write EPIPE` as a tool error instead of an unhandled event. Only `src/platform/linux/helper.ts` and the version differ from `.rotom.10`.
+- `.rotom.10` corrects the component README's stale version and synchronizes the product notices: only metadata, README and provenance differ from `.rotom.9`. A documentation-identity correction, not a policy or helper upgrade.
 - `.rotom.9` removes all operation authorization, superseding `.rotom.8`: sensitive controls, forced quit, external file/App opens and foreground takeover need no user approval. Unconfigured Apps default to full; explicit deny/tier settings, OS permissions, activity/idle checks, leases, headless limits and user stop remain. Old broker events are accepted once without UI or persisted grants. Helper protocol/path mismatch now fails without asking to stop or touching the helper. Twelve real-broker cases fail on baseline and pass after the change. Real desktop replay is not claimed.
 - `.rotom.8` removes first-use App approval for ordinary operations, including child/headless sessions, without persisting fabricated grants. Explicit deny/tier policies, sensitive-action/external-open confirmation, foreground takeover and user stop are unchanged. The two new broker cases fail on baseline with `approval_unavailable` and pass after the change. Component checks cover 336 tests (334 passed initially; the two compiler-dependent cases passed after installing the declared compiler) and full TypeScript checking. Real Preview interaction remains unverified.
 - `.rotom.7` creates and validates the private broker socket directory before spawning its daemon, fixing first-use `spawn node ENOENT`.

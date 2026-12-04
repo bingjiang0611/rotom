@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { confirmedGoneV1, observationVerdictV1 } from "../src/tools/condition-verdict.ts";
+import { confirmedGoneV1, observationVerdictV1, outlineTruncatedV1 } from "../src/tools/condition-verdict.ts";
 
 test("an incomplete scan can prove presence but never absence", () => {
 	// Presence is evidence even from a partial read: the node was actually there.
@@ -30,4 +30,13 @@ test("a gone answer contradicted by a confirming observation is not an absence",
 	assert.equal(confirmedGoneV1({ goneReported: true, stillPresent: true }), false);
 	assert.equal(confirmedGoneV1({ goneReported: false, stillPresent: true }), false);
 	assert.equal(confirmedGoneV1({ goneReported: false, stillPresent: false }), false);
+});
+test("a truncated walk is direct evidence, so an absence over it stays unknown", () => {
+	assert.equal(outlineTruncatedV1({ children: [] }), false);
+	assert.equal(outlineTruncatedV1({ children: [{ children: [] }, { children: [{ truncated: true }] }] }), true);
+	// A cycle must not hang the check, and a non-object is simply not truncated.
+	const cyclic: { children: unknown[]; truncated?: boolean } = { children: [] };
+	cyclic.children.push(cyclic);
+	assert.equal(outlineTruncatedV1(cyclic), false);
+	assert.equal(outlineTruncatedV1(undefined), false);
 });

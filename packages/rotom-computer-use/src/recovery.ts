@@ -179,7 +179,7 @@ export function computerUseEvidenceResult<T extends { content: Array<{ type: str
 		const execution = record(details.execution) ?? {};
 		const outcome = ["worked", "didnt", "unknown"].includes(String(execution.outcome)) ? execution.outcome : "unknown";
 		const verification = record(execution.verification)?.status;
-		const check = ["verified", "failed", "preexisting"].includes(String(verification)) ? verification : "not_reported";
+		const check = ["verified", "failed", "preexisting", "unproven"].includes(String(verification)) ? verification : "not_reported";
 		const codes = [...new Set(executionErrors(details).map((error) => error.code)
 			.filter((code): code is string => typeof code === "string" && /^[a-z_]{1,64}$/u.test(code)))].slice(0, 8);
 		summary = `act_ui evidence: outcome=${outcome}; verification=${check}${codes.length ? `; errors=${codes.join(",")}` : ""}.`;
@@ -197,7 +197,8 @@ export function computerUseEvidenceResult<T extends { content: Array<{ type: str
 		}
 		if (check === "preexisting") summary += " The condition was already present before dispatch; it does not prove this action worked.";
 		if (check === "failed") summary += " Check a changed target indicator using exact node text or value; do not concatenate labels split across AX nodes.";
-		if (outcome !== "worked" || check === "failed" || check === "preexisting" || resultNeedsObservation(result)) {
+		if (check === "unproven") summary += " The absence check could not complete: the accessibility walk was truncated, so a node it never reached is unknown, not gone.";
+		if (outcome !== "worked" || check === "failed" || check === "preexisting" || check === "unproven" || resultNeedsObservation(result)) {
 			summary += " Business effect remains unproven; a failed postcondition is not proof of no effect. Check the successor state or a read-only application side effect before any further write. Do not retry or switch to open/press/click/Enter merely because verification failed; do not activate the app as a workaround.";
 		} else {
 			summary += " This is tool-level evidence, not proof of the full business task.";

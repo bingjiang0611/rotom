@@ -183,7 +183,7 @@ export function canRetryInForeground(
 	return !headless && outcome === "didnt" && (action.action === "typeText" || action.action === "keypress");
 }
 
-export function outcomeAfterCheck(current: "worked" | "didnt" | "unknown", check: "verified" | "preexisting" | "failed"): "worked" | "didnt" | "unknown" {
+export function outcomeAfterCheck(current: "worked" | "didnt" | "unknown", check: "verified" | "preexisting" | "failed" | "unproven"): "worked" | "didnt" | "unknown" {
 	if (check === "verified") return "worked";
 	if (check === "failed") return "didnt";
 	return current;

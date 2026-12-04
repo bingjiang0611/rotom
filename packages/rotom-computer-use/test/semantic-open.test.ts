@@ -55,6 +55,9 @@ test("open preserves preflight, approval, policy and lease through JSON without 
 	assert.equal(request.policy, "background_text");
 	assert.equal(request.pid, 4242);
 	assert.equal(outcomeAfterCheck("unknown", "preexisting"), "unknown");
+	// An unproven absence is not a pass: the outcome it was given must survive unchanged.
+	assert.equal(outcomeAfterCheck("unknown", "unproven"), "unknown");
+	assert.equal(outcomeAfterCheck("worked", "unproven"), "worked");
 	assert.equal(outcomeAfterCheck("unknown", "verified"), "worked");
 });
 
