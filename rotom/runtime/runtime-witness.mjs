@@ -19,7 +19,8 @@
 // to a report without redaction.
 
 import { execFile } from "node:child_process";
-import { readFile, readdir, lstat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, lstat } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -46,7 +47,8 @@ const SCOPE_PROBES = {
 const DETAIL_TOKENS = new Set([
 	"timeout", "probe-failed", "missing", "identity-mismatch", "unsupported-node", "malformed-version",
 	"not-registered", "registration-stale", "relay-unreachable", "version-mismatch",
-	"declared-protocol-unreadable", "declared-protocol-invalid", "platform-unverified",
+	"declared-protocol-unreadable", "declared-protocol-invalid", "helper-not-installed",
+	"helper-unreadable", "helper-stale", "platform-unverified",
 	"tcc-unreadable", "permission-not-granted", "probe-unavailable",
 ]);
 
@@ -203,20 +205,84 @@ export async function probeComputerUseInstallV1({ root, timeoutMs } = {}) {
 	}
 }
 
+async function plainFileBytes(path, maxBytes = 32 * 1024 * 1024) {
+	const info = await lstat(path);
+	if (!info.isFile() || info.isSymbolicLink() || info.size > maxBytes) throw new Error("not a plain file");
+	return await readFile(path);
+}
+
+function sha256Hex(buffer) {
+	return createHash("sha256").update(buffer).digest("hex");
+}
+
 /**
- * Declared helper protocol of the installed Computer Use copy. The helper itself is not
- * started: launching it would create a second helper next to a live session, and its
- * TCC answer is not a read-only probe.
+ * Verify both the declared helper protocol and the installed macOS helper bundle.
+ *
+ * The helper itself is never launched: starting it would spawn a second helper beside a
+ * live session. Checking the on-disk bundle against the bundled prebuilt archive catches
+ * missing or stale helpers read-only without prompting TCC.
  */
-export async function probeComputerUseHelperV1({ root, timeoutMs } = {}) {
+export async function probeComputerUseHelperV1({
+	root,
+	home = homedir(),
+	helperAppPaths,
+	platform = process.platform,
+	timeoutMs,
+} = {}) {
 	try {
-		const directory = await withProbeTimeout(() => installedComputerUseDir(root), clampTimeout(timeoutMs));
-		const source = await readFile(join(directory, "src/platform/macos/helper.ts"), "utf8");
-		const match = /export const HELPER_PROTOCOL_VERSION = (\d+);/u.exec(source);
-		if (match === null) return probe("unknown", "declared-protocol-unreadable");
-		const protocol = Number(match[1]);
-		if (!Number.isSafeInteger(protocol) || protocol < 1 || protocol > 1_000) return probe("unknown", "declared-protocol-invalid");
-		return { status: "ok", protocol };
+		return await withProbeTimeout(async () => {
+			const directory = await installedComputerUseDir(root);
+			const source = await readFile(join(directory, "src/platform/macos/helper.ts"), "utf8");
+			const match = /export const HELPER_PROTOCOL_VERSION = (\d+);/u.exec(source);
+			if (match === null) return probe("unknown", "declared-protocol-unreadable");
+			const protocol = Number(match[1]);
+			if (!Number.isSafeInteger(protocol) || protocol < 1 || protocol > 1_000) return probe("unknown", "declared-protocol-invalid");
+			if (platform !== "darwin") return { ...probe("unknown", "platform-unverified"), protocol };
+			const candidates = Array.isArray(helperAppPaths) ? helperAppPaths : [join(home, "Applications/pi-computer-use.app"), "/Applications/pi-computer-use.app"];
+			let installedApp;
+			for (const candidate of candidates) {
+				try {
+					const info = await lstat(candidate);
+					if (!info.isDirectory() || info.isSymbolicLink()) return { ...probe("degraded", "helper-unreadable"), protocol };
+					installedApp = candidate;
+					break;
+				}
+				catch (error) {
+					if (error?.code === "ENOENT") continue;
+					return { ...probe("degraded", "helper-unreadable"), protocol };
+				}
+			}
+			if (installedApp === undefined) return { ...probe("unavailable", "helper-not-installed"), protocol };
+			let targetInfo;
+			let targetBinary;
+			try {
+				targetInfo = await plainFileBytes(join(installedApp, "Contents/Info.plist"), 2 * 1024 * 1024);
+				targetBinary = await plainFileBytes(join(installedApp, "Contents/MacOS/bridge"));
+			}
+			catch {
+				return { ...probe("degraded", "helper-unreadable"), protocol };
+			}
+			const bundledApp = join(directory, "prebuilt/macos/universal/pi-computer-use.app");
+			const bundledPresent = await lstat(bundledApp).then((info) => info.isDirectory() && !info.isSymbolicLink()).catch(() => false);
+			if (bundledPresent) {
+				let sourceInfo;
+				let sourceBinary;
+				try {
+					sourceInfo = await plainFileBytes(join(bundledApp, "Contents/Info.plist"), 2 * 1024 * 1024);
+					sourceBinary = await plainFileBytes(join(bundledApp, "Contents/MacOS/bridge"));
+				}
+				catch {
+					return { ...probe("unknown", "probe-failed"), protocol };
+				}
+				const expectedHash = sha256Hex(sourceBinary);
+				const stamp = await plainFileBytes(join(installedApp, "Contents/Resources/source.sha256"), 4096)
+					.then((bytes) => bytes.toString("utf8").trim())
+					.catch(() => undefined);
+				const binaryMatches = stamp === expectedHash || sha256Hex(targetBinary) === expectedHash;
+				if (!targetInfo.equals(sourceInfo) || !binaryMatches) return { ...probe("degraded", "helper-stale"), protocol };
+			}
+			return { status: "ok", protocol };
+		}, clampTimeout(timeoutMs));
 	}
 	catch (error) {
 		if (error instanceof ProbeTimeout) return probe("unknown", "timeout");
@@ -225,21 +291,29 @@ export async function probeComputerUseHelperV1({ root, timeoutMs } = {}) {
 }
 
 /**
- * Read-only system permission evidence from the TCC database. The query aggregates to a
- * count, so no client identity, path or grant detail is written into the witness. An
- * unreadable database (no Full Disk Access) is `unknown`, never "granted".
+ * Read-only system permission evidence from the system macOS TCC database.
+ *
+ * Accessibility and Screen Recording grants live in `/Library/Application Support/com.apple.TCC/TCC.db`
+ * (not the per-user TCC.db). The query aggregates to a distinct service count, so no
+ * client identity, path or grant row enters the witness. An unreadable database (no Full
+ * Disk Access) stays `unknown`, never "granted".
  */
-export async function probeSystemPermissionsV1({ home = homedir(), timeoutMs, sqlite = "/usr/bin/sqlite3" } = {}) {
-	const database = join(home, "Library/Application Support/com.apple.TCC/TCC.db");
-	const query = "select count(*) from access where service='kTCCServiceAccessibility' and auth_value=2 and client like '%pi-computer-use%';";
+export async function probeSystemPermissionsV1({
+	platform = process.platform,
+	databasePath = "/Library/Application Support/com.apple.TCC/TCC.db",
+	timeoutMs,
+	sqlite = "/usr/bin/sqlite3",
+} = {}) {
+	if (platform !== "darwin") return probe("unknown", "platform-unverified");
+	const query = "select count(distinct service) from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture') and auth_value=2 and client like '%pi-computer-use%';";
 	const timeout = clampTimeout(timeoutMs);
 	try {
 		const stdout = await new Promise((resolve, reject) => {
-			execFile(sqlite, ["-readonly", database, query], { timeout, maxBuffer: 4 * 1024, encoding: "utf8" }, (error, output) => error ? reject(error) : resolve(output));
+			execFile(sqlite, ["-readonly", databasePath, query], { timeout, maxBuffer: 4 * 1024, encoding: "utf8" }, (error, output) => error ? reject(error) : resolve(output));
 		});
 		const granted = Number(stdout.trim());
 		if (!Number.isSafeInteger(granted) || granted < 0) return probe("unknown", "tcc-unreadable");
-		return granted > 0 ? probe("ok") : probe("degraded", "permission-not-granted");
+		return granted >= 2 ? probe("ok") : probe("degraded", "permission-not-granted");
 	}
 	catch (error) {
 		if (error?.code === "ETIMEDOUT" || error?.killed === true) return probe("unknown", "timeout");
@@ -285,13 +359,14 @@ export async function collectRuntimeWitnessV1(options = {}) {
 	const home = options.home ?? homedir();
 	const timeoutMs = clampTimeout(options.timeoutMs);
 	const installerPath = join(root, "extensions/browser/install-chrome-relay.mjs");
+	const platform = options.platform ?? process.platform;
 	const [piIdentity, browserNativeHost, browserRelay, computerUseInstall, computerUseHelper, systemPermissions] = await Promise.all([
 		probePiIdentityV1({ root, timeoutMs }).catch(failedProbe),
 		probeBrowserNativeHostV1({ installerPath, home, timeoutMs }).catch(failedProbe),
 		probeBrowserRelayV1({ socketPath: options.socketPath ?? browserRelaySocketPathV1({ home }), timeoutMs }).catch(failedProbe),
 		probeComputerUseInstallV1({ root, timeoutMs }).catch(failedProbe),
-		probeComputerUseHelperV1({ root, timeoutMs }).catch(failedProbe),
-		probeSystemPermissionsV1({ home, timeoutMs }).catch(failedProbe),
+		probeComputerUseHelperV1({ root, home, helperAppPaths: options.helperAppPaths, platform, timeoutMs }).catch(failedProbe),
+		probeSystemPermissionsV1({ platform, databasePath: options.tccDatabasePath, timeoutMs }).catch(failedProbe),
 	]);
 	const probes = {
 		pi_identity: sanitizeProbeV1(piIdentity),

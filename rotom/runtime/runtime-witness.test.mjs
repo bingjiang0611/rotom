@@ -6,8 +6,9 @@
 // path must never reach the JSON.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:net";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -116,41 +117,76 @@ test("witness: relay probe reports a socket accept, and a missing socket is unav
 	finally { await new Promise((resolve) => server.close(resolve)); }
 });
 
-test("witness: Computer Use install identity and declared helper protocol", async () => {
+test("witness: Computer Use install identity and installed macOS helper bundle", async () => {
 	const root = join(workspace, "product");
 	const packageRoot = join(root, "extensions/third-party/node_modules/@injaneity/pi-computer-use");
+	const bundledApp = join(packageRoot, "prebuilt/macos/universal/pi-computer-use.app");
 	await mkdir(join(packageRoot, "src/platform/macos"), { recursive: true });
+	await mkdir(join(bundledApp, "Contents/MacOS"), { recursive: true });
+	const plistBytes = "<plist>0.5.1</plist>\n";
+	const bridgeBytes = Buffer.from("prebuilt-bridge-v11");
+	await writeFile(join(bundledApp, "Contents/Info.plist"), plistBytes);
+	await writeFile(join(bundledApp, "Contents/MacOS/bridge"), bridgeBytes);
 	// The fixture must track the pinned identity: a stale literal here would have to be
 	// edited on every archive bump, and would silently test the wrong comparison.
 	const pinnedVersion = VERIFIED_THIRD_PARTY_PACKAGES["@injaneity/pi-computer-use"].version;
 	await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "@injaneity/pi-computer-use", version: pinnedVersion }));
 	await writeFile(join(packageRoot, "src/platform/macos/helper.ts"), "export const HELPER_PROTOCOL_VERSION = 11;\n");
 	assert.deepEqual(await probeComputerUseInstallV1({ root, timeoutMs: 500 }), ok);
-	assert.deepEqual(await probeComputerUseHelperV1({ root, timeoutMs: 500 }), { status: "ok", protocol: 11 });
+
+	// Missing installed helper must report unavailable, never green from static source alone.
+	const missingApp = join(workspace, "missing-helper.app");
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [missingApp], platform: "darwin", timeoutMs: 500 }), { status: "unavailable", detail: "helper-not-installed", protocol: 11 });
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [missingApp], platform: "linux", timeoutMs: 500 }), { status: "unknown", detail: "platform-unverified", protocol: 11 });
+
+	// Installed helper matching bundled bytes and Info.plist reports ok.
+	const installedApp = join(workspace, "installed-helper.app");
+	await mkdir(join(installedApp, "Contents/MacOS"), { recursive: true });
+	await writeFile(join(installedApp, "Contents/Info.plist"), plistBytes);
+	await writeFile(join(installedApp, "Contents/MacOS/bridge"), bridgeBytes);
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [installedApp], platform: "darwin", timeoutMs: 500 }), { status: "ok", protocol: 11 });
+
+	// Resigned helper with matching source.sha256 stamp also reports ok; stale bytes degrade.
+	await writeFile(join(installedApp, "Contents/MacOS/bridge"), Buffer.from("resigned-bridge-bytes"));
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [installedApp], platform: "darwin", timeoutMs: 500 }), { status: "degraded", detail: "helper-stale", protocol: 11 });
+	await mkdir(join(installedApp, "Contents/Resources"), { recursive: true });
+	await writeFile(join(installedApp, "Contents/Resources/source.sha256"), `${createHash("sha256").update(bridgeBytes).digest("hex")}\n`);
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [installedApp], platform: "darwin", timeoutMs: 500 }), { status: "ok", protocol: 11 });
+
+	// Symlink helper bundle is refused as unreadable.
+	const symlinkApp = join(workspace, "symlink-helper.app");
+	await symlink(installedApp, symlinkApp);
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [symlinkApp], platform: "darwin", timeoutMs: 500 }), { status: "degraded", detail: "helper-unreadable", protocol: 11 });
+
 	await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "@injaneity/pi-computer-use", version: "0.5.1-rotom.9" }));
 	assert.deepEqual(await probeComputerUseInstallV1({ root, timeoutMs: 500 }), { status: "unavailable", detail: "version-mismatch" });
 	await writeFile(join(packageRoot, "src/platform/macos/helper.ts"), "export const HELPER_PROTOCOL_VERSION = 'eleven';\n");
-	assert.deepEqual(await probeComputerUseHelperV1({ root, timeoutMs: 500 }), { status: "unknown", detail: "declared-protocol-unreadable" });
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [installedApp], platform: "darwin", timeoutMs: 500 }), { status: "unknown", detail: "declared-protocol-unreadable" });
 	await writeFile(join(packageRoot, "src/platform/macos/helper.ts"), "export const HELPER_PROTOCOL_VERSION = 0;\n");
-	assert.deepEqual(await probeComputerUseHelperV1({ root, timeoutMs: 500 }), { status: "unknown", detail: "declared-protocol-invalid" });
+	assert.deepEqual(await probeComputerUseHelperV1({ root, helperAppPaths: [installedApp], platform: "darwin", timeoutMs: 500 }), { status: "unknown", detail: "declared-protocol-invalid" });
 	assert.deepEqual(await probeComputerUseInstallV1({ root: join(workspace, "absent"), timeoutMs: 500 }), { status: "unavailable", detail: "missing" });
 });
 
-test("witness: permissions are read from TCC without prompting or creating a database", async () => {
-	const home = join(workspace, "home");
-	await mkdir(home, { recursive: true });
-	// No TCC database and no Full Disk Access: unknown, never "granted".
-	assert.deepEqual(await probeSystemPermissionsV1({ home, timeoutMs: 1_000 }), { status: "unknown", detail: "tcc-unreadable" });
-	// A fixture reader stands in for sqlite3 so the three answers can be told apart: the
-	// probe aggregates to a count and never echoes the rows it read.
+test("witness: permissions query system TCC for both Accessibility and Screen Recording", async () => {
+	// Non-macOS reports platform-unverified without touching sqlite3.
+	assert.deepEqual(await probeSystemPermissionsV1({ platform: "linux", timeoutMs: 500 }), { status: "unknown", detail: "platform-unverified" });
+	// Unreadable database stays unknown, never "granted".
+	assert.deepEqual(await probeSystemPermissionsV1({ platform: "darwin", databasePath: join(workspace, "missing-tcc.db"), timeoutMs: 1_000 }), { status: "unknown", detail: "tcc-unreadable" });
+	// Fixture sqlite3 records the target DB path so we prove the default is system TCC.db.
+	const seenPathFile = join(workspace, "tcc-seen-path.txt");
 	const fakeSqlite = join(workspace, "sqlite3-fake");
-	await writeFile(fakeSqlite, "#!/bin/sh\nprintf '1\\n'\n");
+	await writeFile(fakeSqlite, `#!/bin/sh\nprintf '%s' "$2" > '${seenPathFile}'\nprintf '2\\n'\n`);
 	await chmod(fakeSqlite, 0o755);
-	assert.deepEqual(await probeSystemPermissionsV1({ home, timeoutMs: 1_000, sqlite: fakeSqlite }), ok);
+	assert.deepEqual(await probeSystemPermissionsV1({ platform: "darwin", timeoutMs: 1_000, sqlite: fakeSqlite }), ok);
+	const { readFile } = await import("node:fs/promises");
+	assert.equal(await readFile(seenPathFile, "utf8"), "/Library/Application Support/com.apple.TCC/TCC.db");
+	// Only 1 of 2 services granted (e.g. Accessibility without Screen Recording) is degraded.
+	await writeFile(fakeSqlite, "#!/bin/sh\nprintf '1\\n'\n");
+	assert.deepEqual(await probeSystemPermissionsV1({ platform: "darwin", timeoutMs: 1_000, sqlite: fakeSqlite }), { status: "degraded", detail: "permission-not-granted" });
 	await writeFile(fakeSqlite, "#!/bin/sh\nprintf '0\\n'\n");
-	assert.deepEqual(await probeSystemPermissionsV1({ home, timeoutMs: 1_000, sqlite: fakeSqlite }), { status: "degraded", detail: "permission-not-granted" });
+	assert.deepEqual(await probeSystemPermissionsV1({ platform: "darwin", timeoutMs: 1_000, sqlite: fakeSqlite }), { status: "degraded", detail: "permission-not-granted" });
 	await writeFile(fakeSqlite, "#!/bin/sh\nexit 1\n");
-	assert.deepEqual(await probeSystemPermissionsV1({ home, timeoutMs: 1_000, sqlite: fakeSqlite }), { status: "unknown", detail: "tcc-unreadable" });
+	assert.deepEqual(await probeSystemPermissionsV1({ platform: "darwin", timeoutMs: 1_000, sqlite: fakeSqlite }), { status: "unknown", detail: "tcc-unreadable" });
 });
 
 test("witness: a source tree that is not an install reports unavailable instead of throwing", async () => {
