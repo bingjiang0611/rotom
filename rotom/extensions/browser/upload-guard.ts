@@ -27,9 +27,31 @@ function hitsDeniedNameV1(path) {
 	return path.split(sep).filter(Boolean).some((component) => DENIED_NAME_PATTERNS.some((pattern) => pattern.test(component.toLowerCase())));
 }
 
+/**
+ * Label used when quoting the caller's path in a refusal.
+ *
+ * The path reaches this function as untrusted input, so the label must be bounded and
+ * must never run a caller-controlled conversion: `String(Object.create(null))` and a
+ * throwing `toString` both raise, and a refusal is not allowed to turn into a crash of
+ * the guard that produces it.
+ */
+const MAX_UPLOAD_PATH_LABEL_CHARS_V1 = 512;
+
+function describeUploadPathV1(value) {
+	let text;
+	try {
+		text = typeof value === "string" ? value : String(value);
+	}
+	catch {
+		return "<无法显示路径>";
+	}
+	const printable = text.replace(/[\u0000-\u001f\u007f]/gu, "\ufffd");
+	return printable.length <= MAX_UPLOAD_PATH_LABEL_CHARS_V1 ? printable : `${printable.slice(0, MAX_UPLOAD_PATH_LABEL_CHARS_V1)}\u2026`;
+}
+
 /** Why a single path is refused, or the size that was measured. */
 export async function inspectUploadPathV1(path, options = {}) {
-	if (typeof path !== "string" || path.length === 0 || path.includes("\0")) return { ok: false, reason: "路径为空或含非法字符", path: String(path) };
+	if (typeof path !== "string" || path.length === 0 || path.includes("\0")) return { ok: false, reason: "路径为空或含非法字符", path: describeUploadPathV1(path) };
 	if (!isAbsolute(path)) return { ok: false, reason: "必须是绝对路径", path };
 	const normalized = resolve(path);
 	// Every component of both spellings is checked, so `/home/user/.ssh/id_rsa`,
@@ -69,7 +91,7 @@ export async function validateUploadPathsV1(input, options = {}) {
 	let total = 0;
 	for (const path of unique) {
 		const inspected = await inspectUploadPathV1(path, options);
-		if (!inspected.ok) throw new Error(`upload 被拒绝（${inspected.reason}）：${path}`);
+		if (!inspected.ok) throw new Error(`upload 被拒绝（${inspected.reason}）：${inspected.path}`);
 		total += inspected.size;
 		if (total > MAX_UPLOAD_TOTAL_BYTES_V1) throw new Error(`upload 总大小超过 ${MAX_UPLOAD_TOTAL_BYTES_V1} 字节`);
 		files.push(inspected);
