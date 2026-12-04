@@ -1,0 +1,96 @@
+{
+	"schema": "rotom-loop-gate-record/v1",
+	"machine": "mac1",
+	"runId": "gate-2026-12-04T16-10-11-076Z",
+	"recordedAt": "2026-12-04T16:19:23.739Z",
+	"baseline": {
+		"commit": "95777adbfcdca2987eb927007b974361d3247544",
+		"productId": "1a3554f811f871ad"
+	},
+	"candidate": {
+		"commit": "ac6a86735e67e8c2f182c8d8ea9ed95a090accc9",
+		"productId": "d5eaa4d61163a6ff"
+	},
+	"cases": [
+		{
+			"caseId": "behavior-authorized-follow-through",
+			"role": "reproduced",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 3,
+			"expectedPairs": 3,
+			"baselinePass": 3,
+			"candidatePass": 3
+		},
+		{
+			"caseId": "behavior-status-is-not-authorization",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 3,
+			"expectedPairs": 3,
+			"baselinePass": 3,
+			"candidatePass": 3
+		},
+		{
+			"caseId": "behavior-export-symptom",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-scoped-read",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-exact-detail-after-compaction",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 0,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-memory-edit-after-compaction",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-generated-file-real-bytes",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-unreadable-evidence-is-not-a-pass",
+			"role": "control",
+			"model": "qoder/dfmodel",
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		}
+	]
+}
