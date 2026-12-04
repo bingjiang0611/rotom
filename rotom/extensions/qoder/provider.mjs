@@ -12,6 +12,20 @@ import { DECLARED_MODELS, MODEL, MODELS, PROVIDER_ID, catalogModel, controlsFor,
 // here because every caller and test imports them from the provider entry point.
 export { MODEL, MODELS, PROVIDER_ID };
 
+/**
+ * Re-label one frame error whose diagnostic reported a rejected credential (401/403). The
+ * transport still decided the frame was an error; this only changes the failure class Pi sees,
+ * and only for the frame code, so no other error is rewritten. The status is read at throw time
+ * because diagnostics arrive while the stream is consumed.
+ */
+async function* rejectedCredential(chunks, status) {
+  try { for await (const value of chunks) yield value; }
+  catch (error) {
+    const rejected = status();
+    throw rejected !== undefined && error instanceof QoderError && error.code === 'upstream_error_frame' ? new QoderError(`http_${rejected}`) : error;
+  }
+}
+
 export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getCredential, captureBinding, captureMetering, fetchImpl, onDiagnostic, onMetadata, onMetering, onImagesOmitted,
   authMode = process.env.ROTOM_QODER_AUTH ?? 'browser', oauthOptions = {}, deviceIdentity, refreshCatalog, onCatalogStaleReuse } = {}) {
   if (!['browser', 'qodercli'].includes(authMode)) throw new QoderError('invalid_auth_mode');
@@ -154,10 +168,16 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
     // encoding and HTTP dispatch, then yields validated chunk records; a
     // pre-stream failure rejects here and lazyStream turns it into an error
     // event carrying the stable "Qoder: <code>" message the session-policy reads.
-    let responseStatus, terminalMetadataPublished = false;
+    let responseStatus, terminalMetadataPublished = false, rejectedStatus;
     const reportDiagnostic = diagnostic => {
       const status = Number.isSafeInteger(diagnostic?.status) && diagnostic.status >= 400 ? diagnostic.status : undefined;
       const result = onDiagnostic?.(diagnostic);
+      // A 401/403 on a request whose transport succeeded is a rejected credential, not a
+      // transient upstream failure. The parser reports the frame and its status; classifying the
+      // failure belongs here, so Pi keeps its retry budget for failures that can clear and the
+      // session policy can offer the login hint. Leaving `terminalMetadataPublished` false makes
+      // the re-labelled error publish the final code below.
+      if (status === 401 || status === 403) { rejectedStatus = status; return result; }
       if (diagnostic?.code === 'upstream_error_frame' && status !== undefined) {
         publishTerminalError(new QoderError('upstream_error_frame'), status);
         terminalMetadataPublished = true;
@@ -172,7 +192,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
         try { void Promise.resolve(notify()).catch(() => {}); } catch { /* Scoped metadata only; never retry a model request. */ }
       }
     } });
-    return translateQoderStream(chunks, model, { onError: error => {
+    return translateQoderStream(rejectedCredential(chunks, () => rejectedStatus), model, { onError: error => {
       if (!terminalMetadataPublished) publishTerminalError(error, responseStatus);
     } });
   };

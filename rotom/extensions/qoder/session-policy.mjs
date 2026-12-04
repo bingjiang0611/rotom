@@ -75,6 +75,8 @@ export function installSessionPolicy(pi) {
       oauth_device_id_unavailable: 'Qoder 安装设备 ID 不可读写（$agentDir/qoder-device-id），本次未发送或存储凭据。检查该路径的权限后重试；删除它等于换一台新设备，会让已绑定会话需要新会话。',
       account_changed_start_new_session: 'Qoder account changed. Restore the original account or start a new session; existing history was not dispatched.',
       http_413: 'Qoder 拒绝了这次请求的体积（HTTP 413）。图片是最常见的来源；本次按上下文溢出处理，会压缩后重试一次。仍失败请 /compact，或删除带图片的旧消息，或开新会话。',
+      http_401: 'Qoder 拒绝了这次请求的凭据（HTTP 401，令牌可能已过期）。本次不自动重试，也不会自动刷新凭据：请用 /login qoder（或 Qoder CLI）以同一账号重新登录，然后开启新会话。',
+      http_403: 'Qoder 拒绝了这次请求（HTTP 403）：凭据或账号权限不被接受。本次不自动重试；确认没有切换账号、权限没有被收回后，用同一账号重新登录并开启新会话。持续出现请核对账号与组织。',
     };
     if (!help[code]) return;
     // A retried code ends one message per attempt; say it once per burst.

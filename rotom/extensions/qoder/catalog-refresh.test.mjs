@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { installQoderExtension, BINDING_TYPE, PROVIDER_METADATA_EVENT } from './session-policy.mjs';
 import { CATALOG_TTL_MS } from './catalog.mjs';
+import { isRetryableAssistantError } from '../../runtime/pi/node_modules/@earendil-works/pi-ai/dist/utils/retry.js';
 import { CATALOG_URL } from './catalog-auth.mjs';
 import { CHAT_URL } from './transport.mjs';
+import { LEGACY_URL } from './legacy.mjs';
 
 const entry = (key = 'auto', patch = {}) => ({ key, display_name: 'Fixture', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000, ...patch });
 const deferred = () => Promise.withResolvers();
@@ -32,7 +34,7 @@ async function fixture(t, { authMode = 'qodercli', modelId = 'auto', modelPatch 
         if (catalogHook) await catalogHook(init.signal);
         return new Response(JSON.stringify({ assistant: catalog }));
       }
-      assert.equal(url, CHAT_URL); dispatches++;
+      assert.ok(url === CHAT_URL || url === LEGACY_URL, url); dispatches++;
       if (chatHook) return chatHook(init.signal);
       return new Response('data: {"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
     },
@@ -125,6 +127,41 @@ test('upstream error frames publish bounded diagnostics without the private body
     'pi.ai.qoder.error_code': 'upstream_error_frame', 'pi.ai.error.category': 'http', 'pi.ai.error.http_status': 503,
   } } }]);
   assert.doesNotMatch(JSON.stringify(f.diagnostics), /PRIVATE_UPSTREAM_BODY/);
+});
+
+// 401/403 on a request the transport otherwise completed is a rejected credential, not a
+// transient upstream failure. These three cases pin the classification and the retry decision
+// the agent loop actually makes, so a future refactor cannot silently give the budget back.
+test('a rejected credential on a direct frame is final, not a retryable upstream frame', async t => {
+  const f = await fixture(t);
+  f.setChatHook(() => new Response('data: '+JSON.stringify({ code: 403, error: { message: 'PRIVATE_UPSTREAM_BODY' } })+'\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+  const result = await f.run();
+  assert.equal(result.type, 'error');
+  assert.equal(result.error.errorMessage, 'Qoder: http_403');
+  assert.equal(isRetryableAssistantError({ role: 'assistant', stopReason: 'error', errorMessage: result.error.errorMessage }), false);
+  assert.equal(f.diagnostics.at(-1).data.attributes['pi.ai.error.http_status'], 403);
+  assert.equal(f.diagnostics.at(-1).data.attributes['pi.ai.error.category'], 'http');
+  assert.doesNotMatch(JSON.stringify(f.diagnostics), /PRIVATE_UPSTREAM_BODY/);
+});
+
+test('a rejected credential on the legacy envelope is final and keeps the frame diagnostic', async t => {
+  const f = await fixture(t, { modelId: 'dfmodel' });
+  f.setChatHook(() => new Response('data: '+JSON.stringify({ statusCodeValue: 403, body: '' })+'\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+  const result = await f.run();
+  assert.equal(result.type, 'error');
+  assert.equal(result.error.errorMessage, 'Qoder: http_403');
+  assert.equal(isRetryableAssistantError({ role: 'assistant', stopReason: 'error', errorMessage: result.error.errorMessage }), false);
+  assert.equal(f.diagnostics[0].data.attributes['pi.ai.qoder.diagnostic_code'], 'legacy_error');
+  assert.equal(f.diagnostics[0].data.attributes['pi.ai.qoder.frame_status_code'], 403);
+  assert.equal(f.diagnostics.at(-1).data.attributes['pi.ai.error.http_status'], 403);
+});
+
+test('a transient upstream status keeps the retryable frame code', async t => {
+  const f = await fixture(t);
+  f.setChatHook(() => new Response('data: '+JSON.stringify({ code: 503, error: { message: 'PRIVATE_UPSTREAM_BODY' } })+'\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+  const result = await f.run();
+  assert.equal(result.error.errorMessage, 'Qoder: upstream_error_frame');
+  assert.equal(isRetryableAssistantError({ role: 'assistant', stopReason: 'error', errorMessage: result.error.errorMessage }), true);
 });
 
 for (const changed of [[entry('lite')], [entry('auto', { enable: false })], [entry('auto', { format: 'anthropic' })]]) test('removed, disabled or unsupported model never dispatches after refresh', async t => {

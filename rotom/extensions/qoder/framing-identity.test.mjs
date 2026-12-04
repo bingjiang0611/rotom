@@ -161,6 +161,20 @@ test('unbound histories bind once without rewriting messages or compaction', () 
   }
 });
 
+test('a rejected credential tells the user to log in again and to start a new session', () => {
+  const events = new Map(), notices = [];
+  const pi = { on: (name, fn) => events.set(name, fn), appendEntry: () => {} };
+  installSessionPolicy(pi);
+  const ctx = { hasUI: true, sessionManager: memory(), ui: { notify: (text, level) => notices.push({ text, level }) }, model: { provider: 'qoder' } };
+  events.get('session_start')({}, ctx);
+  for (const status of [401, 403]) events.get('message_end')({ message: { role: 'assistant', provider: 'qoder', errorMessage: `Qoder: http_${status}` } }, ctx);
+  assert.equal(notices.length, 2);
+  assert.equal(notices.every(notice => notice.level === 'warning'), true);
+  assert.match(notices[0].text, /401/);
+  assert.match(notices[0].text, /\/login qoder/);
+  assert.match(notices[1].text, /403/);
+  assert.match(notices[1].text, /新会话/);
+});
 test('legacy bindings remain valid; corrupt and unproven writes fail closed', () => {
   const legacyBound = memory([{ type: 'custom', customType: 'qoder-experimental-account-v1', data: { version: 1, fingerprint: A } }]);
   bindSessionAccount(legacyBound, legacyBound.append, A);
