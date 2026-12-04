@@ -1,0 +1,73 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-10-provider-failure-classes",
+		"date": "2026-11-10",
+		"title": "Split provider failures by retry verdict instead of by provider name",
+		"hypothesis": "Provider failures that reach the user are not one problem. If each incident is annotated with its retry verdict (retryable bounded, connect-phase unlimited, non-retryable by design, account limit) and with whether content had already streamed, then the classes that a rule change could recover separate cleanly from the classes that cannot be retried by contract.",
+		"change": "eval",
+		"measurement": "28-day pre-switch harvest: 254 user-reaching provider incidents (openai-codex 100, qoder 88, cc-switch 42, radius 23, anthropic 1) over 4,178 user turns; retry verdict taken from the runtime classifier (`isRetryableAssistantError`, `isConnectionFailureAssistantError`, `isNonRetryableLimitAssistantError`) applied to each incident's own error text, streaming state from the incident's assistant message.",
+		"result": "Three classes dominate and they are not the same kind of bug. openai-codex: bounded-retry exhausted on post-send transport errors (network 22, websocket 18, connect 6, timeout 4) — the budget did what it promises and ran out. qoder: non-retryable protocol/content defects (stream_failed 19, request_failed 14, invalid_tool_arguments 7, truncated_tool_call 5, invalid_choices 4) — retrying them after content has streamed is a contract change, not a misjudgement. cc-switch and radius: HTTP/account-limit answers that a retry must not absorb. Retry-After was present in 0 of 254 incidents, so there is no ignored-server-delay class. No class is provably misjudged non-retryable: the `_before_output` retry path does fire (one incident) and every `stream_failed`/`request_failed` had already streamed. Attempt counts were reconstructed from contiguous error request spans with <65 s gaps and are noisy (one 115-attempt group carried a non-retryable `Bad Request`), so they are reported as an upper bound on exhaustion, not as per-incident fact.",
+		"evidence": "inconclusive",
+		"decision": "open",
+		"source": "docs/agent/optimization-loop.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-10-qoder-stream-retry",
+		"date": "2026-11-10",
+		"title": "Retry a Qoder stream that died after content, inside the existing budget",
+		"hypothesis": "Qoder treated every failure after the first streamed token as final, while every other provider's mid-stream failure (terminated, websocket, timeout) is retried by the same bounded budget. That made qoder the exception: 44 of its 88 user-reaching failures in 28 days were a dead stream or a tool call cut off by the output limit, and none of them could be recovered by the runtime.",
+		"change": "mechanism",
+		"measurement": "Classifier matrix before and after in `packages/ai/test/retry.test.ts`; a tool-side proof in `packages/agent/test/agent-loop.test.ts` that an assistant message ending in `error` never executes its tool calls; 28-day harvest baseline of 44 user-visible stream/truncation failures over 1,108 pre-switch qoder turns (3.97 per 100). Weekly acceptance reading (2026-12-04 report): metric is user-visible `qoder:stream_failed` per 100 Qoder turns, baseline 1.714801 from 19 events over 1,108 pre-switch turns and 14 of 164 affected sessions. 885 Qoder turns accumulated after the acceptance start, past the 584-turn exposure minimum, so the record was read this week rather than held.",
+		"result": "`^Qoder: (?:request|stream)_failed(?:_before_output)?$` and `^Qoder: truncated_tool_call$` are now retryable; `invalid_tool_arguments`/`invalid_tool_call`/`invalid_tool_id`/`invalid_choices`/`catalog_refresh*` stay non-retryable. Safety rests on the agent loop, not on hope: `agent-loop.ts` ends the turn when `stopReason` is `error` or `aborted` before any tool call is dispatched (proved by the new test), so a whole-message retry cannot replay tool effects. Each retry may be billed again — the maintainer accepted that over a manual resend. Fork rebuilt (`build:pi`, 1.4.0-rotom.4) and `check:pi` green. Minimum exposure for the acceptance metric (qoder user-visible stream failures, baseline 3.97 per 100 turns) is 252 turns. Live from 2026-11-11T08:41:26Z: the daily install points at 0.1.27-main.e9c3d5d1 (fork 1.4.0-rotom.4, digest ce42c753a7ad2d9b), which ships the retry pattern; the rollback target is 0.1.27-main.655c35f2, whose fork has no Qoder stream retry.  Acceptance now counts only sessions whose release traces to d8df7cf4 or a descendant; 0.1.27-main.2b4ea53b windows do not count because its Qoder provider could not load, so no Qoder turn in them reached the transport. Daily-install acceptance provenance: switched at 2026-11-12T02:47:28Z to build 6a7e2b0848acf870ec73ba3a5fd3a720c0b83d74, dirty=false. This is a provenance start, not proof this mechanism shipped or improved; existing acceptance rules and historical evidence remain unchanged. Weekly verdict 2026-12-04: improved. Observed 0 events per 100 turns against a baseline of 1.714801, i.e. 0 events where the baseline predicted 15.2; one-sided exact Poisson p=0 at alpha 0.05. The verdict survives both robustness checks (drop the largest session: improved; by session: improved), so no single conversation carries it. 885 Qoder turns and 584 exposure at the reading, 0 days to exposure. What this shows is that the retryable stream-failure classes stopped reaching the user as give-ups; it does not isolate which retry attempt recovered which call, because only the final outcome is recorded per turn.",
+		"acceptance": {
+			"startedAt": "2026-11-11T08:41:26Z",
+			"metric": "user-visible qoder:stream_failed / 100 Qoder turns (pre-switch 19/1108; affected sessions 14/164)",
+			"incident": "provider_error",
+			"detail": [
+				"code",
+				"qoder:stream_failed"
+			],
+			"provider": "qoder",
+			"sessionBaselinePer100": 8.536585,
+			"baselinePer100": 1.714801,
+			"minimumTurns": 584,
+			"expect": "lower",
+			"firstCommit": "d8df7cf4"
+		},
+		"evidence": "improved",
+		"decision": "shipped",
+		"source": "docs/agent/optimization-loop.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-10-provider-connect-bucket",
+		"date": "2026-11-10",
+		"title": "Stop trusting a trace category this build no longer writes",
+		"hypothesis": "Twenty-four openai-codex failures were reported as `connect` — a bucket the current tracer never writes and which reads as 'the request was never sent', so it looked like a contract violation: connect failures retry without limit and should not reach the user.",
+		"change": "mechanism",
+		"measurement": "Re-checked all 28 trace-`connect` incidents against Pi's classifier: every one carries the opaque message `fetch failed` with no `caused by:` socket reason, so the runtime cannot prove the request was unsent and correctly keeps the bounded budget. Only 15 codex and 13 qoder incidents carry a provable connect reason.",
+		"result": "Harvest now ignores a traced category outside the set the tracer writes and falls back to the message classifier, and `classifyProviderMessage` separates provable connect failures (refused, unresolved, TLS/tunnel not established) from opaque network ones (`fetch failed`, reset, socket hang up). Codex pre-switch user-visible failures are then 50 network, 19 websocket, 18 timeout, 7 other, 3 http — no `connect` bucket at all. Nothing was changed in the runtime: the 24 events are not a Pi defect. Daily-install acceptance provenance: switched at 2026-11-12T02:47:28Z to build 6a7e2b0848acf870ec73ba3a5fd3a720c0b83d74, dirty=false. This is a provenance start, not proof this mechanism shipped or improved; existing acceptance rules and historical evidence remain unchanged.",
+		"evidence": "inconclusive",
+		"decision": "shipped",
+		"source": "docs/agent/loop-harvest.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-11-10-retry-budget-recovery",
+		"date": "2026-11-10",
+		"title": "Open proposal: the bounded retry budget against clustered outages",
+		"hypothesis": "Most exhausted retries are not a budget that is too small but an outage longer than 1+3 attempts cover, so buying more attempts costs money in every failure and only helps when the provider comes back within the same minute. If the user's own resend recovers within a minute in most cases, raising the budget or lengthening the total wait is the cheaper lever; if it recovers minutes later, neither helps.",
+		"measurement": "91 openai-codex retryable failures in the 28-day window before 2026-11-10T13:30:07Z: attempts per incident 71x1, 7x2, 2x3, 4x4, 2x5, 1x6, 1x7, 1x11, 2x14; 67 share the window with another failure of the same provider within 10 minutes; the person resent in 26 cases and recovered in 21 of them, 4 within 60 s and 7 within 300 s; resend delay 13 s to 43,039 s. Harvest reclassified 24 'connect' rows as opaque 'fetch failed' network (0 provable connect), so no bounded-budget misjudgement is claimed.",
+		"result": "Not changed this round. Two candidate levers: 4 -> 6 attempts (bounded budget) or a longer total wait with the same attempt count. Neither is decided by this data alone: the recovery delay of the person's own resend is the discriminating number and 26 samples is thin. Left open for the user to choose; no retry-budget change ships without that decision. Daily-install acceptance provenance: switched at 2026-11-12T02:47:28Z to build 6a7e2b0848acf870ec73ba3a5fd3a720c0b83d74, dirty=false. This is a provenance start, not proof this mechanism shipped or improved; existing acceptance rules and historical evidence remain unchanged.",
+		"change": "mechanism",
+		"evidence": "inconclusive",
+		"decision": "open",
+		"source": "rotom/evals/src/loop/harvest-provider.ts",
+		"detail": [
+			"retryBudget",
+			"attempts"
+		]
+	}
+]
