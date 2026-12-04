@@ -36,6 +36,8 @@ import { excludeHostRoots, excludeInternalRoots, hostTargetRefusal, resolveHostA
 import { TakeoverController, type TakeoverBackend } from "./takeover.ts";
 import { backgroundDelivery } from "./policy/l2-compat.ts";
 import { buildActRequest } from "./tools/act-request.ts";
+import { validateCondition, type NormalizedWaitCondition } from "./tools/condition-parse.ts";
+import { confirmedGoneV1, observationVerdictV1 } from "./tools/condition-verdict.ts";
 import { attemptWithDeliveryFallback } from "./tools/act-delivery.ts";
 import { appIntent, clipboardIntent, windowIntent } from "./tools/intents.ts";
 import { scoreWindow, shouldPreferForegroundModalWindow } from "./root-selection.ts";
@@ -177,6 +179,8 @@ interface BrowserObservationDetails {
 	root: { ref: string; kind: "browser_page"; title: string; url: string };
 	outline: SerializedOutline;
 	renderedOutline: string;
+	/** False when the accessibility scan failed, so missing nodes are not missing elements. */
+	scanComplete?: boolean;
 }
 
 interface EvaluateBrowserDetails {
@@ -210,6 +214,11 @@ interface WaitForDetails {
 	found: boolean;
 	gone?: boolean;
 	timedOut?: boolean;
+	/**
+	 * Set when the observation behind this answer was incomplete, so a miss means
+	 * "not seen" rather than "not there". Absence is never reported in that case.
+	 */
+	scanIncomplete?: true;
 	target?: SerializedOutlineSearchMatch;
 	nodeCount?: number;
 	text?: string;
@@ -1583,11 +1592,12 @@ function browserObservationResult(browser: CdpPageSnapshot, resourceKey: string,
 	const useDiff = Boolean(transition && !transition.useFullView);
 	const folded = foldToBudget(currentOutline);
 	const root = { ref: storeBrowserRootRef(browser.contextId), kind: "browser_page" as const, title: browser.title, url: browser.url };
-	const details: BrowserObservationDetails = { tool, kind: "browser_page", stateId: browser.snapshotId, baseStateId: base?.stateId, view: useDiff ? "diff" : "full", changes: useDiff ? transition?.changes : undefined, root, outline: browser.outline, renderedOutline: folded.text };
+	const details: BrowserObservationDetails = { tool, kind: "browser_page", stateId: browser.snapshotId, baseStateId: base?.stateId, view: useDiff ? "diff" : "full", changes: useDiff ? transition?.changes : undefined, root, outline: browser.outline, renderedOutline: folded.text, scanComplete: browser.scanComplete };
 	const viewText = useDiff
 		? `Changes (${transition!.changedNodeCount}, ${base!.stateId} → ${browser.snapshotId}):\n${renderChanges(transition!.changes) || "(no element changes)"}\nUse stateId ${browser.snapshotId} for subsequent actions and queries.`
 		: folded.text;
-	return { content: [{ type: "text", text: `${tool} completed for ${root.ref} ${JSON.stringify(browser.title)}. State ${browser.snapshotId}.\n${viewText}` }], details };
+	const incompleteNote = browser.scanComplete === true ? "" : "\nAccessibility scan did not complete: missing nodes are unknown, not absent. Retry the read before concluding anything from an empty or partial outline.";
+	return { content: [{ type: "text", text: `${tool} completed for ${root.ref} ${JSON.stringify(browser.title)}. State ${browser.snapshotId}.\n${viewText}${incompleteNote}` }], details };
 }
 
 async function refreshBrowserSnapshot(contextId: string, tool: string, base?: { stateId: string; outline: SerializedOutline }): Promise<AgentToolResult<BrowserObservationDetails>> {
@@ -1662,28 +1672,6 @@ async function performReadText(params: ReadTextParams, signal?: AbortSignal): Pr
 	return { content: [{ type: "text", text: text || "(empty text slice)" }], details };
 }
 
-function normalizeWaitTimeoutMs(value: unknown): number {
-	return Math.max(100, Math.min(60_000, Math.trunc(toFiniteNumber(value, 10_000))));
-}
-
-function conditionScopeRef(params: WaitForParams | NonNullable<ActParams["expect"]>): string | undefined {
-	const ref = trimOrUndefined(params.ref);
-	const scopeRef = trimOrUndefined(params.scopeRef);
-	if (ref && scopeRef) throw new Error("A UI condition accepts ref or scopeRef, not both.");
-	return ref ?? scopeRef;
-}
-
-function validateCondition(params: WaitForParams | NonNullable<ActParams["expect"]>): { text?: string; role?: string; value?: string; scopeRef?: string; scopeExact: boolean; gone: boolean; timeoutMs: number } {
-	const text = trimOrUndefined(params.text);
-	const role = trimOrUndefined(params.role);
-	const value = trimOrUndefined(params.value);
-	const scopeRef = conditionScopeRef(params);
-	if (!text && !role && !value) throw new Error("A UI condition requires text, role, or value.");
-	if (role && !text && !value && !scopeRef) throw new Error("A role-only UI condition requires ref or scopeRef.");
-	if (value && !params.ref) throw new Error("A value UI condition requires an exact ref.");
-	return { text, role, value, scopeRef, scopeExact: Boolean(params.ref), gone: params.until === "absent", timeoutMs: normalizeWaitTimeoutMs(params.timeoutMs) };
-}
-
 function nodeWithinScope(node: OutlineNode, scopeRef: string | undefined, scopeExact: boolean): boolean {
 	if (!scopeRef) return true;
 	if (scopeExact) return node.ref === scopeRef;
@@ -1704,12 +1692,12 @@ function platformRole(outline: Outline, role: string | undefined): string | unde
 	return outline.nodes.find((node) => normalizedRole(node.role) === normalizedRole(role))?.role ?? role;
 }
 
-function outlineConditionPresent(outline: Outline, condition: ReturnType<typeof validateCondition>): boolean {
+function outlineConditionPresent(outline: Outline, condition: NormalizedWaitCondition): boolean {
 	return searchOutline(outline, condition.text, undefined, undefined, outline.nodes.length)
 		.some((match) => (!condition.role || normalizedRole(match.node.role) === normalizedRole(condition.role)) && nodeWithinScope(match.node, condition.scopeRef, condition.scopeExact) && (!condition.value || normalizeText(match.node.value) === normalizeText(condition.value)));
 }
 
-function conditionScopeNode(outline: Outline, condition: ReturnType<typeof validateCondition>): OutlineNode | undefined {
+function conditionScopeNode(outline: Outline, condition: NormalizedWaitCondition): OutlineNode | undefined {
 	const scopeNode = condition.scopeRef ? nodeByRef(outline, condition.scopeRef) : undefined;
 	if (condition.scopeRef && !scopeNode) throw new Error(`Condition scope ref '${condition.scopeRef}' is unavailable in this state.`);
 	return scopeNode;
@@ -1736,8 +1724,13 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 			const transition = changesBetween(restoreOutline(baseSnapshot.outline), successorOutline);
 			const useDiff = !transition.useFullView;
 			const renderedOutline = foldToBudget(successorOutline).text;
-			const details: WaitForDetails = { tool: "wait_for", stateId: lastSnapshot.snapshotId, baseStateId: baseSnapshot.snapshotId, view: useDiff ? "diff" : "full", changes: useDiff ? transition.changes : undefined, found, gone: found && gone || undefined, timedOut, nodeCount: lastSnapshot.targets.length, text, role, value, scopeRef, outline: lastSnapshot.outline, renderedOutline };
-			const message = found ? (gone ? "Condition disappeared." : "Condition appeared.") : `Timed out after ${timeoutMs}ms waiting for condition.`;
+			const scanIncomplete = !found && lastSnapshot.scanComplete !== true;
+			const details: WaitForDetails = { tool: "wait_for", stateId: lastSnapshot.snapshotId, baseStateId: baseSnapshot.snapshotId, view: useDiff ? "diff" : "full", changes: useDiff ? transition.changes : undefined, found, gone: found && gone || undefined, timedOut, ...(scanIncomplete ? { scanIncomplete: true as const } : {}), nodeCount: lastSnapshot.targets.length, text, role, value, scopeRef, outline: lastSnapshot.outline, renderedOutline };
+			const message = found
+				? (gone ? "Condition disappeared." : "Condition appeared.")
+				: scanIncomplete
+					? `Waited ${timeoutMs}ms without a complete accessibility scan: the condition's absence is unknown, not proven.`
+					: `Timed out after ${timeoutMs}ms waiting for condition.`;
 			const viewText = useDiff ? `${renderChanges(transition.changes) || "(no element changes)"}\nUse stateId ${lastSnapshot.snapshotId} for subsequent actions and queries.` : renderedOutline;
 			return { content: [{ type: "text", text: `${message}\n${viewText}` }], details };
 		};
@@ -1747,7 +1740,10 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 			lastEpoch = scheduled.epoch;
 			if (!lastSnapshot) throw new Error(`Browser root '${contextId}' is no longer available. Call find_roots and observe_ui again.`);
 			const present = outlineConditionPresent(restoreOutline(lastSnapshot.outline), condition);
-			if (present !== gone) return finish(true);
+			// Absence may only be concluded from a complete scan: an unreadable or failed
+			// accessibility tree yields an empty outline, and "not in the nodes I read" is
+			// not "gone from the page". Presence stays provable either way.
+			if (observationVerdictV1({ present, wantsAbsence: gone, scanComplete: lastSnapshot.scanComplete === true }) === "satisfied") return finish(true);
 			await sleep(200, signal);
 		} while (Date.now() < deadline);
 		return finish(false, true);
@@ -1775,15 +1771,24 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 	const useDiff = !transition.useFullView;
 	const matches = searchOutline(refreshed.outline, text, role, undefined, 1);
 	const foundTarget = matches[0];
+	// The helper answers "gone" from its own capped walk; a node outside that walk would
+	// look removed. The confirming capture walks the whole outline, so finding the
+	// condition there contradicts the answer and makes the absence unknown.
+	const stillPresent = foundTarget !== undefined
+		&& (!value || normalizeText(foundTarget.node.value) === normalizeText(value))
+		&& nodeWithinScope(foundTarget.node, scopeRef, scopeExact);
+	const contradicted = raw.gone === true && stillPresent;
+	const confirmedGone = confirmedGoneV1({ goneReported: raw.gone === true, stillPresent });
 	const details: WaitForDetails = {
 		tool: "wait_for",
 		stateId: refreshed.capture.stateId,
 		baseStateId: baseView.stateId,
 		view: useDiff ? "diff" : "full",
 		changes: useDiff ? transition.changes : undefined,
-		found: raw.found,
-		gone: raw.gone || undefined,
+		found: confirmedGone || (raw.found === true && !contradicted),
+		gone: confirmedGone || undefined,
 		timedOut: raw.timedOut || undefined,
+		...(contradicted ? { scanIncomplete: true as const } : {}),
 		target: foundTarget ? serializeOutlineSearchMatch(foundTarget) : undefined,
 		nodeCount: Number.isFinite(raw.nodeCount) ? Number(raw.nodeCount) : refreshed.outline.nodes.length,
 		text,
@@ -1793,7 +1798,11 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 		outline: serializeOutline(refreshed.outline),
 		renderedOutline: foldToBudget(refreshed.outline).text,
 	};
-	const message = details.found ? (details.gone ? "Condition disappeared." : "Condition appeared.") : `Timed out after ${timeoutMs}ms waiting for condition.`;
+	const message = details.found
+		? (details.gone ? "Condition disappeared." : "Condition appeared.")
+		: contradicted
+			? "The helper reported the condition as gone, but the confirming observation still contains it: absence is unknown, not proven."
+			: `Timed out after ${timeoutMs}ms waiting for condition.`;
 	const viewText = useDiff ? `${renderChanges(transition.changes) || "(no element changes)"}\nUse stateId ${refreshed.capture.stateId} for subsequent actions and queries.` : details.renderedOutline;
 	return { content: [{ type: "text", text: `${message}\n${viewText}` }], details };
 }
@@ -2063,7 +2072,7 @@ async function terminalDesktopActionResult(
 	baseStateId: string,
 	execution: ExecutionTrace,
 	error: unknown,
-	condition?: ReturnType<typeof validateCondition>,
+	condition?: NormalizedWaitCondition,
 ): Promise<AgentToolResult<TerminalDesktopActionDetails>> {
 	let exactRootAvailable: boolean | undefined;
 	try {
@@ -2271,13 +2280,19 @@ async function performBrowserTransaction(params: ActParams, actions: UiAction[],
 		if (condition) {
 			const deadline = Date.now() + condition.timeoutMs;
 			let satisfied = false;
+			let incomplete = false;
 			do {
 				const snapshot = await cdpSnapshotForContext(contextId);
 				if (!snapshot) throw new Error(`Browser root '${contextId}' is no longer available. Observe it again.`);
 				const present = outlineConditionPresent(restoreOutline(snapshot.outline), condition);
-				satisfied = present !== condition.gone;
+				const verdict = observationVerdictV1({ present, wantsAbsence: condition.gone, scanComplete: snapshot.scanComplete === true });
+				// An incomplete scan can still prove presence, never absence: otherwise a
+				// failed AX read would satisfy an `until: absent` expectation.
+				satisfied = verdict === "satisfied";
+				incomplete = verdict === "unknown";
 				if (!satisfied) await sleep(100, signal);
 			} while (!satisfied && Date.now() < deadline);
+			if (!satisfied && incomplete) throw new Error(`The browser action was delivered, but its postcondition is unknown: the accessibility scan did not complete within ${condition.timeoutMs}ms, so the condition's absence is unproven.`);
 			if (!satisfied) throw new Error(`The browser action was delivered but its postcondition was not satisfied within ${condition.timeoutMs}ms.`);
 		}
 		return await refreshBrowserSnapshot(contextId, "act_ui", baseView);

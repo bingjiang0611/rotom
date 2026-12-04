@@ -5,6 +5,7 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 agent_dir=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 repository_dir=$(CDPATH= cd -- "$agent_dir/.." && pwd -P)
 node_command=${ROTOM_NODE:-$(command -v node)}
+
 pi_command=${ROTOM_PI:-$("$node_command" "$agent_dir/runtime/resolve-installed-pi.mjs" "$agent_dir")}
 
 cd "$repository_dir"
@@ -57,6 +58,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/browser/key-table.test.mjs \
 	rotom/extensions/browser/pointer-events.test.mjs \
 	rotom/extensions/browser/upload-guard.test.mjs \
+	rotom/extensions/browser/snapshot-completeness.test.ts \
 	rotom/extensions/browser/dialog-state.test.mjs \
 	rotom/extensions/browser/batch-actions.test.mjs \
 	rotom/extensions/browser/browser-policy.test.mjs \
@@ -111,6 +113,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/third-party/sol-pi.test.ts \
 	rotom/extensions/third-party/ask/schema.test.ts \
 	packages/rotom-computer-use/test/recovery.test.ts \
+	packages/rotom-computer-use/test/condition-verdict.test.ts \
 	rotom/extensions/third-party/subagent/publication.test.ts \
 	rotom/extensions/third-party/subagent/runtime-ownership.test.ts \
 	rotom/extensions/third-party/subagent/external-cli-evidence.test.mjs \
