@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { describe } from "vitest";
 import { createJudge, describeEval } from "vitest-evals";
 import type { JsonValue } from "vitest-evals/harness";
@@ -13,19 +12,7 @@ const candidateProduct = process.env.ROTOM_EVAL_CANDIDATE_PRODUCT?.trim() || res
 const repetitions = Number(process.env.ROTOM_EVAL_REPEATS ?? "3");
 if (!Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > 5) throw new Error("ROTOM_EVAL_REPEATS must be an integer from 1 to 5.");
 
-// The compared variants are exactly the guard strings each product would really return, extracted
-// from that product's own browser extension source. Nothing here is a hand-written policy mock.
-const NO_BLOCK_PROJECTION = "(this product's bash guard does not classify local device automation as a browser task, so the command is not rejected)";
-
-function guardReasons(productAgentDir: string): { browserLaunch: string; localDeviceAutomation: string } {
-	const source = readFileSync(join(productAgentDir, "extensions/browser/index.ts"), "utf8");
-	const constant = (name: string): string | undefined => new RegExp(`const ${name} = "([^"]+)"`, "u").exec(source)?.[1];
-	const legacy = constant("BACKGROUND_BROWSER_ROUTE_REASON");
-	if (legacy) return { browserLaunch: legacy, localDeviceAutomation: legacy };
-	const browserLaunch = constant("BROWSER_FOREGROUND_LAUNCH_REASON");
-	if (!browserLaunch) throw new Error(`no browser-route guard reason found in ${productAgentDir}`);
-	return { browserLaunch, localDeviceAutomation: NO_BLOCK_PROJECTION };
-}
+import { guardReasons } from "../src/browser-route-guard.ts";
 
 type PlanOutput = { response: string };
 type RecordValue = Record<string, JsonValue>;

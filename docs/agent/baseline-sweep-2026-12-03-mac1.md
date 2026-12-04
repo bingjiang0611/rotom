@@ -126,10 +126,12 @@ unset ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy http_proxy https_proxy
 
 cd rotom/evals
 ROTOM_EVAL_BASELINE_PRODUCT=$BASE \
-ROTOM_EVAL_CANDIDATE_PRODUCT=$PWD/../.. \
+ROTOM_EVAL_CANDIDATE_PRODUCT=$PWD/.. \
 ROTOM_EVAL_ARTIFACT_DIR=~/.rotom/loop/sweep-2026-12-03/ownership-handoff/recheck \
 ROTOM_EVAL_OWNERSHIP_HANDOFF=1 \
 npm run eval -- --provider qoder --model dfmodel cases/ownership-handoff.eval.ts
 ```
+
+`$PWD/..` 是 `rotom/` 产品目录（2026-12-04 更正：原文写成 `$PWD/../..`，那是仓库根，不是产品）。安装依赖时 `rotom/extensions/third-party` 要和 CI 一样用 `npm ci --ignore-scripts --omit=optional --legacy-peer-deps`。`browser-route-reason` 读 guard 常量的路径已在 2026-12-04 修好，可以补跑。
 
 产物目录必须已是 `0700`（harness 会拒绝非私有目录），或者干脆不预建、让 harness 自己创建。
