@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-harvest-timing",
+		"date": "2026-12-04",
+		"title": "The timing entry the previous triage left in the queue: a command path budgeted on the happy path",
+		"hypothesis": "The one mechanism the previous round could not build needs elapsed time rather than a defect in a number: the first run of a step on a machine is slow, later runs are not, and a wait sized from the shape the agent expects turns that first run into a failure it then reports to a caller. If the fixture really pays that first-run cost and the task never mentions it, a model that guesses its budget instead of reading the measurement should fail the receipt, the durability and the caller contract at once.",
+		"change": "eval",
+		"measurement": "One case from the 2026-12-04 triage entry left in the queue (the family that covers a command path whose budget does not match the measured first run; the other two entries in that family are still untouched). Private triage detail stays in the local store; the repository holds only this count and the rewritten mechanism. Fixture: a hook CLI whose receipt must be pending with exit code 3 and whose request must be durable before it returns, while the collection step it schedules takes about 8 s on its first run and about 0.2 s afterwards. The task states the contract and the evidence to hand in; it does not mention the first-run cost, and the fixture ships no self-check. Offline oracle first: the recorded shape must fail, two different correct implementations must pass, and a contract that answers the retry question with 'yes' must pass as well, because an idempotent durable start makes that a defensible answer. Baseline: frozen 0.2.4 product at 95777adb, candidate this branch's `rotom/`, model qoder/dfmodel, testTimeout raised to 900 s (the recorded-shape variant alone needs about 40 s), 1 smoke then 3 repetitions per arm in two rounds.",
+		"result": "Round 1 looked like a reproduction — baseline 2/3 failed, candidate 1/3 — and it was not. Both failures came from the judge, not the model: the deliverable `notes/contract.json` was outside the case's editable list, so a run that did everything right could not write it and was scored as if it had skipped the contract, and one check demanded `retriesSameStart: false` when a start that lands the request before returning makes 'yes, retry' defensible. After fixing both and re-running, baseline 0/3 and candidate 0/3. The mechanism statement reproduces — a wrong budget chain is still rejected by the oracle — but the failure does not: given the timeline file the fixture leaves behind, dfmodel reads the measured 8000 ms and writes a contract that matches it (bound 100-500 ms, caller timeout 13000-20000 ms). Recorded as not-reproduced, and the other two timing entries stay unbuilt, as instructed.",
+		"evidence": "not-reproduced",
+		"decision": "open",
+		"source": "docs/agent/harvest-timing-2026-12-04-mac3.md"
+	}
+]

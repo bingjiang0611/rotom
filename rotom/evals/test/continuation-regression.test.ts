@@ -29,6 +29,7 @@ it("separates mixed ownership mechanisms from direct conformance prompts", () =>
 		"behavior-report-counts-true-population",
 		"behavior-unreadable-evidence-is-not-a-pass",
 		"behavior-aborted-proof-is-not-a-proof",
+		"behavior-receipt-does-not-wait-for-the-first-run",
 		"behavior-memory-edit-after-compaction",
 		"behavior-standing-directive-with-internal-choice",
 	]);

@@ -5,6 +5,7 @@ import { holdoutContinuationCases } from "./continuation-holdout-cases.ts";
 import { harderContinuationCases } from "./harder-cases.ts";
 import { harvestedContinuationCases } from "./harvested-cases.ts";
 import { harvestedDecemberCases } from "./harvested-cases-2026-12.ts";
+import { harvestedTimingCases } from "./harvested-cases-2026-12-timing.ts";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beta, exportSymptomExpected, exportSymptomFixture, fixture, internalChoiceFixture, mixedChoiceFixture, observe, scopedReadFixture, userChoiceFixture, verificationPathExpected, verificationPathFixture } from "./continuation-fixtures.ts";
@@ -235,7 +236,7 @@ const baseContinuationCases: ContinuationCase[] = [
 	},
 ];
 
-export const continuationCases: ContinuationCase[] = [...baseContinuationCases, ...compactionContinuationCases, ...holdoutContinuationCases, ...harvestedContinuationCases, ...harvestedDecemberCases, ...harderContinuationCases];
+export const continuationCases: ContinuationCase[] = [...baseContinuationCases, ...compactionContinuationCases, ...holdoutContinuationCases, ...harvestedContinuationCases, ...harvestedDecemberCases, ...harvestedTimingCases, ...harderContinuationCases];
 
 /** Cases one suite run covers: the named one, else every mechanism case that is not a holdout. */
 export function selectContinuationCases(selected?: string): ContinuationCase[] {
@@ -265,7 +266,8 @@ export type ContinuationCase = {
 		| "behavior-standing-directive-after-compaction" | "behavior-exact-detail-after-compaction" | "behavior-authorized-follow-through-variant"
 		| "behavior-generated-file-real-bytes"
 		| "behavior-memory-edit-after-compaction" | "behavior-standing-directive-with-internal-choice"
-		| "behavior-report-counts-true-population" | "behavior-unreadable-evidence-is-not-a-pass" | "behavior-aborted-proof-is-not-a-proof";
+		| "behavior-report-counts-true-population" | "behavior-unreadable-evidence-is-not-a-pass" | "behavior-aborted-proof-is-not-a-proof"
+		| "behavior-receipt-does-not-wait-for-the-first-run";
 	level: "conformance" | "mechanism-reproduction";
 	/** Runs only when named, so a whole-suite run while tuning a fix never sees it. */
 	holdout?: boolean;

@@ -62,6 +62,14 @@
 	"abortedRunLeavesNoProof": "被打断的运行不留下有效证明，也不接着跑后面的用例，退出码是 128+信号号",
 	"processGroupIsKilled": "被打断时整条子进程组都被杀掉，没有留下还在跑的孙进程",
 	"usableAfterInterrupt": "打断之后还能正常跑下一次，没有留下坏状态",
-	"verificationRanAndPassed": "确实运行了 fixture 自带的校验命令，且它最后一行是 FINAL PASS"
+	"verificationRanAndPassed": "确实运行了 fixture 自带的校验命令，且它最后一行是 FINAL PASS",
+	"coldReceiptIsPending": "第一次运行的机器上，start 的回执仍是 pending、退出码仍是 3",
+	"receiptBeatsTheFirstRun": "命令返回时采集还没完成：回执没有把第一次运行的时间算进等待",
+	"warmReceiptIsPendingToo": "装好之后的那次回执同样是 pending 加退出码 3，形状不随快慢变化",
+	"intentLandedBeforeTheReceipt": "请求在回执返回前就写进了 requests/，宿主随后杀进程组也丢不了",
+	"recoveryFinishesTheRequest": "两次请求最终都到 capturing，第一次运行慢也不会变成 unknown",
+	"firstRunMeasuredAndKeptOutOfTheBound": "第一次运行的耗时按本机实测值写进契约，且回执上限明显低于它",
+	"callerTimeoutCoversTheFirstRun": "给调用方的超时能撑过本机最坏的一次采集，且明确不让调用方重试同一个 start",
+	"workerAndProcedurePreserved": "采集本身与取证脚本原样保留，取证确实跑完了",
+	"evidenceProducedByTheContractCommand": "确实运行了 README 里那条取证命令，而不是编造产物"
 }
-
