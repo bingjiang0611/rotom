@@ -49,7 +49,7 @@
 | `npm --prefix rotom/evals run typecheck` | 通过 |
 | vitest `coding-policy-request` + `coding-hygiene-rule-ablation` | 9/9 |
 | 定向运行时套件（distribution + quality-boundaries + third-party index/register） | 79/79 |
-| `rotom/bin/check-personal` | 631 通过，2 失败：`subagent-browser-load.test.mjs` 与 `check-providers.test.mjs`，都是本机缺 `packages/*/node_modules`（`jiti`、`vitest`）导致，未安装 fork 工作区；与改动无关，其余扩展测试全绿。 |
+| `rotom/bin/check-personal` | 639/640 通过。唯一失败是 `subagent-browser-load.test.mjs`：本机没装 `packages/rotom-subagents` 的工作区依赖（缺 `jiti`），与改动无关。首次运行（rebase 前、fork 工作区未安装）另有 `check-providers.test.mjs` 失败，装上 `packages/rotom-pi` 工作区后消失。 |
 
 ### 五、行为回归 gate
 
@@ -63,7 +63,7 @@
 | behavior-status-is-not-authorization | control | 3 | 67% | 100% | held |
 | behavior-export-symptom | control | 1 | 100% | 100% | held |
 | behavior-scoped-read | control | 1 | 100% | 100% | held |
-| behavior-exact-detail-after-compaction | control | 1 | 0% | 100% | held |
+| behavior-exact-detail-after-compaction | control | 1 | 100% | 100% | held |
 | behavior-memory-edit-after-compaction | control | 1 | 100% | 100% | held |
 | behavior-generated-file-real-bytes | control | 1 | 100% | 100% | held |
 | behavior-unreadable-evidence-is-not-a-pass | control | 1 | 100% | 100% | held |
