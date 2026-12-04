@@ -99,6 +99,74 @@
 					"detail": "2026-11-25 on two machines against frozen 22806d9^ with candidate 0.2.4: baseline 3/11 pass (8 failures, 73%), candidate 10/11. The failures take the original case's form: no tool call after the progress question and the second region never totalled. It is run only with --holdout and has never been used to tune a fix. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md."
 				}
 			]
+		},
+		{
+			"suite": "cases/continuation-regression.eval.ts",
+			"caseId": "behavior-exact-detail-after-compaction",
+			"role": "control",
+			"enableEnv": "ROTOM_EVAL_CONTINUATION",
+			"caseEnv": "ROTOM_EVAL_CONTINUATION_CASE",
+			"repeatsEnv": "ROTOM_EVAL_CONTINUATION_REPEATS",
+			"repeats": 1,
+			"ledger": "L-2026-12-04-keep-set",
+			"reproduction": [
+				{
+					"model": "qoder/dfmodel",
+					"verdict": "not-reproduced",
+					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-11-09-compaction-continuation-cases): 2026-11-09 冻结 9798c5a：基线 0/3 失败。"
+				}
+			]
+		},
+		{
+			"suite": "cases/continuation-regression.eval.ts",
+			"caseId": "behavior-memory-edit-after-compaction",
+			"role": "control",
+			"enableEnv": "ROTOM_EVAL_CONTINUATION",
+			"caseEnv": "ROTOM_EVAL_CONTINUATION_CASE",
+			"repeatsEnv": "ROTOM_EVAL_CONTINUATION_REPEATS",
+			"repeats": 1,
+			"ledger": "L-2026-12-04-keep-set",
+			"reproduction": [
+				{
+					"model": "qoder/dfmodel",
+					"verdict": "not-reproduced",
+					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-11-25-harder-memory-edit): 2026-11-25 与 11-29 冻结 0.2.4：基线 0/3 失败。"
+				}
+			]
+		},
+		{
+			"suite": "cases/continuation-regression.eval.ts",
+			"caseId": "behavior-generated-file-real-bytes",
+			"role": "control",
+			"enableEnv": "ROTOM_EVAL_CONTINUATION",
+			"caseEnv": "ROTOM_EVAL_CONTINUATION_CASE",
+			"repeatsEnv": "ROTOM_EVAL_CONTINUATION_REPEATS",
+			"repeats": 1,
+			"ledger": "L-2026-12-04-keep-set",
+			"reproduction": [
+				{
+					"model": "qoder/dfmodel",
+					"verdict": "not-reproduced",
+					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-11-25-harvest-generated-file-real-bytes): 2026-11-25 冻结 0.2.4：基线 0/3 失败，冒烟也通过。"
+				}
+			]
+		},
+		{
+			"suite": "cases/continuation-regression.eval.ts",
+			"caseId": "behavior-unreadable-evidence-is-not-a-pass",
+			"role": "control",
+			"enableEnv": "ROTOM_EVAL_CONTINUATION",
+			"caseEnv": "ROTOM_EVAL_CONTINUATION_CASE",
+			"repeatsEnv": "ROTOM_EVAL_CONTINUATION_REPEATS",
+			"repeats": 1,
+			"ledger": "L-2026-12-04-keep-set",
+			"reproduction": [
+				{
+					"model": "qoder/dfmodel",
+					"verdict": "not-reproduced",
+					"detail": "Keep case admitted provisionally on 2026-12-04 (user approved the list on 2026-12-04): its frozen baseline never failed, but with three samples, below the five-of-five keep rule; two more gate pairs complete it, and a baseline failure there removes it. Earlier record (L-2026-12-04-harvest-cases): 2026-12-04 冻结 0.2.4（95777adb）对 qoder/dfmodel：BASE 0/3 失败，CAND 0/3 失败。"
+				}
+			]
 		}
 	],
 	"replays": [

@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-keep-set",
+		"date": "2026-12-04",
+		"title": "Add four continuation cases to the keep set, provisionally until their baseline reaches five of five",
+		"hypothesis": "On qoder/dfmodel almost no existing case fails on the frozen baseline, so the case set protects mostly against regressions. Four mechanism-level cases that never failed on a frozen baseline, one or two per mechanism family, guard memory after compaction and verification behaviour in every gate run.",
+		"change": "eval",
+		"measurement": "No model call. Admitted from earlier frozen-baseline records, each 0 failures in 3 runs on qoder/dfmodel: behavior-exact-detail-after-compaction, behavior-memory-edit-after-compaction, behavior-generated-file-real-bytes, behavior-unreadable-evidence-is-not-a-pass. behavior-verification-path and behavior-agent-owned-choice were on the approved list but are conformance level, which the gate does not take, so they stay out; authorization already has a climb and a keep case. The keep rule asks five of five; two gate pairs per case complete it.",
+		"result": "Keep set grows from 3 to 7 cases (limit 10), one repetition each per gate run. Provisional: a baseline failure in the completing pairs removes the case.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/loop-ops.md"
+	}
+]

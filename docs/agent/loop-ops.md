@@ -27,7 +27,7 @@
 | 保持（keep） | `role: "control"`，通常带 `"repeats": 1` | oracle 完整，且 baseline 稳定通过（≥5/5） | 同上；失败即回归 |
 | 留出（holdout） | 加 `"split": "holdout"` 与 `"variantOf": "<被改写的用例>"` | 同一机制换措辞、语言和 fixture 名称；有离线 oracle | 只在 `--holdout` 时跑，结果单列，**不计入主判定**；读法是 candidate 对比 baseline：`generalizes`（candidate 失败更少）、`no-difference`、`worse`、`unknown`（配对不全） |
 
-- 保持集上限 10 个；只复用已存在且 oracle 完整的用例，不重建 2026-11-09 删除的 suite（用户 2026-11-24 决定）。
+- 保持集上限 10 个；只复用已存在且 oracle 完整的用例，不重建 2026-11-09 删除的 suite（用户 2026-11-24 决定）。上限的理由：每次行为改动都要跑 gate，保持用例越多越贵越慢；dfmodel 有随机性，用例越多越容易误报回归（每个用例 5% 的随机失败率下，10 个时每次约 40% 至少误报一个）；保持集要挑代表性用例，不是把所有没复现的都放进来。误报少、跑得快时可以由用户调高。只收 `mechanism-reproduction` 级别的用例，`conformance` 级别不进 gate。
 - 留出用例在调修复期间不跑、不看：`gate` 默认跳过，整套件运行（不指定 `ROTOM_EVAL_CONTINUATION_CASE`）也跳过。爬坡用例通过而它的留出变体没有跟着通过，记为过拟合，不标 `improved`。
 - 用例可带自己的 `repeats`；`--repeats N` 覆盖所有用例，`--smoke` 恒为一对。
 
