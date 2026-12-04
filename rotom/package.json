@@ -41,6 +41,7 @@
     "runtime/verify-pi-runtime.mjs",
     "runtime/verify-extension-load.mjs",
     "runtime/build-info.mjs",
+    "runtime/runtime-witness.mjs",
     "runtime/resolve-installed-pi.mjs",
     "runtime/update-product.mjs",
     "runtime/update-helper.mjs",

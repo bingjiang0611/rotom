@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { record } from "./tool-results.ts";
 import { browserIdsV1 } from "./platform-paths.mjs";
+import { deriveRuntimeWitnessV1, sanitizeProbeV1 } from "../../runtime/runtime-witness.mjs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BrowserRuntimeV1 } from "./browser-runtime.ts";
 export const BROWSER_INSTALLER = fileURLToPath(new URL("./install-chrome-relay.mjs", import.meta.url));
@@ -92,7 +93,10 @@ export function registerBrowserCommandV1(pi: ExtensionAPI, runtime: BrowserRunti
 				// Only exact administrative commands are reserved; preserve the entire task.
 				// `install [--browser <id>]` stays an administrative command; every other input is
 				// a browser task and is forwarded verbatim.
-				operation = /^install(?:\s+--browser(?:=|\s+)[a-z-]+)?$/u.test(input) ? "install" : input === "status" ? "status" : "use";
+				// `status --witness-json` prints the same read-only evidence as a versioned
+				// machine summary; it does not add a probe, a prompt or a model call.
+				const witnessRequest = /^status\s+--witness-json$/u.test(input);
+				operation = /^install(?:\s+--browser(?:=|\s+)[a-z-]+)?$/u.test(input) ? "install" : input === "status" || witnessRequest ? "status" : "use";
 				let task = operation === "use" ? input : "";
 				if (operation === "use") {
 					if (!ctx.isIdle()) {
@@ -180,7 +184,9 @@ export function registerBrowserCommandV1(pi: ExtensionAPI, runtime: BrowserRunti
 					ctx.ui.notify(`Native host 注册已回读确认。\n固定扩展目录：${extensionDirDisplay}\n${next}\n完成后用 /browser status 检查连接。`, "info");
 					return;
 				}
-				let registration = "unknown（检查未完成）";
+				// Registration completeness and live connectivity stay separate probes: a
+				// registered host proves nothing about the running relay, and vice versa.
+				let registrationProbe: { status: string; detail?: string } = { status: "unknown", detail: "probe-failed" };
 				let reloadHint = "";
 				try {
 					const result = await commandIO.runInstaller("status", controller.signal);
@@ -188,34 +194,48 @@ export function registerBrowserCommandV1(pi: ExtensionAPI, runtime: BrowserRunti
 					if (!record(result) || typeof result.installed !== "boolean")
 						throw new Error("Invalid installer status");
 					if (result.installed === true) {
-						registration = "与当前 rotom 匹配（组件已是最新）";
+						registrationProbe = { status: "ok" };
 						reloadHint = "固定目录已是最新；若刚升级过扩展请点刷新（↻）一次。";
 					}
 					else if (flag(result, "registrationValid")) {
-						registration = "已注册，但组件与当前 rotom 不一致";
+						registrationProbe = { status: "degraded", detail: "registration-stale" };
 						reloadHint = flag(result, "extensionUpToDate")
 							? "扩展内容已是最新；运行 /browser install 更新 native host 即可，无需 ↻。"
 							: "扩展内容有更新；运行 /browser install 后点扩展刷新（↻）一次。";
 					}
 					else {
-						registration = "未确认匹配（首次安装、Node 变化、缺失、损坏或不可读）";
+						registrationProbe = { status: "unavailable", detail: "not-registered" };
 						reloadHint = "请运行 /browser install。";
 					}
 				}
 				catch {
 					assertOwner();
 				}
-				let connection = "unknown（超时、权限或协议检查未完成）";
+				let connectionProbe: { status: string; detail?: string } = { status: "unknown", detail: "probe-failed" };
 				try {
 					await commandIO.probeRelay(controller.signal);
 					assertOwner();
-					connection = "已连接（协议握手成功，未访问页面）";
+					connectionProbe = { status: "ok" };
 				}
 				catch (error) {
 					assertOwner();
 					if (error instanceof BrowserRelayUnavailableErrorV1)
-						connection = "不可用（本机 relay socket 缺失或拒绝连接）";
+						connectionProbe = { status: "unavailable", detail: "relay-unreachable" };
 				}
+				if (witnessRequest) {
+					const probes = { browser_native_host: sanitizeProbeV1(registrationProbe), browser_relay: sanitizeProbeV1(connectionProbe) };
+					const witness = { ...deriveRuntimeWitnessV1({ scope: "browser", probes }), generatedAt: new Date().toISOString(), probes };
+					ctx.ui.notify(JSON.stringify(witness, null, 2), "info");
+					return;
+				}
+				const registration = registrationProbe.status === "ok"
+					? "与当前 rotom 匹配（组件已是最新）"
+					: registrationProbe.status === "degraded"
+						? "已注册，但组件与当前 rotom 不一致"
+						: registrationProbe.status === "unavailable" ? "未确认匹配（首次安装、Node 变化、缺失、损坏或不可读）" : "unknown（检查未完成）";
+				const connection = connectionProbe.status === "ok"
+					? "已连接（协议握手成功，未访问页面）"
+					: connectionProbe.status === "unavailable" ? "不可用（本机 relay socket 缺失或拒绝连接）" : "unknown（超时、权限或协议检查未完成）";
 				ctx.ui.notify(`Native host：${registration}\nChrome Relay：${connection}\n固定扩展目录：${extensionDirDisplay}\n${reloadHint}\n注册匹配不等于连接可用，旧组件的 Relay 也可能在线。\n标签 debugger 身份失效是另一问题，不应通过重复安装或重放原动作解决。`, "info");
 			}
 			catch {

@@ -122,6 +122,37 @@ test("/browser: explicit commands, local-only diagnostics, cancellation and owne
 		const f = await fixture({ async runInstaller() { throw new Error("bad status"); } }); await f.run("status");
 		assert.match(f.notices.at(-1)!, /Native host：unknown.*Chrome Relay：已连接/su);
 	});
+	await t.test("status --witness-json prints a versioned witness and never folds degraded into ready", async () => {
+		const f = await fixture();
+		await f.run("status --witness-json");
+		assert.deepEqual(f.calls, ["status", "probe"]);
+		const witness = JSON.parse(f.notices.at(-1)!);
+		assert.equal(witness.schema, "rotom-runtime-witness/v1");
+		assert.equal(witness.scope, "browser");
+		assert.equal(witness.static_ok, true);
+		assert.equal(witness.runtime_state, "ready");
+		assert.deepEqual(Object.keys(witness.probes).sort(), ["browser_native_host", "browser_relay"]);
+		assert.deepEqual(f.messages, []);
+		const stale = await fixture({ async runInstaller() { return { installed: false, registrationValid: true }; } });
+		await stale.run("status --witness-json");
+		const staleWitness = JSON.parse(stale.notices.at(-1)!);
+		assert.equal(staleWitness.static_ok, false);
+		assert.equal(staleWitness.runtime_state, "degraded");
+		assert.equal(staleWitness.probes.browser_native_host.detail, "registration-stale");
+		const offline = await fixture({ async probeRelay() { throw new BrowserRelayUnavailableErrorV1(new Error("missing")); } });
+		await offline.run("status --witness-json");
+		const offlineWitness = JSON.parse(offline.notices.at(-1)!);
+		assert.equal(offlineWitness.runtime_state, "unavailable");
+		assert.equal(offlineWitness.probes.browser_relay.detail, "relay-unreachable");
+		const broken = await fixture({ async runInstaller() { throw new Error("secret installer stderr"); } });
+		await broken.run("status --witness-json");
+		const brokenWitness = JSON.parse(broken.notices.at(-1)!);
+		assert.equal(brokenWitness.static_ok, false);
+		assert.equal(brokenWitness.probes.browser_native_host.status, "unknown");
+		const serialized = broken.notices.at(-1)!;
+		for (const leaked of ["secret installer stderr", "/Users/", "/home/"]) assert.ok(!serialized.includes(leaked));
+		assert.deepEqual(f.messages, []);
+	});
 	await t.test("use submits exactly one bounded user task, with no template expansion or direct browser action", async () => {
 		const f = await fixture(); await f.run("打开 example.com，读标题");
 		assert.equal(f.messages.length, 1); assert.match(f.messages[0].text, /用户任务：\n打开 example.com，读标题/u);

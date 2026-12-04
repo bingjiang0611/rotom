@@ -6,6 +6,13 @@ agent_dir=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 repository_dir=$(CDPATH= cd -- "$agent_dir/.." && pwd -P)
 node_command=${ROTOM_NODE:-$(command -v node)}
 
+# Read-only runtime conformance witness. This runs no test, installs nothing and never
+# starts a browser or the Computer Use helper; it prints rotom-runtime-witness/v1 and
+# exits, so it is safe to use while other sessions are live.
+if [ "${1-}" = "--witness-json" ]; then
+	exec "$node_command" "$agent_dir/runtime/runtime-witness.mjs"
+fi
+
 pi_command=${ROTOM_PI:-$("$node_command" "$agent_dir/runtime/resolve-installed-pi.mjs" "$agent_dir")}
 
 cd "$repository_dir"
@@ -44,6 +51,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/runtime/third-party-archive.test.mjs \
 	rotom/runtime/context-footprint.test.mjs \
 	rotom/runtime/context-discovery.test.mjs \
+	rotom/runtime/runtime-witness.test.mjs \
 	rotom/runtime/subagent-browser-load.test.mjs \
 	rotom/extensions/browser/focus-coordinator.test.mjs \
 	rotom/extensions/browser/response-chunks.test.mjs \
