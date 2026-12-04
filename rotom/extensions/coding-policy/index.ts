@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { piRuntimeDriftDiagnosis } from "./pi-runtime-drift.ts";
+import { emptyReceipt, observeToolResult, RECEIPT_MESSAGE_TYPE, receiptLine } from "./receipts.ts";
 import { toolErrorRepairHint } from "./repair-hints.ts";
 
 export const CODING_EXECUTION_HYGIENE_POLICY = `Coding execution hygiene:
@@ -11,7 +12,8 @@ export const CODING_EXECUTION_HYGIENE_POLICY = `Coding execution hygiene:
 - After a timeout, inspect partial output, process state, command scope/cwd, and whether work is still progressing before deciding to retry; never blindly repeat the same command. A failed response may follow a successful write: inspect the original target, and never replay an applied mutation merely because its follow-up check failed.
 - Keep output proportional to the question: inspect large diffs by changed file after a file/stat overview; query only relevant processes and aggregate counts/resource use, not whole-machine command arguments. For noisy checks, retain the full log and return status plus a bounded excerpt; read the relevant failure region before diagnosing. Preserve exit status when filtering output; a successful filter is not a successful check.
 - Scope completion claims to the verified scenario and artifact/version: report evidence, unverified cases/limits, and commit/install/push status separately when applicable. A build, passing short fixture, tool dispatch, or earlier version's test does not prove the current end-to-end workflow; unproven business outcomes remain unknown. Do not execute extra external actions merely to fill this report.
-- Distinguish full-file parsing, full-content reading, and targeted sampling. A parsed record count, summary, head/tail excerpt, or first recalled page is not a full read; complete the source's pagination before claiming full-content coverage, otherwise state the inspected scope.`;
+- Distinguish full-file parsing, full-content reading, and targeted sampling. A parsed record count, summary, head/tail excerpt, or first recalled page is not a full read; complete the source's pagination before claiming full-content coverage, otherwise state the inspected scope.
+- A one-line evidence receipt is appended at the end of this turn's context: what you ran, what failed, what you could not read, and whether a check ran after the last file change. When you state a conclusion, its scope cannot exceed that receipt.`;
 
 // Users saw turns end at the first plausible explanation: a list of "not yet
 // determined" gaps that available tools could have closed, and no next step.
@@ -64,16 +66,36 @@ export default function codingPolicy(pi: ExtensionAPI): void {
 	// becomes Pi's forced prompt, which collapses every system message into one leading
 	// block: section patches stop working, any tool loadout change rewrites the whole
 	// cached prefix, and later handlers' section edits are silently overridden.
+	// The receipt rides the same gate as the policy: a session without coding tools
+	// gets neither the rule that explains the line nor the line itself.
+	let receiptActive = false;
+	let receipt = emptyReceipt();
 	pi.on("before_agent_start", (event) => {
 		const options = event.systemPromptOptions;
 		const selectedTools = Array.isArray(options?.selectedTools) ? options.selectedTools : [];
-		if (!options || !selectedTools.some((tool) => CODING_TOOLS.has(tool))) return undefined;
+		// One receipt per run, reset here rather than at `turn_start`: Pi emits a turn
+		// for every assistant response inside one run, so a turn-scoped reset would
+		// empty the receipt before the request that answers after the tools.
+		receipt = emptyReceipt();
+		receiptActive = Boolean(options) && selectedTools.some((tool) => CODING_TOOLS.has(tool));
+		if (!options || !receiptActive) return undefined;
 		(options.sections ??= {})[CODING_POLICY_SECTION] = CODING_POLICY_TEXT;
 		return undefined;
+	});
+	// Append the receipt after every earlier message. Those bytes stay identical
+	// between requests, so a receipt that grows or changes cannot invalidate the
+	// provider's cached prefix. This hook returns a request transcript only: the
+	// line is never written to session history.
+	pi.on("context", (event) => {
+		if (!receiptActive) return undefined;
+		const line = receiptLine(receipt);
+		if (!line) return undefined;
+		return { messages: [...event.messages, { role: "custom" as const, customType: RECEIPT_MESSAGE_TYPE, content: line, display: false, details: { ...receipt }, timestamp: 0 }] };
 	});
 	// Attach evidence to the two coding failures that otherwise dead-end into a
 	// blind retry. The hint is additive: original tool output and isError stay.
 	pi.on("tool_result", (event, ctx) => {
+		if (receiptActive) receipt = observeToolResult(event, receipt);
 		const phases = codingResultPhases(event);
 		if (phases) return {
 			details: { ...event.details, codingPhases: phases },
