@@ -8,7 +8,7 @@
  */
 
 import { providerDetail, traceErrorSpans } from "./harvest-provider.ts";
-import { clip, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, similarity, textOf } from "./harvest-text.ts";
+import { clip, comparableText, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, similarity, textOf } from "./harvest-text.ts";
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
 
@@ -167,6 +167,8 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 					userEntries.add(entry.id);
 				}
 				const text = humanText(textOf(message.content));
+				// Attachment paths are not words: a message carrying only one cannot repeat.
+				const comparable = comparableText(text);
 				lastUserText = text;
 				if (isNewTurn) pendingUser = { id: entry.id, text };
 				const previousAssistantText = lastAssistant ? textOf(lastAssistant.message.content) : "";
@@ -180,10 +182,10 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				} else if (lastAssistant && isCorrection(text)) {
 					add({ kind: "user_correction", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail, pattern: correctionPattern(text), patterns: correctionPatterns(text).join(",") }, ...withExcerpt(excerpt) });
 				}
-				const normalizedText = normalized(text);
+				const normalizedText = normalized(comparable);
 				if (normalizedText.length >= 12) shared.userTextCounts.set(normalizedText, (shared.userTextCounts.get(normalizedText) ?? 0) + 1);
 				if (normalizedText.length >= 12) {
-					const repeated = recentUsers.find((previous) => similarity(previous.text, text) >= 0.8);
+					const repeated = recentUsers.find((previous) => similarity(previous.text, comparable) >= 0.8);
 					// Re-sending after a provider error or an interrupt is not the agent ignoring the request.
 					const resentAfterFailure = lastAssistant?.message.stopReason === "error" || lastAssistant?.message.stopReason === "aborted";
 					if (repeated && lastAssistant && !resentAfterFailure) {
@@ -197,7 +199,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 						if (incident) shared.repeatCandidates.push({ incident, key: normalizedText, priorAnswerCompleted: lastAssistant.message.stopReason === "stop" && previousAssistantText.trim().length > 0 });
 					}
 				}
-				recentUsers.push({ entry, text });
+				recentUsers.push({ entry, text: comparable });
 				if (recentUsers.length > 3) recentUsers.shift();
 				lastResultByAction.clear();
 				failedEditPaths.clear();

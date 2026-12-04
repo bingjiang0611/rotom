@@ -227,3 +227,35 @@ describe("harvest aggregation", () => {
 		expect(summary.release).toBe("0.1.27-main.802706be");
 	});
 });
+
+describe("harvest user text", () => {
+	/** A clipboard paste arrives as a temp-file path in a text block, not as words. */
+	const paste = (name: string) => `/var/folders/xy/T/tmp.abc123/${name}.png`;
+	const say = (text: string, timestamp: string) => message({ role: "user", content: text, timestamp: 0 }, timestamp);
+	const answer = (text: string, timestamp: string) => message({ role: "assistant", content: [{ type: "text", text }], stopReason: "stop", provider: "qoder", model: "dfmodel", timestamp: 0 }, timestamp);
+	const kinds = (steps: Step[]) => {
+		const { incidents } = analyze(sessionHeader, chain(steps));
+		return incidents.map((incident) => incident.kind);
+	};
+
+	it("does not treat a pasted image path as a repeated request", () => {
+		// Two different images share every character of the path except the file name, which used
+		// to clear the repeat threshold on its own.
+		expect(kinds([
+			say("看下这张图", "2026-11-03T10:00:01.000Z"), answer("看过了", "2026-11-03T10:00:02.000Z"),
+			say(paste("image1"), "2026-11-03T10:00:03.000Z"), answer("收到", "2026-11-03T10:00:04.000Z"),
+			say(paste("image2"), "2026-11-03T10:00:05.000Z"), answer("收到", "2026-11-03T10:00:06.000Z"),
+		])).toEqual([]);
+		// The same words with an attachment still repeat: only the paths are dropped.
+		const words = "把导出的列名改成 createdAt 并重新生成文件";
+		expect(kinds([
+			say(`${words} ${paste("a")}`, "2026-11-03T10:00:01.000Z"), answer("改好了", "2026-11-03T10:00:02.000Z"),
+			say(`${words} ${paste("b")}`, "2026-11-03T10:00:03.000Z"), answer("好", "2026-11-03T10:00:04.000Z"),
+		])).toEqual(["user_repeat"]);
+		// The same words typed twice are still a repeat, so the detector is not switched off.
+		expect(kinds([
+			say(words, "2026-11-03T10:00:01.000Z"), answer("改好了", "2026-11-03T10:00:02.000Z"),
+			say(words, "2026-11-03T10:00:03.000Z"), answer("好", "2026-11-03T10:00:04.000Z"),
+		])).toEqual(["user_repeat"]);
+	});
+});

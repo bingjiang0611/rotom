@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-repeat-attachment-paths",
+		"date": "2026-12-04",
+		"title": "Stop counting a pasted image path as a repeated request",
+		"hypothesis": "A clipboard paste reaches the session as a temp-file path in a text block. Two different pastes share every character except the file name, so their bigram similarity crossed the 0.8 repeat threshold and the second paste read as the user repeating a request. A message with no words of its own therefore must not take part in repeat detection, either as a repeat or as the earlier request.",
+		"change": "eval",
+		"measurement": "Offline: rotom/evals/test/loop-harvest-context.test.ts, 15 tests passing, including a new case where two different pasted paths produce no incident, a caption plus a path still repeats, and the same words typed twice still repeat; with the detector reverted that case fails with one user_repeat. Recount on this machine, same sessions and window (183 sessions, 2026-11-06 to 2026-12-04, no model call): user_repeat 9 to 4, interventions 94 to 92, v2 25 to 23. Five incidents disappeared and none appeared: four were a single path token, one was a path plus five characters that only cleared the existing twelve-character floor because of the path. Per week v2 8/2/15 to 7/2/14.",
+		"result": "user_repeat now only compares text a person actually wrote. The north-star definition changed with it: a message whose only text is an attachment path no longer counts as an intervention, so weekly reports generated before this change and after it are not comparable even on the same window (v2 = 25 before, 23 after). Existing records under loop/results/weekly stay as they were measured then; a drop across 2026-12-04 is this definition change, not an improvement. The effect is definitional and cannot be expressed as a per-100 acceptance metric: nothing in the incident detail distinguishes an attachment-path repeat, so there is no countable target that a verdict could confirm.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/repeat-image-only-2026-12-04.md"
+	}
+]

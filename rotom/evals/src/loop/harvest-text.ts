@@ -65,6 +65,21 @@ export function humanText(text: string): string {
 	return GOAL_INJECTED_BLOCK.test(text) ? "" : text;
 }
 
+/**
+ * A pasted clipboard image arrives as the path of a temp file, not as words the person wrote.
+ * Two different pastes share that path except for the file name, so their bigrams overlap far
+ * past the repeat threshold and the second paste reads as the same request again.
+ */
+const ATTACHMENT_PATH = /^(?:~|\.{1,3})?\/\S+\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?|pdf)$/iu;
+
+/**
+ * The text two user turns can actually be compared on: attachment references removed. An empty
+ * result means the message carries no words of its own, so it neither repeats nor sets a baseline.
+ */
+export function comparableText(text: string): string {
+	return text.split(/\s+/u).filter((token) => token && !ATTACHMENT_PATH.test(token)).join(" ").trim();
+}
+
 export function clip(text: string, fromEnd = false): string {
 	const flat = text.replace(/\s+/gu, " ").trim();
 	if (flat.length <= EXCERPT_CHARS) return flat;
