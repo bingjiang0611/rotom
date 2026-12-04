@@ -122,7 +122,10 @@ export function buildStatus(input: {
 	const proven = climbCases.filter((item) => has(item, "reproduced")).length;
 	const flaky = climbCases.filter((item) => !has(item, "reproduced") && has(item, "flaky-candidate")).length;
 	const unverified = ledger.filter((entry) => entry.change === "mechanism" && entry.decision === "shipped" && entry.evidence === "unmeasured");
-	const ready = (weekly?.records ?? []).filter((row) => VERDICTS.has(row.status));
+	// A verdict is still to be written only while its ledger record says unmeasured; once the ledger
+	// carries the verdict, the weekly report's reading is done.
+	const unmeasured = new Set(ledger.filter((entry) => entry.evidence === "unmeasured").map((entry) => entry.id));
+	const ready = (weekly?.records ?? []).filter((row) => VERDICTS.has(row.status) && unmeasured.has(row.id));
 	const daysSinceGate = daysBetween((history ?? []).map((record) => record.recordedAt).sort().at(-1), now);
 	const daysSinceWeekly = daysBetween(weekly?.generatedAt, now);
 
