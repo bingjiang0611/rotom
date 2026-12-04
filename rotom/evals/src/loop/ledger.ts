@@ -50,16 +50,24 @@ export type LedgerEntry = {
 		baselinePer100: number;
 		/**
 	 * Turns needed before any verdict may be reported: the exposure at which the baseline rate
-	 * predicts ten events. It is derived from `baselinePer100`, and the parser refuses a record
-	 * that declares anything else, so the exposure is pre-registered rather than chosen later.
+	 * predicts ten events, or with `detect` the exposure that shows that relative change with 80%
+	 * power. It is derived from the declared numbers, and the parser refuses a record that declares
+	 * anything else, so the exposure is pre-registered rather than chosen later.
 	 */
 		minimumTurns: number;
+		/**
+		 * The smallest relative change the record means to show (0.2 is a 20% drop or rise). Absent,
+		 * the exposure is the ten-event floor, which only resolves large changes.
+		 */
+		detect?: number;
 		expect: "lower" | "higher";
 	} | { unit: "attempts-per-quota-error"; startedAt: string; firstCommit: string; metric: string };
 };
 
 /** Kept as a string list here so the ledger stays free of the harvest's type graph. */
-const INCIDENT_KINDS = ["user_correction", "user_repeat", "bare_continue", "user_interrupt", "tool_error_streak", "edit_retry_without_read", "provider_error", "length_stop", "goal_pause", "compaction_failed"] as const;
+// user_correction_model exists only in a weekly run with --classify; acceptance waits for a run
+// that judged every candidate, so a missing classification never reads as zero corrections.
+const INCIDENT_KINDS = ["user_correction", "user_correction_model", "user_repeat", "bare_continue", "user_interrupt", "tool_error_streak", "edit_retry_without_read", "provider_error", "length_stop", "goal_pause", "compaction_failed"] as const;
 type IncidentKindName = (typeof INCIDENT_KINDS)[number];
 
 /** Prompt changes ship only with measured improvement from this date on; older entries stay as recorded. */
@@ -79,8 +87,13 @@ const SHARD = /^(\d{4}-\d{2})(?:-[a-z0-9-]+)?\.json$/u;
  * zero events is unremarkable, so reporting "no change" or "improved" would be noise dressed up as
  * a finding.
  */
-export function exposureTurns(baselinePer100: number): number {
-	return Math.ceil(1000 / baselinePer100);
+export function exposureTurns(baselinePer100: number, detect?: number, expect: "lower" | "higher" = "lower"): number {
+	if (detect === undefined) return Math.ceil(1000 / baselinePer100);
+	// One-sided Poisson test at alpha 0.05 with 80% power, normal approximation: the baseline count
+	// E must satisfy detect × E >= z_alpha × sqrt(E) + z_beta × sqrt((1 ± detect) × E).
+	const shifted = expect === "lower" ? 1 - detect : 1 + detect;
+	const events = ((1.6449 + 0.8416 * Math.sqrt(shifted)) / detect) ** 2;
+	return Math.max(Math.ceil(1000 / baselinePer100), Math.ceil((events * 100) / baselinePer100));
 }
 
 /** A shard file name is the month its entries must fall in. */export function shardFile(month: string): string {
@@ -108,9 +121,10 @@ function validateAcceptance(where: string, raw: unknown): void {
 		// A zero baseline can never predict ten events, so no amount of turns would license a verdict.
 		throw new Error(`${where}: acceptance.baselinePer100 must be a positive number (a zero baseline has no reachable exposure)`);
 	}
-	const minimumTurns = exposureTurns(value.baselinePer100);
-	if (value.minimumTurns !== minimumTurns) throw new Error(`${where}: acceptance.minimumTurns must be ${minimumTurns}, the exposure implied by baselinePer100 ${value.baselinePer100}`);
 	if (value.expect !== "lower" && value.expect !== "higher") throw new Error(`${where}: acceptance.expect must be lower or higher`);
+	if (value.detect !== undefined && !(typeof value.detect === "number" && value.detect >= 0.05 && value.detect <= 0.9)) throw new Error(`${where}: acceptance.detect must be a relative change from 0.05 to 0.9`);
+	const minimumTurns = exposureTurns(value.baselinePer100, value.detect as number | undefined, value.expect);
+	if (value.minimumTurns !== minimumTurns) throw new Error(`${where}: acceptance.minimumTurns must be ${minimumTurns}, the exposure implied by baselinePer100 ${value.baselinePer100}${value.detect === undefined ? "" : ` and detect ${value.detect}`}`);
 }
 
 export function parseLedger(text: string, repoRoot?: string): LedgerEntry[] {

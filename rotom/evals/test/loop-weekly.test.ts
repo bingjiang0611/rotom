@@ -250,4 +250,25 @@ describe("weekly report", () => {
 		expect(() => parseLedger(round({ ...base, detail: ["category"] }))).toThrow(/detail/u);
 		expect(parseLedger(round(base))[0]?.acceptance?.metric).toBe("m");
 	});
+
+	it("pre-registers the exposure for a declared change size and accepts model-judged corrections", () => {
+		const round = (acceptance: unknown) => JSON.stringify([ledgerEntry({ acceptance: acceptance as LedgerEntry["acceptance"] })]);
+		const base = { startedAt: CONFIG.switchAt, metric: "model-judged corrections", incident: "user_correction_model", baselinePer100: 7.87, expect: "lower" };
+		// Without detect the floor is ten baseline events; a 20% drop needs about 144 of them.
+		expect(parseLedger(round({ ...base, minimumTurns: 128 }))[0]?.acceptance).toMatchObject({ minimumTurns: 128 });
+		expect(parseLedger(round({ ...base, detect: 0.2, minimumTurns: 1827 }))[0]?.acceptance).toMatchObject({ detect: 0.2, minimumTurns: 1827 });
+		expect(() => parseLedger(round({ ...base, detect: 0.2, minimumTurns: 128 }))).toThrow(/and detect 0.2/u);
+		expect(() => parseLedger(round({ ...base, detect: 2, minimumTurns: 128 }))).toThrow(/acceptance.detect/u);
+	});
+
+	it("gives no verdict on model-judged corrections unless the run classified every candidate", () => {
+		const entry = ledgerEntry({ acceptance: { startedAt: "2026-11-10T13:30:07Z", firstCommit: "abc1234", metric: "model-judged corrections", incident: "user_correction_model", baselinePer100: 10, minimumTurns: 100, expect: "lower" } });
+		const after = [session({ startedAt: "2026-11-12T09:00:00+08:00", userTurns: 2000, buildCommit: "abc1234" })];
+		const ran = (s: SessionSummary, commit: string) => s.buildCommit === commit;
+		// Without classification there are no model-judged incidents, which must not read as zero.
+		expect(productionAcceptanceRows([entry], after, [], new Date("2026-11-13T00:00:00Z"), ran)[0]).toMatchObject({ status: "insufficient-exposure", note: expect.stringContaining("--classify") });
+		const judged = productionAcceptanceRows([entry], after, [], new Date("2026-11-13T00:00:00Z"), ran, { modelJudged: true })[0];
+		expect(judged?.status).not.toBe("insufficient-exposure");
+		expect(judged?.turns).toBe(2000);
+	});
 });

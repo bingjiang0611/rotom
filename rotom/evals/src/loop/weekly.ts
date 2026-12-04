@@ -190,7 +190,7 @@ export function buildWeekly(input: { sessions: readonly SessionSummary[]; incide
 		window: { since: input.since },
 		config: input.config,
 		northStar,
-		records: acceptanceRows(input.ledger, input.sessions, input.incidents, now, input.ranWithFix),
+		records: acceptanceRows(input.ledger, input.sessions, input.incidents, now, input.ranWithFix, { modelJudged: input.classify !== undefined && input.classify.judged === input.classify.candidates && input.classify.unknown === 0 && input.classify.skipped === 0 }),
 		providerFailures: providerSegments(input.sessions, input.incidents, input.config.switchAt),
 		...(input.classify ? { modelCorrections: modelCorrections(input.classify, northStar.overall[0]?.turns ?? 0, input.incidents) } : {}),
 	};

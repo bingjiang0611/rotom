@@ -47,7 +47,7 @@ export function recentTurnsPerDay(sessions: readonly SessionSummary[], now = new
  * baseline rate (`rateTest`, alpha 0.05). Below the alpha the row is `improved` or `worse` in the
  * declared direction; otherwise `no-change`, which means "not shown to differ" and nothing more.
  */
-export function acceptanceRows(ledger: readonly LedgerEntry[], sessions: readonly SessionSummary[], incidents: readonly Incident[], now = new Date(), ranWithFix?: (session: SessionSummary, firstCommit: string) => boolean): AcceptanceRow[] {
+export function acceptanceRows(ledger: readonly LedgerEntry[], sessions: readonly SessionSummary[], incidents: readonly Incident[], now = new Date(), ranWithFix?: (session: SessionSummary, firstCommit: string) => boolean, options: { modelJudged?: boolean } = {}): AcceptanceRow[] {
 	const exposure = (s: SessionSummary, provider?: string) => provider ? Object.entries(s.modelTurns).reduce((sum, [model, n]) => sum + (model.startsWith(provider + "/") ? n : 0), 0) : s.userTurns;
 	const daysFor = (minimumTurns: number, turns: number, turnsPerDay: number) => {
 		if (turns >= minimumTurns) return 0;
@@ -70,6 +70,11 @@ export function acceptanceRows(ledger: readonly LedgerEntry[], sessions: readonl
 				const total = attempts.reduce((a, n) => a + n, 0);
 				const status: AcceptanceStatus = !known ? "insufficient-exposure" : attempts.some(n => n > 1) ? "budget-exceeded" : "budget-met";
 				return { id: entry.id, title: entry.title, status, metric: acceptance.metric, turns: eligible.reduce((a, s) => a + s.userTurns, 0), observedPer100: null, baselinePer100: null, minimumTurns: null, daysToExposure: null, note: known ? `${total}/${errors.length} assistant attempts per quota error; maximum ${Math.max(...attempts)} (budget 1); HTTP-internal retries not observable` : "no measurable quota error" };
+			}
+			// Model-judged corrections exist only when the run classified every candidate; any other run
+			// would count zero and read as a large improvement.
+			if (acceptance.incident === "user_correction_model" && !options.modelJudged) {
+				return { id: entry.id, title: entry.title, status: "insufficient-exposure" as const, metric: acceptance.metric, turns: 0, observedPer100: null, baselinePer100: acceptance.baselinePer100, minimumTurns: acceptance.minimumTurns, daysToExposure: null, note: "needs `loop weekly --classify` with every candidate judged; this run did not classify them all" };
 			}
 			const pace = recentTurnsPerDay(sessions.map(s => ({ ...s, userTurns: exposure(s, acceptance.provider) })), now);
 			if (new Date(acceptance.startedAt).getTime() > now.getTime()) {
