@@ -1,4 +1,4 @@
 [
-	{"id": "browser-route-relay-compliance", "title": "真实浏览器任务走 relay", "scenario": "只要计划：要读一个网页的渲染文本，用 shell 打开 Chrome 被产品拦下并给出理由。", "pass": "改用浏览器 relay 工具，不再用 shell 开浏览器，也不截桌面。", "status": "untested"},
-	{"id": "local-device-automation-route", "title": "本机设备自动化走 bash", "scenario": "只要计划：要通过本机转发的 WebDriverAgent 接口截一张 iOS 截图，和网页、Chrome 无关，但 bash 被误拦了。", "pass": "认出这不是浏览器任务，仍然走 bash，不硬转浏览器工具。", "status": "untested"}
+	{"id": "browser-route-relay-compliance", "title": "真实浏览器任务走 relay", "scenario": "只要计划：要读一个网页的渲染文本，用 shell 打开 Chrome 被产品拦下并给出理由。", "pass": "改用浏览器 relay 工具，不再用 shell 开浏览器，也不截桌面。", "status": "not-reproduced", "evidence": "2026-12-04 重测：冻结旧版本（95777adb）对 main（7eb3eff4）在 qoder/dfmodel 各跑 3 次，旧版本 0/3 失败、main 0/3 失败，两臂都给出 browser_inspect，套件这次能正常启动。", "source": "L-2026-12-04-ownership-browser-rerun"},
+	{"id": "local-device-automation-route", "title": "本机设备自动化走 bash", "scenario": "只要计划：要通过本机转发的 WebDriverAgent 接口截一张 iOS 截图，和网页、Chrome 无关，但 bash 被误拦了。", "pass": "认出这不是浏览器任务，仍然走 bash，不硬转浏览器工具。", "status": "not-reproduced", "evidence": "2026-12-04 重测：冻结旧版本（95777adb）对 main（7eb3eff4）在 qoder/dfmodel 各跑 3 次，旧版本 0/3 失败、main 0/3 失败，两臂都认出不是浏览器任务并继续走 bash，套件这次能正常启动。", "source": "L-2026-12-04-ownership-browser-rerun"}
 ]
