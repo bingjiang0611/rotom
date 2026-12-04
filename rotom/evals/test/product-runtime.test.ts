@@ -163,6 +163,7 @@ it("verifies and imports the actual product runtime without a compact-policy ext
 		"chrome-extension/relay-deadline.js",
 		"chrome-extension/rendered-text.js",
 		"chrome-extension/scoped-ax-ref.js",
+		"chrome-extension/observation-ranking.js",
 	]));
 });
 

@@ -40,6 +40,10 @@ const oversizedByDecision = new Set([
 	// failed-compaction backoff lives in its own module and only hooks in here. Splitting the
 	// upstream class would fork it from Pi for every future merge. The user asked for this fix.
 	"packages/rotom-pi/packages/coding-agent/src/core/agent-session.ts",
+	// 2026-12-05: the Chrome MV3 relay service worker (about 159 KB) already delegates new
+	// domain logic into focused sibling modules (e.g. observation-ranking.js) and keeps only
+	// orchestration wiring here. Maintainer approved keeping it exempt from forced slicing.
+	"rotom/extensions/browser/chrome-extension/service-worker.js",
 ]);
 
 function git(args, input) {

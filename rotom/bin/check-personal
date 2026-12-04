@@ -67,6 +67,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/browser/pointer-events.test.mjs \
 	rotom/extensions/browser/upload-guard.test.mjs \
 	rotom/extensions/browser/fuzz-boundary.test.mjs \
+	rotom/extensions/browser/observation-ranking.test.mjs \
 	rotom/extensions/browser/snapshot-completeness.test.ts \
 	rotom/extensions/browser/dialog-state.test.mjs \
 	rotom/extensions/browser/batch-actions.test.mjs \

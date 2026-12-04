@@ -29,6 +29,7 @@ import { collectRenderedText, utf8TextChunks } from "./rendered-text.js";
 import { collectPageAlerts, MAX_PAGE_ALERTS, pageAlertNodes } from "./page-alerts.js";
 import { evaluateInteractionExpectation, interactionTargetChange, parseInteractionExpectation, readInteractionTargetState } from "./interaction-target-state.js";
 import { formatScopedAxRef, parseScopedAxRef } from "./scoped-ax-ref.js";
+import { layoutRectsFromSnapshotV1, rankObservationCandidatesV1, viewportFromLayoutMetricsV1 } from "./observation-ranking.js";
 import { placeAgentTabsInSharedGroup } from "./shared-tab-group.js";
 import { applyOwnedTabUpdate, collectListedOwnedTabs, isMissingChromeTabError, listedOwnedTabStatus, ownedTabNotFoundError, relayUrl as safeUrl, reportableRelayUrl, retireOwnedTabName } from "./tab-list-status.js";
 import { DEFAULT_AGENT_ID, restoredSessionPrincipal, sessionPrincipalFromHello, sessionPrincipalValue } from "./session-principal.js";
@@ -609,7 +610,7 @@ function axStates(node) {
 	}
 	return result;
 }
-function observationValue(name, item, tab, nodes, truncated, coverage = {}, visibilityState) {
+function observationValue(name, item, tab, nodes, truncated, coverage = {}, visibilityState, ranking) {
 	const observationEpoch = invalidateCoordinateObservation(item);
 	return {
 		schemaVersion: 1,
@@ -623,6 +624,7 @@ function observationValue(name, item, tab, nodes, truncated, coverage = {}, visi
 		status: tab.status === "complete" ? "complete" : "loading",
 		nodes,
 		truncated,
+		...(ranking === undefined ? {} : { ranking }),
 		contentCoverage: coverage.contentCoverage === "scroll-end" ? "scroll-end" : "rendered-dom",
 		contentComplete: coverage.contentComplete === true,
 		...(visibilityState === undefined ? {} : { visibilityState }),
@@ -713,6 +715,10 @@ async function observation(name, item, assertOperation, payload = {}) {
 		return tree.ok ? { scopeId: entry.scopeId, nodes: Array.isArray(tree.value?.nodes) ? tree.value.nodes : [], incomplete: !Array.isArray(tree.value?.nodes) } : undefined;
 	}));
 	const includeText = !filtered || query.role === undefined || query.role === "document-text";
+	// Geometry overlaps the AX/text reads instead of following them: on a page big enough to hit
+	// the node budget, one extra round trip would otherwise be paid in full. It is speculative —
+	// the result is discarded when nothing is dropped — and every read stays bounded.
+	const geometryPromise = filtered ? undefined : observationGeometry(item, assertOperation).catch(() => undefined);
 	const [rootTree, childTrees, textSources, visibilityState] = await Promise.all([rootTreePromise, childTreesPromise,
 		includeText ? renderedTextSources(item, assertOperation) : { sources: [], incomplete: false },
 		readVisibilityState(item, assertOperation)]);
@@ -726,8 +732,8 @@ async function observation(name, item, assertOperation, payload = {}) {
 	// Missing child IDs expose depth/scan boundaries; no whole-DOM absence claim.
 	const scannedIds = filtered ? new Set(scanned.map(({ node, scopeId }) => `${scopeId}:${node.nodeId}`)) : undefined;
 	const seenBackendNodeIds = new Set();
+	const accepted = [];
 	for (const { node, scopeId } of scanned) {
-		if (!filtered && nodes.length >= MAX_AX_NODES) break;
 		if (selection && node.childIds?.some((id) => !scannedIds.has(`${scopeId}:${id}`))) selection.scanTruncated = true;
 		if (node?.ignored === true || !Number.isInteger(node?.backendDOMNodeId)) continue;
 		const scopedBackendNodeId = `${scopeId}:${node.backendDOMNodeId}`;
@@ -736,13 +742,33 @@ async function observation(name, item, assertOperation, payload = {}) {
 		const nameValue = axValue(node, "name");
 		if (!role && !nameValue) continue;
 		seenBackendNodeIds.add(scopedBackendNodeId);
-		if (selection) {
+		accepted.push({ node, scopeId, role, name: nameValue });
+	}
+	let ranking;
+	if (selection) {
+		for (const record of accepted) {
 			selection.sourceNodes += 1;
-			if (!matches(role, nameValue)) continue;
+			if (!matches(record.role, record.name)) continue;
 			if (nodes.length >= MAX_AX_NODES) { selection.matchesTruncated = true; continue; }
+			nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node) });
 		}
-		const ref = formatScopedAxRef(item.documentGeneration, scopeId, node.backendDOMNodeId);
-		nodes.push({ ref, role, name: nameValue, states: axStates(node) });
+	} else {
+		// Rank before limiting: same 600-node budget, but the viewport and the active surface
+		// are emitted first instead of whatever happens to come first in AX order. Geometry
+		// runs speculatively in parallel above and is only applied when the budget drops nodes.
+		if (accepted.length <= MAX_AX_NODES) {
+			for (const record of accepted) {
+				nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node) });
+			}
+		} else {
+			const geometry = await geometryPromise;
+			assertOperation();
+			const ranked = rankObservationCandidatesV1(accepted, geometry);
+			for (const { record } of ranked.candidates.slice(0, MAX_AX_NODES)) {
+				nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node) });
+			}
+			ranking = { ...ranked.report, emitted: Math.min(ranked.candidates.length, MAX_AX_NODES), droppedByBudget: Math.max(0, ranked.candidates.length - MAX_AX_NODES), complete: ranked.candidates.length <= MAX_AX_NODES && ranked.report.geometry === "dom-snapshot" };
+		}
 	}
 	const text = renderedTextNodes(item, textSources.sources, MAX_TEXT_NODES);
 	nodes.push(...(filtered ? text.nodes.filter((node) => matches(node.role, node.name)) : text.nodes));
@@ -752,7 +778,21 @@ async function observation(name, item, assertOperation, payload = {}) {
 		selection.scanTruncated ||= text.truncated || textSources.incomplete;
 		return { ...observationValue(name, item, tab, nodes, selection.scanTruncated || selection.matchesTruncated), selection };
 	}
-	return observationValue(name, item, tab, nodes, (rawNodes.length > MAX_AX_NODES) || text.truncated || !rootTree.ok, {}, visibilityState);
+	return observationValue(name, item, tab, nodes, (rawNodes.length > MAX_AX_NODES) || text.truncated || !rootTree.ok, {}, visibilityState, ranking);
+}
+/**
+ * Geometry for rank-before-limit: one DOMSnapshot for every laid-out node plus the viewport rect.
+ * Any failure returns undefined so the caller falls back to document order and says so.
+ */
+async function observationGeometry(item, assertOperation) {
+	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	const [snapshot, metrics] = await Promise.all([
+		valueWithinRelayDeadline(chrome.debugger.sendCommand({ tabId: item.tabId }, "DOMSnapshot.captureSnapshot", { computedStyles: [], includePaintOrder: false }), 5_000),
+		valueWithinRelayDeadline(chrome.debugger.sendCommand({ tabId: item.tabId }, "Page.getLayoutMetrics"), 2_500),
+	]);
+	if (!snapshot.ok) return undefined;
+	const viewport = metrics.ok ? viewportFromLayoutMetricsV1(metrics.value) : undefined;
+	return { rects: layoutRectsFromSnapshotV1(snapshot.value), viewport };
 }
 async function interactionReadback(name, item, assertOperation) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
