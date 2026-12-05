@@ -1,7 +1,7 @@
 // // Accessibility/rendered-text observation and the bounded interaction readback.
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
-import { operationChrome } from "./operation-chrome.js";
 import { layoutRectsFromSnapshotV1, rankObservationCandidatesV1, viewportFromLayoutMetricsV1 } from "./observation-ranking.js";
+import { operationChrome } from "./operation-chrome.js";
 import { MAX_PAGE_ALERTS, collectPageAlerts, pageAlertNodes } from "./page-alerts.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { collectRenderedText, utf8TextChunks } from "./rendered-text.js";

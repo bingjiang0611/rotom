@@ -1,6 +1,6 @@
 import { safeString, safeTabName, safeInteger, safeAgentId, browserResult, record, validateDiscoveredTabs, safeDisplayUrl, targetTab, publicTabs, validateTabs, screenshotResult } from "./tool-results.ts";
 import { BROWSER_INSPECT_OPERATIONS_V1, BROWSER_NETWORK_DEFAULT_LIMIT_V1, BROWSER_CONSOLE_DEFAULT_LIMIT_V1, BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_NAVIGATE_HISTORY_V1, canonicalBrowserUrlV1, BROWSER_OPEN_PLACEMENTS_V1, browserOriginV1, BROWSER_RELAY_TRANSFER_CAPABILITY_V1, browserChallengeWaitMsV1 } from "./browser-relay.ts";
-import { dialogBlockingV1, sanitizeBrowserObservationV1, sanitizeBrowserChallengeV1 } from "./browser-relay-sanitize.ts";
+import { dialogBlockingV1, sanitizeBrowserAftermathV1, sanitizeBrowserObservationV1, sanitizeBrowserChallengeV1 } from "./browser-relay-sanitize.ts";
 import { validateBrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
 import { leaseOriginV1 } from "./browser-lease.ts";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
@@ -89,7 +89,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		return browserResult(blocked ?? value);
 	};
 	// Cursor mutation and result construction share one synchronous publication boundary.
-	const snapshotResult = (value: unknown, limit: number, cursor?: string, challenge?: ReturnType<typeof sanitizeBrowserChallengeV1>) => {
+	const snapshotResult = (value: unknown, limit: number, cursor?: string, challenge?: ReturnType<typeof sanitizeBrowserChallengeV1>, aftermath?: ReturnType<typeof sanitizeBrowserAftermathV1>) => {
 		assertOwner();
 		const blocked = dialogBlockingV1(value);
 		if (blocked)
@@ -99,7 +99,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		textBaselines.clear();
 		// `undefined` is the cursor continuation: no fresh observation by design.
 		const page = makeSnapshotPage(value === undefined ? undefined : sanitizeBrowserObservationV1(value), limit, cursor);
-		return browserResult(challenge === undefined ? page : { ...page, challenge });
+		return browserResult({ ...page, ...(challenge === undefined ? {} : { challenge }), ...(aftermath === undefined ? {} : { aftermath }) });
 	};
 	// A suspended tab refuses before dispatching, so a refusal can arrive in place of
 	// any observation. Narrowing here keeps every caller honest: it either gets a
@@ -110,7 +110,11 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 			return { blocked };
 		// A challenge report rides on the same response; it is a separate claim about the
 		// page and is validated on its own so a malformed one cannot hide the observation.
-		return { observation: sanitizeBrowserObservationV1(value), challenge: sanitizeBrowserChallengeV1(record(value) ? value.challenge : undefined) };
+		return {
+			observation: sanitizeBrowserObservationV1(value),
+			challenge: sanitizeBrowserChallengeV1(record(value) ? value.challenge : undefined),
+			aftermath: sanitizeBrowserAftermathV1(record(value) ? value.aftermath : undefined),
+		};
 	};
 	// The wait budget is a client concern (env), sent once per document-changing request.
 	const challengeWaitMs = browserChallengeWaitMsV1();
@@ -137,7 +141,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		if ("blocked" in opened)
 			return boundedResult(opened.blocked);
 		authorizedOrigins.add(leaseOriginV1(openUrl) ?? "");
-		return snapshotResult(opened.observation, limit, undefined, opened.challenge);
+		return snapshotResult(opened.observation, limit, undefined, opened.challenge, opened.aftermath);
 	}
 	if (operation === "navigate") {
 		const navigateUrl = params.url === undefined ? undefined : canonicalBrowserUrlV1(params.url);
@@ -175,7 +179,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 			return boundedResult(moved.blocked);
 		if (navigateUrl !== undefined)
 			authorizedOrigins.add(leaseOriginV1(navigateUrl) ?? "");
-		return snapshotResult(moved.observation, limit, undefined, moved.challenge);
+		return snapshotResult(moved.observation, limit, undefined, moved.challenge, moved.aftermath);
 	}
 	if (operation === "discover") {
 		const discovered = validateDiscoveredTabs(await relayClient.request("discover", {}, { signal }));

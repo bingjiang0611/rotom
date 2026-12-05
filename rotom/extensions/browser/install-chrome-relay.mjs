@@ -82,7 +82,9 @@ class ComponentIdentityError extends Error {}
 
 async function componentFiles(base, privateFiles = false) {
 	const files = new Map(); let bytes = 0; let entries = 0;
-	async function visit(relative, depth = 0) {
+	// The count bound is a sanity limit, not a product size: modules were split so each file
+// stays reviewable, which raises the count while the byte bounds still cap the component.
+async function visit(relative, depth = 0) {
 		if (++entries > 128 || depth > 8) throw new ComponentIdentityError("browser component inventory 超限");
 		const path = join(base, relative);
 		const info = await lstat(path);
@@ -92,7 +94,7 @@ async function componentFiles(base, privateFiles = false) {
 			for (const name of (await readdir(path)).sort()) await visit(join(relative, name), depth + 1);
 			return;
 		}
-		if (!info.isFile() || info.nlink !== 1 || info.size > 2 * 1024 * 1024 || bytes + info.size > 8 * 1024 * 1024 || files.size >= 64) throw new ComponentIdentityError("browser component 文件身份或大小无效");
+		if (!info.isFile() || info.nlink !== 1 || info.size > 2 * 1024 * 1024 || bytes + info.size > 8 * 1024 * 1024 || files.size >= 96) throw new ComponentIdentityError("browser component 文件身份或大小无效");
 		const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
 		try {
 			const before = await handle.stat();

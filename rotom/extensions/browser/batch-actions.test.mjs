@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_BATCH_STEPS_V1, batchErrorOutcomeV1, batchStepOutcomeV1, batchStepSummaryV1, parseBatchActionsV1 } from "./batch-actions.ts";
+import { MAX_BATCH_STEPS_V1, batchAftermathSummaryV1, batchErrorOutcomeV1, batchStepOutcomeV1, batchStepSummaryV1, parseBatchActionsV1 } from "./batch-actions.ts";
 
 const step = (extra = {}) => ({ action: "click", targetRef: "ax_r_1_1", ...extra });
 const result = (extra = {}) => ({ kind: "browser-interaction-result", acknowledged: true, effect: {}, readback: { tabId: 7, documentGeneration: 3 }, ...extra });
@@ -69,4 +69,32 @@ test("batch：单步摘要只留证据字段，不回放整页内容", () => {
 	assert.deepEqual(summary, { index: 2, action: "click", status: "expect-unmet", acknowledged: true, actionId: "pi1_browser_action_x", dispatch: "mouse", targetChanged: true, expectation: "met", dialog: "alert", readbackDigest: "abc", url: "https://example.test/form", documentGeneration: 2 });
 	assert.equal(JSON.stringify(summary).includes("nodes"), false, "摘要不带整页节点");
 	assert.equal(batchStepSummaryV1(0, undefined, {}, "failed").action, "unknown");
+});
+
+test("batch：每步带自己的 aftermath 摘要，弹窗按名字列出", () => {
+	const step = batchStepSummaryV1(0, "click", {
+		kind: "browser-interaction-result",
+		acknowledged: true,
+		readback: { digest: "d", url: "https://shop.test/cart", documentGeneration: 2 },
+		aftermath: {
+			navigated: true,
+			url: "https://shop.test/cart",
+			httpStatus: 503,
+			errorPage: { kind: "chrome-error", url: "chrome-error://chromewebdata/" },
+			crashed: true,
+			challenge: { kind: "block", provider: "cloudflare", status: "blocked" },
+			newTabs: [{ tabId: 9, status: "adopted", tabName: "popup-1", url: "https://shop.test/pay" }, { tabId: 10, status: "needs-approval", origin: "https://other.test" }],
+		},
+	}, "ok");
+	assert.deepEqual(step.aftermath, {
+		navigated: true,
+		url: "https://shop.test/cart",
+		httpStatus: 503,
+		errorPage: "chrome-error",
+		crashed: true,
+		challenge: "blocked",
+		newTabs: [{ tabName: "popup-1", status: "adopted" }],
+	});
+	assert.equal("aftermath" in batchStepSummaryV1(1, "click", { kind: "browser-interaction-result", readback: {} }, "ok"), false, "没有 aftermath 的步骤不编造一个");
+	assert.deepEqual(batchAftermathSummaryV1({ navigated: false }), { navigated: false });
 });

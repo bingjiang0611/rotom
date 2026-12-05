@@ -87,6 +87,36 @@ export function batchErrorOutcomeV1(error: unknown) {
 }
 
 /**
+ * Per-step aftermath, narrowed to what a batch caller must act on. A batch of ten steps
+ * cannot carry ten full aftermath records; what matters is whether the step navigated,
+ * which popups it opened (by name, so the next call can reach them) and whether Chrome
+ * replaced the page with an error screen.
+ */
+export function batchAftermathSummaryV1(value: unknown) {
+	if (value === null || typeof value !== "object") return undefined;
+	const aftermath = value as Record<string, unknown>;
+	const newTabs = Array.isArray(aftermath.newTabs)
+		? aftermath.newTabs.slice(0, 8).flatMap((tab) => {
+			if (tab === null || typeof tab !== "object") return [];
+			const entry = tab as Record<string, unknown>;
+			if (typeof entry.tabName !== "string") return [];
+			return [{ tabName: entry.tabName, status: entry.status === "adopted" ? "adopted" : "needs-approval" }];
+		})
+		: [];
+	const errorPage = aftermath.errorPage !== null && typeof aftermath.errorPage === "object" ? (aftermath.errorPage as Record<string, unknown>) : undefined;
+	const challenge = aftermath.challenge !== null && typeof aftermath.challenge === "object" ? (aftermath.challenge as Record<string, unknown>) : undefined;
+	return {
+		navigated: aftermath.navigated === true,
+		...(typeof aftermath.url === "string" ? { url: aftermath.url } : {}),
+		...(typeof aftermath.httpStatus === "number" ? { httpStatus: aftermath.httpStatus } : {}),
+		...(typeof errorPage?.kind === "string" ? { errorPage: errorPage.kind } : {}),
+		...(aftermath.crashed === true ? { crashed: true } : {}),
+		...(typeof challenge?.status === "string" ? { challenge: challenge.status } : {}),
+		...(newTabs.length === 0 ? {} : { newTabs }),
+	};
+}
+
+/**
  * Compact per-step record. A batch of ten steps must not return ten full readbacks: the
  * caller only needs what changed, whether the target state moved, and the digest that ties
  * the step to the same evidence a single action would have produced.
@@ -97,6 +127,7 @@ export function batchStepSummaryV1(index: number, action: unknown, details: Reco
 	const expectation = effect.expectation === undefined || effect.expectation === null ? undefined : effect.expectation as Record<string, unknown>;
 	const dialog = effect.dialog === undefined || effect.dialog === null ? undefined : effect.dialog as Record<string, unknown>;
 	const readback = readbackObservationV1(details.readback);
+	const aftermath = batchAftermathSummaryV1(details.aftermath);
 	return {
 		index,
 		action: typeof action === "string" ? action : "unknown",
@@ -110,5 +141,6 @@ export function batchStepSummaryV1(index: number, action: unknown, details: Reco
 		...(typeof readback?.digest === "string" ? { readbackDigest: readback.digest } : {}),
 		...(typeof readback?.url === "string" ? { url: readback.url } : {}),
 		...(typeof readback?.documentGeneration === "number" ? { documentGeneration: readback.documentGeneration } : {}),
+		...(aftermath === undefined ? {} : { aftermath }),
 	};
 }

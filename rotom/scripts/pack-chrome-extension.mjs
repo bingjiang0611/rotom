@@ -14,7 +14,9 @@ import { crc32, deflateRawSync } from "node:zlib";
 
 export const STORE_ZIP_NAME_V1 = "rotom-browser-relay.zip";
 const MAX_ENTRY_BYTES = 2 * 1024 * 1024;
-const MAX_ENTRIES = 64;
+// Raised with the module split: the byte bounds still cap the package, and a reviewable
+// file count matters more than a round number.
+const MAX_ENTRIES = 96;
 // Deterministic archive: fixed timestamp and permissions, so the same sources always
 // produce the same bytes and the digest is a real artifact identity.
 const FIXED_DOS_TIME = 0;

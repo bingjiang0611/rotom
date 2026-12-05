@@ -6,6 +6,7 @@ import { sessionPrincipalFromHello, sessionPrincipalValue } from "./session-prin
 import { recordedOpenerTabId } from "./spawned-tabs.js";
 import { collectListedOwnedTabs, isMissingChromeTabError, relayUrl as safeUrl, reportableRelayUrl } from "./tab-list-status.js";
 import { DEFAULT_BROWSER_TAB_QUOTAS_V1, sanitizeBrowserTabQuotasV1 } from "./tab-quotas.js";
+import { aftermathForActionV1 } from "./relay-aftermath.js";
 import { attach, protectFromDiscard, releaseDiscardProtection } from "./relay-attach.js";
 import { dialogState, enableNetworkCapture, forgetConsoleTabV1 } from "./relay-capture.js";
 import { challengeAfterDocumentChangeV1 } from "./relay-challenge.js";
@@ -30,7 +31,7 @@ export async function handleHelloOperationV1(state, payload, assertOperation, ex
 	// Never trust the client's numbers: an unusable value falls back to the defaults.
 	state.tabQuotas = sanitizeBrowserTabQuotasV1(payload.tabQuotas) ?? { ...DEFAULT_BROWSER_TAB_QUOTAS_V1 };
 	await persistState();
-	return { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22, nonce, ...sessionPrincipalValue(state), capabilities: ["tab-control", "claim-user-tabs", "handoff-user-tabs", "agent-tab-groups", "accessibility-snapshot", "rendered-document-text", "full-document-read", "virtualized-frame-scroll", "content-coverage", "oopif-accessibility", "screenshot", "direct-interaction", "cdp-mouse", "coordinate-click", "targeted-scroll", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", "operation-deadline", "non-destructive-timeout", "in-place-recovery", "multi-client-multiplex", "cross-agent-transfer", "occlusion-hit-test", "deferred-console-capture", "bot-challenge-detection", "overlay-self-heal"] };
+	return { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce, ...sessionPrincipalValue(state), capabilities: ["tab-control", "claim-user-tabs", "handoff-user-tabs", "agent-tab-groups", "accessibility-snapshot", "rendered-document-text", "full-document-read", "virtualized-frame-scroll", "content-coverage", "oopif-accessibility", "screenshot", "direct-interaction", "cdp-mouse", "coordinate-click", "targeted-scroll", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", "operation-deadline", "non-destructive-timeout", "in-place-recovery", "multi-client-multiplex", "cross-agent-transfer", "occlusion-hit-test", "deferred-console-capture", "bot-challenge-detection", "overlay-self-heal", "action-aftermath"] };
 }
 
 export async function handleOpenOperationV1(state, payload, assertOperation, expectedEpoch, startedAt) {
@@ -81,7 +82,8 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 	const opened = await observation(name, item, assertOperation);
 	assertOperation();
 	const challenge = await challengeAfterDocumentChangeV1(item, payload, "open", startedAt, assertOperation);
-	return challenge === undefined ? opened : { ...opened, challenge };
+	const aftermath = await aftermathForActionV1({ state, item, from: item.url, generationChanged: false, spawnedTabIds: [], challenge, assertOperation });
+	return { ...opened, ...(challenge === undefined ? {} : { challenge }), aftermath };
 }
 
 export async function handleDiscoverOperationV1(state, payload, assertOperation, expectedEpoch) {

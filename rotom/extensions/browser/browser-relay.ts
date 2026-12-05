@@ -3,7 +3,7 @@
 // behaviour changed, only these helpers became importable.
 import { createHash } from "node:crypto";
 import { browserRelaySocketPathV1 as platformRelaySocketPathV1 } from "./platform-paths.mjs";
-export const BROWSER_RELAY_PROTOCOL_REVISION_V1 = 22 as const;
+export const BROWSER_RELAY_PROTOCOL_REVISION_V1 = 23 as const;
 export const BROWSER_RELAY_FULL_READ_CAPABILITY_V1 = "virtualized-frame-scroll" as const;
 export const BROWSER_RELAY_MULTI_CLIENT_CAPABILITY_V1 = "multi-client-multiplex" as const;
 export const BROWSER_RELAY_COORDINATE_CLICK_CAPABILITY_V1 = "coordinate-click" as const;

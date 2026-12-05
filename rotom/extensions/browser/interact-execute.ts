@@ -222,7 +222,7 @@ export async function executeBrowserInteractionV1(pi: ExtensionAPI, runtime: Bro
 		assertOwner();
 		pi.appendEntry(BROWSER_INTERACTION_AUDIT_ENTRY, { schemaVersion: 1, kind: "rotom-browser-interaction-terminal", actionId, status: "ok", actionAcknowledged: true, businessOutcome: "unverified", ...(confirmation === undefined ? {} : { confirmation }), ...(expectationOutcome ? { expectationOutcome } : {}), ...(typeof targetChanged === "boolean" || targetChanged === null ? { targetChanged } : {}), readbackDigest: result.readback.digest, timestamp: new Date().toISOString() });
 		const readback = makeSnapshotPage(sanitizeBrowserObservationV1(compactInteractionReadback(result.readback, textBaselines.get(result.readback.tabId))), Number.MAX_SAFE_INTEGER);
-		const output = browserResult({ kind: "browser-interaction-result", actionId, acknowledged: true, businessOutcome: "unverified", ...(result.effect ? { effect: result.effect } : {}), readback });
+		const output = browserResult({ kind: "browser-interaction-result", actionId, acknowledged: true, businessOutcome: "unverified", ...(result.effect ? { effect: result.effect } : {}), ...(result.aftermath ? { aftermath: result.aftermath } : {}), readback });
 		// Cache only text already delivered in a single result, after all
 		// ownership/size checks. Never persist page content or cache deltas.
 		textBaselines.delete(result.readback.tabId);

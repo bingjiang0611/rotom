@@ -8,7 +8,7 @@ import { extensionDir, extensionId } from "./chrome-test-paths.mjs";
 test("Chrome MV3 manifest 固定 identity 且不申请 cookie/script/host 权限", async () => {
 	const manifest = JSON.parse(await readFile(join(extensionDir, "manifest.json"), "utf8"));
 	assert.equal(manifest.manifest_version, 3);
-	assert.equal(manifest.version, "0.13.0");
+	assert.equal(manifest.version, "0.14.0");
 	const digest = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest().subarray(0, 16);
 	const derived = [...digest].flatMap((byte) => [byte >> 4, byte & 15]).map((nibble) => String.fromCharCode(97 + nibble)).join("");
 	assert.equal(derived, extensionId);
@@ -41,7 +41,8 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /chrome\.debugger\.getTargets\(\)/u);
 	assert.match(worker, /candidate\.id === item\.targetId/u);
 	assert.match(worker, /state\.epoch !== expectedEpoch/u);
-	assert.match(worker, /protocolRevision: 22/u);
+	assert.match(worker, /protocolRevision: 23/u);
+	assert.match(worker, /"action-aftermath"/u, "hello 声明 aftermath 能力，客户端才能按能力而不是按版本判断");
 	assert.match(worker, /"snapshot-query"/u);
 	assert.match(worker, /"targeted-keypress"/u);
 	assert.match(worker, /"virtualized-frame-scroll"/u);
@@ -103,7 +104,9 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /Page\.navigateToHistoryEntry/u);
 	assert.match(worker, /Page\.reload/u);
 	assert.match(worker, /resetTransferredItemV1\(item\);|item\.documentGeneration = Number\.isSafeInteger\(item\.documentGeneration\)/u);
-	assert.equal(worker.match(/assertTabQuotaAllowed\(state, itemOriginV1\(url\)\);/gu).length, 2, "open 与 claim 都要计入配额");
+	// open, claim and popup adoption each occupy a slot: a popup that skipped the quota would
+	// let one page open limits' worth of tabs.
+	assert.equal(worker.match(/assertTabQuotaAllowed\(state, itemOriginV1\(url\)\);/gu).length, 3, "open、claim 与弹窗归属都要计入配额");
 	assert.match(worker, /sanitizeBrowserTabQuotasV1\(payload\.tabQuotas\) \?\? \{ \.\.\.DEFAULT_BROWSER_TAB_QUOTAS_V1 \}/u);
 	assert.match(worker, /sessionStateKeyV3\(state\.sessionId\)/u, "持久化必须按 session 分 key");
 	assert.doesNotMatch(worker, /browserRelayStateV2: \{/u, "不得再写单文档 V2 状态");

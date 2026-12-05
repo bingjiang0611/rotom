@@ -8,6 +8,7 @@ import { evaluateInteractionExpectation, interactionTargetChange, parseInteracti
 import { operationChrome } from "./operation-chrome.js";
 import { relayOperationDeadlineMs } from "./relay-deadline.js";
 import { relayUrl as safeUrl } from "./tab-list-status.js";
+import { aftermathForActionV1 } from "./relay-aftermath.js";
 import { attach, selfHealForeignOverlayV1 } from "./relay-attach.js";
 import { dialogState } from "./relay-capture.js";
 import { challengeProbeOnlyV1 } from "./relay-challenge.js";
@@ -19,7 +20,7 @@ import { interactionTarget } from "./relay-interaction-target.js";
 import { INTERACTION_SETTLE_MS, INTERACTION_SETTLE_POLL_MS } from "./relay-limits.js";
 import { boundedInteractionReadback, observationValue } from "./relay-observation.js";
 import { safeString } from "./relay-shared.js";
-import { itemOriginV1, sessionOwningTabId } from "./relay-state.js";
+import { itemOriginV1, sessionOwningTabId, spawnedTabOpeners } from "./relay-state.js";
 import { assertOwnedWithin } from "./relay-tabs.js";
 
 export async function performInteraction(name, item, payload, assertOperation = () => undefined) {
@@ -71,6 +72,7 @@ export async function performInteraction(name, item, payload, assertOperation = 
 		if (disabled !== undefined) throw new Error(disabled);
 	}
 	// A new document invalidates the generation; a challenge probe only runs if it changed.
+	const urlBefore = item.url;
 	const generationBefore = item.documentGeneration;
 	let healedForeignOverlay = false;
 	let effect;
@@ -175,6 +177,17 @@ export async function performInteraction(name, item, payload, assertOperation = 
 	const finalEffect = effect === undefined && challenge === undefined
 		? undefined
 		: { ...(effect ?? {}), ...(challenge === undefined ? {} : { challenge }) };
+	const state = sessionOwningTabId(item.tabId);
+	const aftermath = state === undefined ? undefined : await aftermathForActionV1({
+		state,
+		item,
+		from: urlBefore,
+		generationChanged: item.documentGeneration !== generationBefore,
+		spawnedTabIds: [...spawnedTabOpeners].filter(([, opener]) => opener === item.tabId).map(([tabId]) => tabId),
+		allowedOrigins: payload.allowedOrigins,
+		challenge,
+		assertOperation,
+	});
 	return {
 		schemaVersion: 1,
 		kind: "rotom-browser-interaction-result",
@@ -182,6 +195,7 @@ export async function performInteraction(name, item, payload, assertOperation = 
 		action: target.action,
 		acknowledged: true,
 		...(finalEffect === undefined ? {} : { effect: finalEffect }),
+		...(aftermath === undefined ? {} : { aftermath }),
 		readback,
 	};
 }

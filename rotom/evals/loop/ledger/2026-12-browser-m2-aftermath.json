@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-browser-m2-aftermath",
+		"date": "2026-12-04",
+		"title": "Report what an interaction caused in the same result, and adopt the popups it opened instead of asking the model to rediscover them",
+		"hypothesis": "The expensive part of driving a page is not the click, it is finding out afterwards what the click did: whether the document changed, which URL the redirect chain ended on, whether Chrome swapped in its own error screen, which popup the form opened and under what name it is reachable. Today that costs a second `snapshot` call plus a `discover`/`claim` round trip, and a popup opened by an owned tab is invisible until the model notices it. A structured, bounded aftermath attached to the same result removes the extra call, and auto-attributing popups inside the existing quota and lease rules keeps the capability lease honest.",
+		"change": "mechanism",
+		"measurement": "L1 only: `rotom/extensions/browser/*.test.mjs *.test.ts` 361/361 (`--test-concurrency=1`), including new colocated suites `aftermath.test.mjs` (5, pure aftermath/naming/error-page rules) and `aftermath-v1.test.ts` (4, client validation) plus one new `batch-actions.test.mjs` case (per-step aftermath summary); `rotom/scripts/pack-chrome-extension.test.mjs` 5/5; `rotom/bin/check-personal` exit 0 (642/642 plus 99/99); `rotom/evals` `check:quality` 40/40 and `typecheck` clean. No L2/L3: no real popup, redirect chain or Chrome error page was driven in a live browser.",
+		"result": "`interact` (single action and every batch step), `navigate` and `open` now carry `aftermath`: `navigated`/`from`/`url`, `httpStatus` and `redirects` when network metadata capture is on, `errorPage` for Chrome's own error screen, `dialog`, `crashed`, `challenge`, and `newTabs`. Fields the relay did not observe are omitted, never reported as `0`. A popup opened by an owned tab is adopted as `popup-N` in the same session under the existing tab quota; a child agent gets it only when the popup origin is in the action's `allowedOrigins`, otherwise the entry says `needs-approval` with the origin and no lease is granted. The relay hello revision moved to 23 with a new `action-aftermath` capability and the extension manifest to 0.14.0; the client treats a missing `aftermath` as not-reported, never as nothing-happened. The component file-count bound moved from 64 to 96 with a dated rationale because the module split raised the count while the byte bounds still cap the package. Not verified: real popup timing (a `window.open` that navigates after the action returns), redirect counts under a live network capture, and whether `popup-N` collides with names the model expects.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]

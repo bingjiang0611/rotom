@@ -2,8 +2,10 @@
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
 import { operationChrome } from "./operation-chrome.js";
 import { relayUrl as safeUrl } from "./tab-list-status.js";
+import { aftermathForActionV1 } from "./relay-aftermath.js";
 import { attach } from "./relay-attach.js";
 import { challengeAfterDocumentChangeV1 } from "./relay-challenge.js";
+import { sessionOwningTabId } from "./relay-state.js";
 import { assertOwnedWithin, waitForTab } from "./relay-tabs.js";
 
 export async function navigationDestinationV1(debuggee, payload) {
@@ -43,6 +45,7 @@ export async function navigateOwned(name, item, payload, assertOperation, starte
 	// Bump here, and record the destination before dispatching, so tabs.onUpdated does not
 	// count the same navigation a second time. Refs and coordinates from the old document
 	// are invalid from this point on; reload changes no URL and needs our own bump.
+	const urlBefore = item.url;
 	item.documentGeneration = Number.isSafeInteger(item.documentGeneration) && item.documentGeneration > 0 ? item.documentGeneration + 1 : 2;
 	invalidateCoordinateObservation(item);
 	item.url = destination.url;
@@ -56,7 +59,9 @@ export async function navigateOwned(name, item, payload, assertOperation, starte
 		const settled = await waitForTab(name, item, { status: "complete", timeoutMs }, assertOperation);
 		assertOperation();
 		const challenge = await challengeAfterDocumentChangeV1(item, payload, "navigate", startedAt, assertOperation);
-		return challenge === undefined ? settled : { ...settled, challenge };
+		const state = sessionOwningTabId(item.tabId);
+		const aftermath = state === undefined ? undefined : await aftermathForActionV1({ state, item, from: urlBefore, generationChanged: true, spawnedTabIds: [], challenge, assertOperation });
+		return { ...settled, ...(challenge === undefined ? {} : { challenge }), ...(aftermath === undefined ? {} : { aftermath }) };
 	}
 	catch (error) {
 		// The command was accepted; a slow page is a timeout, not a refusal.

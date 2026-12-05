@@ -38,7 +38,7 @@ test("relay client 绑定 session/generation 并拒绝错误 response", async (t
 					socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: false, error: `password=fixture\u0000${"x".repeat(2_000)}` })}\n`);
 					continue;
 				}
-				const result = request.operation === "hello" ? { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] } : { operation: request.operation };
+				const result = request.operation === "hello" ? { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] } : { operation: request.operation };
 				socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true, result })}\n`);
 			}
 		});
@@ -76,7 +76,7 @@ test("relay client hello 携带 browser principal，并从环境变量解析子 
 				const request = JSON.parse(line);
 				if (request.operation === "hello") hellos.push(request.payload);
 				// `echoFields: false` models an extension that predates principals.
-				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22,
+				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23,
 					nonce: request.payload.nonce,
 					...(echoFields ? { agentId: reportedPrincipal?.agentId ?? request.payload.agentId, rootSessionId: reportedPrincipal?.rootSessionId ?? request.payload.rootSessionId } : {}),
 					capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] };
@@ -152,7 +152,7 @@ test("client 只对 transfer 要求 cross-agent-transfer 能力，旧扩展仍�
 				const newline = buffer.indexOf("\n"); if (newline < 0) break;
 				const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1); if (!line) continue;
 				const request = JSON.parse(line);
-				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", ...extraCapabilities] };
+				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", ...extraCapabilities] };
 				socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true, result })}\n`);
 			}
 		});
@@ -189,7 +189,7 @@ test("relay client 遇到 protocol 14 busy 时明确要求重载而不等待接�
 					socket.end(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: false, error: "browser relay busy; another operation is active" })}\n`);
 					continue;
 				}
-				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] };
+				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] };
 				socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true, result })}\n`);
 			}
 		});

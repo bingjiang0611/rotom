@@ -29,7 +29,7 @@ async function chunkFixture(t: any, script: (request: any, socket: any) => void)
 
 function readyFrame(request: any) {
 	return { schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true,
-		result: { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22, nonce: request.payload.nonce,
+		result: { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce,
 			capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] } };
 }
 
@@ -49,7 +49,7 @@ test("relay client 单个请求超时或 abort 只失败自己，不关闭共享
 				const request = JSON.parse(line);
 				seen.push(request);
 				if (request.operation === "hello") {
-					socket.write(frame(request, { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 22, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] }));
+					socket.write(frame(request, { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] }));
 					continue;
 				}
 				// `slow` is never answered: the caller times out or aborts it.

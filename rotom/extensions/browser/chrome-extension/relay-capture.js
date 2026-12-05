@@ -86,13 +86,16 @@ export const dragInterceptionByTabId = new Map();
 export function recordNetworkEvent(tabId, method, params) {
 	if (method === "Network.requestWillBeSent") {
 		if (typeof params?.requestId === "string" && Number.isFinite(params?.timestamp)) networkStartTimestamps.set(params.requestId, params.timestamp);
-		networkCapture.started(tabId, {
+		const entry = networkCapture.started(tabId, {
 			requestId: params?.requestId,
 			url: typeof params?.request?.url === "string" ? safeUrl(params.request.url) : "",
 			method: params?.request?.method,
 			resourceType: params?.type,
 			at: Date.now(),
 		});
+		// A redirect arrives as its own request; the flag is what lets aftermath count them
+		// without a second probe. Still metadata only: no header or body is read.
+		if (entry && params?.redirectResponse !== undefined) entry.redirected = true;
 		return;
 	}
 	if (method === "Network.responseReceived") {
