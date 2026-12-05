@@ -30,7 +30,9 @@ test("browser relay：prompt/schema 合同与预算保持稳定", async () => {
 		// name format and the fact that its refs start fresh cannot be left to the schema.
 		// +82 bytes for the `placement` open value (T6): an agent window is a placement,
 		// not a second open operation, so it is one clause in the existing open line.
-		assert.ok(browserGuidelineBytes <= 3_835, `Browser guideline budget regressed: ${browserGuidelineBytes}`);
+		// +149 bytes for the pre-dispatch hit-test rule: a refusal the model cannot explain
+		// would read as a broken click, and `force` is the only way past it.
+		assert.ok(browserGuidelineBytes <= 3_990, `Browser guideline budget regressed: ${browserGuidelineBytes}`);
 		// The `placement` enum adds 71 schema bytes (T6) without a second parameter.
 		// `navigate` (T12) adds one operation value plus `history: back|forward|reload`,
 		// and widens the `url` line to say it also serves navigate: +138 bytes, still far
@@ -45,7 +47,10 @@ test("browser relay：prompt/schema 合同与预算保持稳定", async () => {
 		// +1 989, measured 6 855. That is the price of documenting each step honestly instead
 		// of leaving the fields undocumented; the guideline text is unchanged, so the M3
 		// footprint stays well inside its 30% budget.
-		assert.ok(browserSchemaBytes <= 6_950, `Browser schema budget regressed: ${browserSchemaBytes}`);
+		// `force` adds one boolean to the single call and to the repeated batch step schema
+		// (+235 bytes): the escape hatch from the hit-test must be documented where it is
+		// accepted, not in prose.
+		assert.ok(browserSchemaBytes <= 7_200, `Browser schema budget regressed: ${browserSchemaBytes}`);
 		// `action` is no longer schema-required because `actions` can replace it; the local
 		// check rejects a call that carries neither (covered below).
 		assert.equal(interact.parameters.properties.action.type, "string");

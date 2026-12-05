@@ -108,7 +108,7 @@ export async function createBrowserIntegrationFixture() {
 	};
 	const browser = await loadExtensionFromFactory(createBrowserRelayExtensionV1({
 		async connectRelay() { closed = false; return relay; },
-		openArtifactStore: async () => (await import("./browser-relay.ts")).BrowserArtifactStoreV1.open(),
+		openArtifactStore: async () => (await import("./browser-relay-artifacts.ts")).BrowserArtifactStoreV1.open(),
 	}), workspace, undefined, loaded.runtime, join(process.cwd(), "rotom/extensions/browser"));
 	const session = SessionManager.inMemory(workspace);
 	session.appendMessage({ role: "user", content: [{ type: "text", text: "inspect" }], timestamp: Date.now() });

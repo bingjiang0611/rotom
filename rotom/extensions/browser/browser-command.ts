@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { type BrowserCommandDependenciesV1 } from "./browser-dependencies.ts";
 import { homedir } from "node:os";
-import { browserRelaySocketPathV1, BrowserRelayClientV1, BROWSER_INSPECT_TOOL_V1, BrowserRelayUnavailableErrorV1 } from "./browser-relay.ts";
+import { browserRelaySocketPathV1, BROWSER_INSPECT_TOOL_V1 } from "./browser-relay.ts";
+import { BrowserRelayClientV1, BrowserRelayUnavailableErrorV1 } from "./browser-relay-client.ts";
 import { lstat, realpath } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";

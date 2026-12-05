@@ -1,5 +1,7 @@
 import { safeString, safeTabName, safeInteger, safeAgentId, browserResult, record, validateDiscoveredTabs, safeDisplayUrl, targetTab, publicTabs, validateTabs, screenshotResult } from "./tool-results.ts";
-import { BROWSER_INSPECT_OPERATIONS_V1, BROWSER_NETWORK_DEFAULT_LIMIT_V1, BROWSER_CONSOLE_DEFAULT_LIMIT_V1, BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_NAVIGATE_HISTORY_V1, canonicalBrowserUrlV1, dialogBlockingV1, sanitizeBrowserObservationV1, BROWSER_OPEN_PLACEMENTS_V1, browserOriginV1, BROWSER_RELAY_TRANSFER_CAPABILITY_V1, validateBrowserScreenshotV1 } from "./browser-relay.ts";
+import { BROWSER_INSPECT_OPERATIONS_V1, BROWSER_NETWORK_DEFAULT_LIMIT_V1, BROWSER_CONSOLE_DEFAULT_LIMIT_V1, BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_NAVIGATE_HISTORY_V1, canonicalBrowserUrlV1, BROWSER_OPEN_PLACEMENTS_V1, browserOriginV1, BROWSER_RELAY_TRANSFER_CAPABILITY_V1, browserChallengeWaitMsV1 } from "./browser-relay.ts";
+import { dialogBlockingV1, sanitizeBrowserObservationV1, sanitizeBrowserChallengeV1 } from "./browser-relay-sanitize.ts";
+import { validateBrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
 import { leaseOriginV1 } from "./browser-lease.ts";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
 import { policyOriginV1 } from "./browser-policy.ts";
@@ -87,7 +89,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		return browserResult(blocked ?? value);
 	};
 	// Cursor mutation and result construction share one synchronous publication boundary.
-	const snapshotResult = (value: unknown, limit: number, cursor?: string) => {
+	const snapshotResult = (value: unknown, limit: number, cursor?: string, challenge?: ReturnType<typeof sanitizeBrowserChallengeV1>) => {
 		assertOwner();
 		const blocked = dialogBlockingV1(value);
 		if (blocked)
@@ -96,15 +98,22 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		// reached the model. Start the next interaction with a full readback.
 		textBaselines.clear();
 		// `undefined` is the cursor continuation: no fresh observation by design.
-		return browserResult(makeSnapshotPage(value === undefined ? undefined : sanitizeBrowserObservationV1(value), limit, cursor));
+		const page = makeSnapshotPage(value === undefined ? undefined : sanitizeBrowserObservationV1(value), limit, cursor);
+		return browserResult(challenge === undefined ? page : { ...page, challenge });
 	};
 	// A suspended tab refuses before dispatching, so a refusal can arrive in place of
 	// any observation. Narrowing here keeps every caller honest: it either gets a
 	// validated observation or the structured refusal, never a schema error.
 	const readOutcome = (value: unknown) => {
 		const blocked = dialogBlockingV1(value);
-		return blocked === undefined ? { observation: sanitizeBrowserObservationV1(value) } : { blocked };
+		if (blocked !== undefined)
+			return { blocked };
+		// A challenge report rides on the same response; it is a separate claim about the
+		// page and is validated on its own so a malformed one cannot hide the observation.
+		return { observation: sanitizeBrowserObservationV1(value), challenge: sanitizeBrowserChallengeV1(record(value) ? value.challenge : undefined) };
 	};
+	// The wait budget is a client concern (env), sent once per document-changing request.
+	const challengeWaitMs = browserChallengeWaitMsV1();
 	if (["recover", "close", "handoff"].includes(operation))
 		textBaselines.clear();
 	const pagedObservation = operation === "snapshot" || operation === "snapshot_visible" || operation === "read_full";
@@ -124,11 +133,11 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		const policyDenied = await policyDenial(relayClient, "interact", leaseOriginV1(openUrl));
 		if (policyDenied)
 			return policyDenied;
-		const opened = readOutcome(await relayClient.request("open", { tabName, url: openUrl, ...(placement === undefined ? {} : { placement }) }, { signal }));
+		const opened = readOutcome(await relayClient.request("open", { tabName, url: openUrl, ...(placement === undefined ? {} : { placement }), ...(challengeWaitMs === undefined ? {} : { challengeWaitMs }) }, { signal }));
 		if ("blocked" in opened)
 			return boundedResult(opened.blocked);
 		authorizedOrigins.add(leaseOriginV1(openUrl) ?? "");
-		return snapshotResult(opened.observation, limit);
+		return snapshotResult(opened.observation, limit, undefined, opened.challenge);
 	}
 	if (operation === "navigate") {
 		const navigateUrl = params.url === undefined ? undefined : canonicalBrowserUrlV1(params.url);
@@ -152,6 +161,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 			...target,
 			timeoutMs: params.timeoutMs === undefined ? undefined : safeInteger(params.timeoutMs, "timeoutMs", 0, 300000),
 			...(leaseOrigins === undefined ? {} : { allowedOrigins: leaseOrigins }),
+			...(challengeWaitMs === undefined ? {} : { challengeWaitMs }),
 		}, { signal, timeoutMs: relayClientTimeoutMs("navigate", { timeoutMs: params.timeoutMs }) });
 		// History navigation is resolved inside the relay; the lease decision comes back
 		// as a refusal instead of an observation, and nothing was dispatched.
@@ -165,7 +175,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 			return boundedResult(moved.blocked);
 		if (navigateUrl !== undefined)
 			authorizedOrigins.add(leaseOriginV1(navigateUrl) ?? "");
-		return snapshotResult(moved.observation, limit);
+		return snapshotResult(moved.observation, limit, undefined, moved.challenge);
 	}
 	if (operation === "discover") {
 		const discovered = validateDiscoveredTabs(await relayClient.request("discover", {}, { signal }));

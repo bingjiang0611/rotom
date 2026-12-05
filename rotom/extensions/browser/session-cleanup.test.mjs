@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { extensionSourceV1 } from "./extension-source.mjs";
 import { test } from "node:test";
 import { resolve } from "node:path";
 import { uniqueTransferredNameV1 } from "./chrome-extension/agent-transfer.js";
 import { sessionCleanupPlanV1 } from "./chrome-extension/session-cleanup.js";
 
-const worker = await readFile(resolve("rotom/extensions/browser/chrome-extension/service-worker.js"), "utf8");
+const worker = await extensionSourceV1(resolve("rotom/extensions/browser/chrome-extension"));
 
 const opened = { tabId: 1, ownership: "agent" };
 const claimed = { tabId: 2, ownership: "claimed" };

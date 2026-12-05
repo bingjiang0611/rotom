@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-browser-m1-resilience",
+		"date": "2026-12-04",
+		"title": "Make ref-bound browser writes refuse a covered point instead of clicking whatever is on top, and stop paying for console/devtools instrumentation nobody asked for",
+		"hypothesis": "Four failure modes on a real daily browser are mechanical, not model-quality problems: (1) an overlay (toast, sticky bar, password-manager popover) covering the ref's dispatch point makes a click land on the wrong element while the relay still reports success; (2) `Runtime.enable`/`Log.enable` and a `Runtime.enable`-gated main-world evaluate materialize every execution context and console channel on every attach; (3) a bot-challenge page reads as an empty or wrong page; (4) a password-manager extension intercepting debugger commands detaches the tab and loses the rest of the session. Each should become an explicit, cheap, pre-dispatch check with an honest refusal or a self-heal, not a silent wrong write.",
+		"change": "mechanism",
+		"measurement": "L1 only: `rotom/extensions/browser/*.test.{ts,mjs}` 335/335 (`--test-concurrency=1`), including the new colocated suites `hit-test.test.mjs` (5), `challenge-detect.test.mjs` (7), `extension-overlay.test.mjs` (4), `devtools-main-world.test.mjs` (4) and `browser-challenge.test.ts` (3); `rotom/scripts/pack-chrome-extension.test.mjs` 5/5; `rotom/bin/check-personal` exit 0 (619/619 plus 99/99 Goal-source tests); the `.rotom.10`/`.rotom.12` notices drift it exposed was pre-existing and is fixed in b7096951; `rotom/evals` `check:quality` 40/40 and `typecheck` clean. No L2/L3: the extension was not reloaded in a real Chrome and no live challenge page, password-manager overlay or occluded target was exercised.",
+		"result": "`click`/`dblclick`/`right_click`/`hover`/`type` (and every batch step) hit-test the exact dispatch point before writing: descendants, ancestors and `pointer-events: none` wrappers still count as the target, a real side-branch occluder is retried 3 times and then refused with its role/label/summary and coordinates while nothing is dispatched, and `force: true` is the only way past it. Console capture moved from `open` to the first `console` call, so `captureSince` reports the real start; main-world `evaluate` no longer needs `Runtime.enable`. Bot challenges are classified into `non-interactive` (waited out inside the remaining deadline, `cleared` + final URL/title), `interactive` (stop, ask a human) and `block` (report `blocked`, do not retry), with a validated kind/status matrix on the client. A foreign-extension debugger detach removes the known password-manager overlays and re-attaches the same tab once without replaying the failed write. Not verified: real Chrome behaviour of all four, and whether 3 attempts 150 ms apart outlast common fade-out overlays.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]

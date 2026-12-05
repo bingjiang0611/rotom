@@ -9,7 +9,7 @@
 export const MAX_BATCH_STEPS_V1 = 10;
 
 /** Fields that belong to one action and may appear inside `actions[]`. */
-const ACTION_FIELDS_V1 = ["action", "targetRef", "key", "modifiers", "dropRef", "paths", "accept", "promptText", "x", "y", "observationEpoch", "text", "replace", "option", "expect", "direction", "amount"] as const;
+const ACTION_FIELDS_V1 = ["action", "targetRef", "key", "modifiers", "dropRef", "paths", "accept", "promptText", "x", "y", "observationEpoch", "text", "replace", "option", "expect", "direction", "amount", "force"] as const;
 /** Fields that address the tool, not one action; a batch may not repeat them per step. */
 const REQUEST_FIELDS_V1 = ["operation", "tabName", "actions", "limit", "cursor", "level", "pattern", "sinceCursor", "failedOnly", "resourceType", "status", "timeoutMs", "url", "history", "placement", "tabId", "toAgentId", "text", "role"];
 

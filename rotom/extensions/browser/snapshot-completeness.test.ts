@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sanitizeBrowserObservationV1 } from "./browser-relay.ts";
+import { sanitizeBrowserObservationV1 } from "./browser-relay-sanitize.ts";
 
 // The relay keeps its own cap private; probe it by growing the page until the model view stops.
 const MAX_MODEL_NODES = 1_000;

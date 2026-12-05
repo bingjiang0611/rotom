@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { resolve } from "node:path";
+import { extensionSourceV1 } from "./extension-source.mjs";
 import { createMergedSessionWriter, isSessionStateKeyV3, LEGACY_SESSION_STATE_KEY_V1, LEGACY_SESSION_STATE_KEY_V2, legacyV1Sessions, legacyV2Sessions, serializeSessionStateV3, SESSION_STATE_KEY_PREFIX_V3, sessionStateKeyV3 } from "./chrome-extension/session-persistence.js";
 
-const worker = await readFile(resolve("rotom/extensions/browser/chrome-extension/service-worker.js"), "utf8");
+const worker = await extensionSourceV1(resolve("rotom/extensions/browser/chrome-extension"));
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const sessionState = (sessionId, tabs = {}) => ({
@@ -51,7 +51,7 @@ test("序列化覆盖 SW restore 读取的每个字段，重命名不会静默�
 		name: "docs", tabId: 11, targetId: "target-9", documentGeneration: 4,
 		url: "https://example.test/x", status: "loading", ownership: "claimed",
 	}]);
-	const worker = await readFile(resolve("rotom/extensions/browser/chrome-extension/service-worker.js"), "utf8");
+	const worker = await extensionSourceV1(resolve("rotom/extensions/browser/chrome-extension"));
 	for (const field of ["stored.sessionId", "stored.currentTabName", "stored.tabs", "candidate.name", "candidate.tabId", "candidate.targetId", "candidate.documentGeneration", "candidate.url", "candidate.status", "candidate.ownership"]) {
 		assert.equal(worker.includes(field), true, `restore 读取的 ${field} 必须在序列化里存在`);
 	}

@@ -16,7 +16,7 @@ test("/browser: explicit commands, local-only diagnostics, cancellation and owne
 		"@earendil-works/pi-coding-agent": join(piDist, "index.js"),
 	} });
 	const { createBrowserRelayExtensionV1 } = await jiti.import(join(process.cwd(), "rotom/extensions/browser/index.ts")) as any;
-	const { BrowserRelayUnavailableErrorV1 } = await jiti.import(join(process.cwd(), "rotom/extensions/browser/browser-relay.ts")) as any;
+	const { BrowserRelayUnavailableErrorV1 } = await jiti.import(join(process.cwd(), "rotom/extensions/browser/browser-relay-client.ts")) as any;
 	async function fixture(overrides: Record<string, unknown> = {}, realIO = false) {
 		const commands = new Map<string, any>(), handlers = new Map<string, any>();
 		const notices: string[] = [], messages: Array<{ text: string; options: unknown }> = [], calls: string[] = [];

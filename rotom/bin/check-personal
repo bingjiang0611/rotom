@@ -65,6 +65,10 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/browser/network-buffer.test.mjs \
 	rotom/extensions/browser/key-table.test.mjs \
 	rotom/extensions/browser/pointer-events.test.mjs \
+	rotom/extensions/browser/hit-test.test.mjs \
+	rotom/extensions/browser/challenge-detect.test.mjs \
+	rotom/extensions/browser/extension-overlay.test.mjs \
+	rotom/extensions/browser/devtools-main-world.test.mjs \
 	rotom/extensions/browser/upload-guard.test.mjs \
 	rotom/extensions/browser/fuzz-boundary.test.mjs \
 	rotom/extensions/browser/observation-ranking.test.mjs \
@@ -113,6 +117,9 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/browser/artifact-ownership.test.ts \
 	rotom/extensions/browser/runtime-ownership.test.ts \
 	rotom/extensions/browser/ownership.test.mjs \
+	rotom/extensions/browser/snapshot-query.test.mjs \
+	rotom/extensions/browser/keypress-evidence.test.mjs \
+	rotom/extensions/browser/lifecycle-evidence.test.mjs \
 	rotom/extensions/coding-policy/index.test.ts \
 	rotom/extensions/coding-policy/receipts.test.ts \
 	rotom/extensions/coding-policy/repair-hints.test.ts \

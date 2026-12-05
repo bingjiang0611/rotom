@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { extensionSourceV1, operationHandlerV1 } from "./extension-source.mjs";
 import { test } from "node:test";
 import { resolve } from "node:path";
 import { resetTransferredItemV1, transferTargetSessionV1, transferredTabNameV1 } from "./chrome-extension/agent-transfer.js";
@@ -7,7 +7,7 @@ import { coordinateViewport, mintCoordinateObservation, validateCoordinateBindin
 import { formatScopedAxRef, parseScopedAxRef } from "./chrome-extension/scoped-ax-ref.js";
 import { forgetSpawnedTab, MAX_SPAWNED_TAB_LINKS, recordedOpenerTabId, rememberSpawnedTab } from "./chrome-extension/spawned-tabs.js";
 
-const worker = await readFile(resolve("rotom/extensions/browser/chrome-extension/service-worker.js"), "utf8");
+const worker = await extensionSourceV1(resolve("rotom/extensions/browser/chrome-extension"));
 
 const session = (agentId, rootSessionId, tabs = []) => ({ agentId, rootSessionId, tabsByName: new Map(tabs.map((name, index) => [name, { tabId: index + 1, documentGeneration: 1, ownership: "agent" }])) });
 
@@ -65,18 +65,18 @@ test("弹窗归属记录有界，并在 tab 关闭时清理", () => {
 });
 
 test("service worker 侧接线：discover/claim 隔离另一个 session，并暴露 transfer 能力", () => {
-	const discoverBlock = worker.match(/if \(operation === "discover"\) \{[\s\S]*?\n\t\}/u)?.[0] ?? "";
+	const discoverBlock = operationHandlerV1(worker, "handleDiscoverOperationV1");
 	assert.match(discoverBlock, /ownedIds = new Set\(\[\.\.\.allSessionItems\(\)/u, "discover 必须排除所有 relay session 已拥有的 tab");
 	assert.match(discoverBlock, /const openerTabId = recordedOpenerTabId\(spawnedTabOpeners, tab\);/u, "opener 必须优先用 relay 自己记录的相关性");
 	assert.match(discoverBlock, /openerOwnedByYou: sessionOwnsTabId\(state, openerTabId\)/u, "由自己的 tab 打开的新 tab 才标 openerOwnedByYou");
 
-	const claimBlock = worker.match(/if \(operation === "claim"\) \{[\s\S]*?\n\t\}/u)?.[0] ?? "";
+	const claimBlock = operationHandlerV1(worker, "handleClaimOperationV1");
 	assert.match(claimBlock, /tab already owned by another relay session/u, "claim 别人的 tab 必须拒绝");
 	assert.doesNotMatch(claimBlock, /findSessionItemByTabId[\s\S]*?tabName/u, "claim 的拒绝信息不得带出对方 tabName");
 	assert.match(claimBlock, /openerOwner !== undefined && openerOwner !== state/u, "只有 opener 属于另一个 session 时才拒绝 claim");
 	assert.match(claimBlock, /only its opener may claim it/u, "其他 session 打开的弹窗只能由 opener 的拥有者 claim");
 
-	const transferBlock = worker.match(/if \(operation === "transfer"\) \{[\s\S]*?\n\t\}/u)?.[0] ?? "";
+	const transferBlock = operationHandlerV1(worker, "handleTransferOperationV1");
 	assert.match(transferBlock, /transferTargetSessionV1\(sessionStates\.values\(\), \{ rootSessionId: state\.rootSessionId, toAgentId: payload\.toAgentId \}\)/u);
 	assert.match(transferBlock, /resetTransferredItemV1\(item\)/u);
 	assert.match(transferBlock, /state\.tabsByName\.delete\(name\)[\s\S]*?target\.tabsByName\.set\(nextName, item\)/u, "移交是一次移动，不能同时留在两边");

@@ -8,7 +8,8 @@ import { safeTabName, safeString, targetTab, browserResult, record, writeExportF
 import { join } from "node:path";
 import { leaseOriginV1 } from "./browser-lease.ts";
 import { policyOriginV1 } from "./browser-policy.ts";
-import { browserActionDigestV1, browserOriginV1, dialogBlockingV1 } from "./browser-relay.ts";
+import { browserActionDigestV1, browserOriginV1 } from "./browser-relay.ts";
+import { dialogBlockingV1 } from "./browser-relay-sanitize.ts";
 import { sensitiveAutoApprovedV1, SENSITIVE_CONFIRM_ENV_V1 } from "./sensitive-actions.ts";
 import { randomUUID } from "node:crypto";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";

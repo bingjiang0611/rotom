@@ -1,0 +1,187 @@
+// // `interact` coordinator: origin re-check, sensitive-target gate, target resolution, the
+// // dialog race, settle/change readback and the final result shape. The per-action dispatch
+// // lives in relay-interaction-mouse.js / relay-interaction-input.js.
+import { raceDispatchAgainstDialog } from "./dispatch-race.js";
+import { foreignExtensionInterventionV1 } from "./extension-overlay.js";
+import { hitTestRefusalForTargetStateV1, hitTestRequiredV1 } from "./hit-test.js";
+import { evaluateInteractionExpectation, interactionTargetChange, parseInteractionExpectation } from "./interaction-target-state.js";
+import { operationChrome } from "./operation-chrome.js";
+import { relayOperationDeadlineMs } from "./relay-deadline.js";
+import { relayUrl as safeUrl } from "./tab-list-status.js";
+import { attach, selfHealForeignOverlayV1 } from "./relay-attach.js";
+import { dialogState } from "./relay-capture.js";
+import { challengeProbeOnlyV1 } from "./relay-challenge.js";
+import { interactionSensitivity, interactionTargetObjectId, interactionTargetState } from "./relay-dispatch.js";
+import { handleInteractionDialogV1 } from "./relay-interaction-dialog.js";
+import { dispatchKeypressActionV1, dispatchScrollActionV1, dispatchSelectActionV1, dispatchTypeActionV1, dispatchUploadActionV1 } from "./relay-interaction-input.js";
+import { dispatchClickActionV1, dispatchDragActionV1, dispatchPointerActionV1 } from "./relay-interaction-mouse.js";
+import { interactionTarget } from "./relay-interaction-target.js";
+import { INTERACTION_SETTLE_MS, INTERACTION_SETTLE_POLL_MS } from "./relay-limits.js";
+import { boundedInteractionReadback, observationValue } from "./relay-observation.js";
+import { safeString } from "./relay-shared.js";
+import { itemOriginV1, sessionOwningTabId } from "./relay-state.js";
+import { assertOwnedWithin } from "./relay-tabs.js";
+
+export async function performInteraction(name, item, payload, assertOperation = () => undefined) {
+
+	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	const assertOwned = (item) => assertOwnedWithin(item, assertOperation);
+	assertOperation();
+	await attach(item, assertOperation);
+	await assertOwned(item);
+	assertOperation();
+	if (payload.action === "dialog") return handleInteractionDialogV1(name, item, payload, assertOperation);
+
+	// Re-check the tab's origin immediately before dispatching a write. The caller's
+	// authorized set is what the policy layer granted; if a server-side redirect moved the
+	// tab somewhere else, that origin was never authorized and the write must not happen.
+	if (payload.action !== "scroll" && payload.allowedOrigins !== undefined) {
+		if (!Array.isArray(payload.allowedOrigins) || payload.allowedOrigins.some((origin) => typeof origin !== "string")) throw new Error("interaction allowedOrigins invalid");
+		const tab = await chrome.tabs.get(item.tabId);
+		assertOperation();
+		const currentUrl = safeUrl(tab.url);
+		const currentOrigin = itemOriginV1(currentUrl);
+		if (currentOrigin === undefined || !payload.allowedOrigins.includes(currentOrigin)) {
+			return { schemaVersion: 1, kind: "needs-approval", tabName: name, origin: currentOrigin ?? "", capability: "interact", reason: "origin" };
+		}
+	}
+	if (payload.allowDownload !== undefined) {
+		const owner = sessionOwningTabId(item.tabId);
+		if (owner) owner.allowDownload = payload.allowDownload === true;
+	}
+	const target = await interactionTarget(name, item, payload, assertOperation);
+	assertOperation();
+	if (payload.force !== undefined && typeof payload.force !== "boolean") throw new Error("interaction force invalid");
+	const force = payload.force === true;
+	// A sensitive target is refused before anything is dispatched: Pi asks the user and
+	// re-sends the same action with `confirmed: true`. The label never leaves the worker.
+	const sensitive = payload.action === "scroll" ? undefined : await interactionSensitivity(target, assertOperation);
+	if (sensitive !== undefined && payload.confirmed !== true) {
+		return { schemaVersion: 1, kind: "needs-confirmation", tabName: name, origin: itemOriginV1(safeUrl(item.url)) ?? "", capability: "interact", ...sensitive };
+	}
+	const expectation = parseInteractionExpectation(payload.expect);
+	if (expectation && (target.action === "scroll" || target.coordinate === true)) throw new Error("interaction expect requires a targetRef click, type, select, or keypress");
+	const stateObjectId = target.action === "scroll" ? undefined : await interactionTargetObjectId(target, assertOperation);
+	const stateBefore = await interactionTargetState(target.debuggee, stateObjectId, assertOperation);
+	assertOperation();
+	// Visible, enabled and not covered are checked here, before any write. A covered point
+	// is a clean refusal because nothing was dispatched; `force: true` is the escape hatch.
+	if (!force && hitTestRequiredV1(target.action, false)) {
+		const disabled = hitTestRefusalForTargetStateV1(stateBefore);
+		if (disabled !== undefined) throw new Error(disabled);
+	}
+	// A new document invalidates the generation; a challenge probe only runs if it changed.
+	const generationBefore = item.documentGeneration;
+	let healedForeignOverlay = false;
+	let effect;
+	// A dialog suspends the renderer, so the input command that triggers one never
+	// resolves: the release waits for the page to resume. Race the whole dispatch against
+	// dialog detection so the caller learns about the dialog instead of timing out.
+	const dispatchAction = async () => {
+		const ctx = { target, item, payload, stateObjectId, chrome, assertOwned, assertOperation, force };
+		const produced = target.action === "click" ? await dispatchClickActionV1(ctx)
+			: target.action === "hover" || target.action === "dblclick" || target.action === "right_click" ? await dispatchPointerActionV1(ctx)
+			: target.action === "drag" ? await dispatchDragActionV1(ctx)
+			: target.action === "upload" ? await dispatchUploadActionV1(ctx)
+			: target.action === "keypress" ? await dispatchKeypressActionV1(ctx)
+			: target.action === "type" ? await dispatchTypeActionV1(ctx)
+			: target.action === "select" ? await dispatchSelectActionV1(ctx)
+			: await dispatchScrollActionV1(ctx);
+		if (produced !== undefined) effect = produced;
+	};
+	// A dialog suspends the page, so the dispatch cannot finish while one is open: watch for
+	// it during the dispatch. "No dialog yet" is not a completion — answering settled there
+	// would return before the action finished, release the tab lock under it, and drop the
+	// action's own effect fields. A dispatch that outlives the operation deadline is
+	// reported as a timeout, which the client turns into unknown, never into success.
+	const raced = await raceDispatchAgainstDialog({
+		dispatch: async () => {
+			try { return await dispatchAction(); }
+			catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				// A foreign extension (a password manager's injected frame) can take the debugger
+				// session down mid-command. Heal at most once per interaction: remove only its
+				// overlays and re-attach the same tab. The write is never replayed, so what
+				// reached the page stays unknown.
+				if (healedForeignOverlay || !foreignExtensionInterventionV1(message)) throw error;
+				healedForeignOverlay = true;
+				const cleaned = await selfHealForeignOverlayV1(item, assertOperation);
+				throw new Error(`${message}; removed ${cleaned?.removed ?? 0} third-party extension overlay(s) and re-attached the tab once. The write was not replayed: this action's outcome is unknown, re-check the page read-only before deciding anything.`);
+			}
+		},
+		dialog: () => dialogState.get(item.tabId),
+		deadlineMs: relayOperationDeadlineMs("interact", payload),
+		pollMs: INTERACTION_SETTLE_POLL_MS,
+	});
+	if (raced.timedOut !== undefined) throw new Error("browser interaction dispatch timeout: 动作仍在执行，结果 unknown");
+	if (raced.dialog !== undefined) {
+		await assertOwned(item);
+		const tab = await chrome.tabs.get(item.tabId);
+		assertOperation();
+		return {
+			schemaVersion: 1,
+			kind: "rotom-browser-interaction-result",
+			actionId: safeString(payload.actionId, "actionId", 128),
+			action: target.action,
+			acknowledged: true,
+			effect: { ...(effect ?? {}), dispatchSettled: false, dialogOpened: true, dialog: { type: raced.dialog.type, message: raced.dialog.message, ...(raced.dialog.sensitive ? { sensitive: true } : {}) } },
+			// The tree is unreadable while suspended: explicitly empty, not stale.
+			readback: observationValue(name, item, tab, [], true),
+		};
+	}
+	if (target.action !== "scroll") {
+		let stateAfter;
+		if (expectation !== undefined) {
+			// An expectation is a claim about the final state, so it keeps the whole
+			// window: a field that reverts itself only reads as unmet at the end.
+			await new Promise((resolve) => setTimeout(resolve, INTERACTION_SETTLE_MS));
+			assertOperation();
+			stateAfter = await interactionTargetState(target.debuggee, stateObjectId, assertOperation);
+		} else {
+			const settleStartedAt = Date.now();
+			stateAfter = await interactionTargetState(target.debuggee, stateObjectId, assertOperation);
+			// An unobservable target never changes, so waiting the rest of the window only
+			// delays the answer.
+			while (stateAfter !== undefined && !interactionTargetChange(stateBefore, stateAfter).changed && Date.now() - settleStartedAt < INTERACTION_SETTLE_MS) {
+				await new Promise((resolve) => setTimeout(resolve, INTERACTION_SETTLE_POLL_MS));
+				assertOperation();
+				stateAfter = await interactionTargetState(target.debuggee, stateObjectId, assertOperation);
+			}
+		}
+		assertOperation();
+		const change = interactionTargetChange(stateBefore, stateAfter);
+		const expectationResult = evaluateInteractionExpectation(expectation, stateAfter);
+		effect = {
+			...(effect ?? {}),
+			target: { observed: stateAfter !== undefined, changed: change.changed, ...(change.transitions.length ? { transitions: change.transitions } : {}) },
+			...(expectationResult ? { expectation: expectationResult } : {}),
+		};
+	}
+	assertOperation();
+	let readback;
+	try { readback = await boundedInteractionReadback(name, item, assertOperation); }
+	catch {
+		const tab = await chrome.tabs.get(item.tabId);
+		assertOperation();
+		readback = observationValue(name, item, tab, [], true);
+	}
+	assertOperation();
+	// Only a document change can be a challenge; probing every click would cost a page read
+	// for an answer that cannot have changed.
+	const challenge = item.documentGeneration !== generationBefore ? await challengeProbeOnlyV1(item, assertOperation) : undefined;
+	assertOperation();
+	// A challenge rides inside the effect: that is the part of an interaction result the
+	// client validates leaf by leaf, so it cannot be silently dropped on the way to the model.
+	const finalEffect = effect === undefined && challenge === undefined
+		? undefined
+		: { ...(effect ?? {}), ...(challenge === undefined ? {} : { challenge }) };
+	return {
+		schemaVersion: 1,
+		kind: "rotom-browser-interaction-result",
+		actionId: safeString(payload.actionId, "actionId", 128),
+		action: target.action,
+		acknowledged: true,
+		...(finalEffect === undefined ? {} : { effect: finalEffect }),
+		readback,
+	};
+}

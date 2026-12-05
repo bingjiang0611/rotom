@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extensionSourceV1, operationHandlerV1 } from "./extension-source.mjs";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { extensionDir, extensionId } from "./chrome-test-paths.mjs";
 test("Chrome MV3 manifest 固定 identity 且不申请 cookie/script/host 权限", async () => {
 	const manifest = JSON.parse(await readFile(join(extensionDir, "manifest.json"), "utf8"));
 	assert.equal(manifest.manifest_version, 3);
-	assert.equal(manifest.version, "0.12.0");
+	assert.equal(manifest.version, "0.13.0");
 	const digest = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest().subarray(0, 16);
 	const derived = [...digest].flatMap((byte) => [byte >> 4, byte & 15]).map((nibble) => String.fromCharCode(97 + nibble)).join("");
 	assert.equal(derived, extensionId);
@@ -18,7 +19,7 @@ test("Chrome MV3 manifest 固定 identity 且不申请 cookie/script/host 权限
 	assert.equal(Object.hasOwn(manifest, "content_scripts"), false);
 });
 test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () => {
-	const worker = await readFile(join(extensionDir, "service-worker.js"), "utf8");
+	const worker = await extensionSourceV1(extensionDir);
 	const scrollTarget = await readFile(join(extensionDir, "interaction-scroll-target.js"), "utf8");
 	const tabListStatus = await readFile(join(extensionDir, "tab-list-status.js"), "utf8");
 	const extensionSource = `${worker}\n${scrollTarget}\n${tabListStatus}`;
@@ -40,7 +41,7 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /chrome\.debugger\.getTargets\(\)/u);
 	assert.match(worker, /candidate\.id === item\.targetId/u);
 	assert.match(worker, /state\.epoch !== expectedEpoch/u);
-	assert.match(worker, /protocolRevision: 21/u);
+	assert.match(worker, /protocolRevision: 22/u);
 	assert.match(worker, /"snapshot-query"/u);
 	assert.match(worker, /"targeted-keypress"/u);
 	assert.match(worker, /"virtualized-frame-scroll"/u);
@@ -55,10 +56,13 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	// navigate must resolve history through CDP, respect the client lease origins and
 	// bump the document generation before dispatching anything.
 	assert.match(worker, /operation === "navigate"/u);
-	// Console: capture enabled on open, claimed tabs lazily, and every buffer dropped
-	// when the tab goes away so `captureSince` never lies.
-	assert.match(worker, /await enableConsoleCapture\(item, assertOperation\);/u);
-	assert.equal(worker.match(/Runtime\.enable/u)?.length >= 1, true);
+	// Console: capture is enabled by the first `console` call for every tab (agent-owned or
+	// claimed), never by `open`/`attach`, and every buffer is dropped when the tab goes away
+	// so `captureSince` never lies. The single enable site is the console operation.
+	assert.equal(worker.match(/await enableConsoleCapture\(item, assertOperation\);/gu)?.length, 1);
+	assert.match(operationHandlerV1(worker, "handleConsoleOperationV1"), /await enableConsoleCapture\(item, assertOperation\);/u, "console 操作是唯一的捕获启用点");
+	assert.doesNotMatch(operationHandlerV1(worker, "handleOpenOperationV1"), /enableConsoleCapture/u, "open 不再启用 console 捕获");
+	assert.match(worker, /Runtime\.enable/u);
 	assert.match(worker, /Log\.enable/u);
 	assert.match(worker, /Runtime\.consoleAPICalled/u);
 	assert.match(worker, /Runtime\.exceptionThrown/u);
@@ -91,8 +95,9 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	// input.insertText (lowercase) belongs to the `type` action; the keypress path must
 	// never call it. Only one call site exists, and it is guarded by action === "type".
 	assert.equal((worker.match(/Input\.insertText/gu) ?? []).length, 1);
-	// `type` is the only path that inserts text, and it is not the keypress branch.
-	assert.ok(worker.indexOf('target.action === "type"') < worker.indexOf("Input.insertText"));
+	// `type` is the only path that inserts text, and it focuses the target first.
+	const typeBlock = worker.slice(worker.indexOf("export async function dispatchTypeActionV1("));
+	assert.ok(typeBlock.indexOf("DOM.focus") < typeBlock.indexOf("Input.insertText"), "type 必须先聚焦目标再插入文本");
 	assert.equal(worker.includes("windowsVirtualKeyCode: keyCode"), false);
 	assert.match(worker, /Page\.getNavigationHistory/u);
 	assert.match(worker, /Page\.navigateToHistoryEntry/u);
@@ -131,7 +136,7 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /interaction expect requires a targetRef click, type, select, or keypress/u, "坐标点击与整页滚动不得声称目标级期望已满足");
 	assert.match(worker, /await attach\(item, assertOperation\);[\s\S]*?const target = await interactionTarget/u, "timeout detach 后必须先重新 attach 再解析交互目标");
 	assert.match(worker, /item\.attached === true && item\.detached !== true && target\.attached === true/u, "缓存 attached 状态不得绕过 Chrome 实际 debugger 状态核验");
-	const recoverBlock = worker.match(/if \(operation === "recover"\) \{[\s\S]*?\n\t\}/u)?.[0] ?? "";
+	const recoverBlock = operationHandlerV1(worker, "handleRecoverOperationV1");
 	assert.match(recoverBlock, /const \{ name, item \} = owned\(state, payload\.tabName\)[\s\S]*?await attach\(item, assertOperation\)/u, "recover 必须只对原标签原地重新 attach");
 	assert.match(recoverBlock, /tabs: \[target\]/u, "recover 只能回读目标标签");
 	assert.doesNotMatch(recoverBlock, /handleOperation\(state, "tabs"/u, "recover 不得进入会清理其他标签的全局 tabs 路径");
@@ -151,7 +156,7 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /DOM\.scrollIntoViewIfNeeded[\s\S]*?CLICK_REVEAL_WAIT_MS/u, "视口外的点击目标必须先通过后台 CDP 滚入可见区域");
 	assert.match(worker, /dispatchPoint\(target\.debuggee, target\.parsed\.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation\)/u, "click 几何查询必须有短 deadline、自动 reveal 且禁止中心点降级");
 	assert.match(worker, /async function withFocusEmulation[\s\S]*?enabled: true[\s\S]*?finally[\s\S]*?enabled: false/u, "后台 CDP Input 必须临时模拟 focus，且派发后恢复");
-	assert.match(worker, /if \(target\.action === "click"\)[\s\S]*?withFocusEmulation\(target\.debuggee/u, "后台 click 必须使用 focus emulation");
+	assert.match(worker.slice(worker.indexOf("export async function dispatchClickActionV1(")), /withFocusEmulation\(target\.debuggee/u, "后台 click 必须使用 focus emulation");
 	assert.match(worker, /const wheel = await withFocusEmulation\(target\.debuggee/u, "后台 scroll 必须使用 focus emulation");
 	assert.doesNotMatch(worker, /Page\.bringToFront/u, "后台 click 不得通过 CDP 抢占窗口前台");
 	assert.match(worker, /if \(dispatchError\) throw dispatchError/u, "滚轮命令的即时 CDP 错误不能伪装成已派发");
@@ -167,4 +172,27 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /DOM\.getNodeForLocation/u, "坐标 fallback 必须在 CDP mouse dispatch 前执行 DOM hit-test");
 	assert.match(worker, /coordinate screenshot observation epoch is stale|validateCoordinateBinding/u, "坐标 fallback 必须绑定最新 screenshot epoch");
 	assert.doesNotMatch(worker, /assertBackgroundOwned|inputType === "password"|one-time-code|popupAttempted|interaction popup was blocked/u);
+	// Occlusion hit-test (M1): every point action goes through the shared check, the check is
+	// retried a bounded number of times, and `force` is the only way to skip it.
+	assert.match(worker, /hitTestRequiredV1\(target\.action, force\)/u);
+	assert.match(worker, /await clearDispatchPointV1\(target\.debuggee, point, target\.parsed\.backendNodeId, assertOperation\)/u, "ref 绑定的点按动作必须 hit-test 自己的派发点");
+	assert.match(worker, /await hitTestTargetWithinV1\(target\.debuggee, target\.parsed\.backendNodeId, assertOperation\)/u, "type 必须先确认目标可见且未被遮挡");
+	assert.match(worker, /const force = payload\.force === true;/u, "force 默认为 false，只有显式 true 才跳过遮挡检测");
+	assert.match(worker, /for \(let attempt = 1; attempt <= HIT_TEST_MAX_ATTEMPTS_V1; attempt \+= 1\)/u, "短暂遮挡只允许有界重试");
+	assert.match(worker, /throw new Error\(occlusionRefusalV1\(verdict\.occluder, point\)\)/u, "持续遮挡必须是干净拒绝，不能进入 unknown");
+	// Deferred console + main-world evaluate (M1): no Runtime.enable just to evaluate.
+	assert.match(worker, /evaluateInMainWorldV1\(\{/u, "main world evaluate 必须走隔离世界取 document 的固定序列");
+	assert.match(worker, /worldName: mainWorldNameV1\(\)/u, "每次 evaluate 使用随机世界名");
+	assert.doesNotMatch(worker.match(/const called = await command\("Runtime\.callFunctionOn"[\s\S]*?\n\t\}/u)?.[0] ?? "", /Runtime\.enable/u);
+	// Bot challenge (M1): probe after a document change, wait only for a self-clearing shield.
+	assert.match(worker, /challengeFactsV1\.toString\(\)/u, "挑战探测只允许扩展内置的固定函数");
+	assert.match(worker, /await challengeAfterDocumentChangeV1\(item, payload, "open", startedAt, assertOperation\)/u, "open 后必须探测挑战页");
+	assert.match(worker, /await challengeAfterDocumentChangeV1\(item, payload, "navigate", startedAt, assertOperation\)/u, "navigate 后必须探测挑战页");
+	assert.match(worker, /const challenge = item\.documentGeneration !== generationBefore \? await challengeProbeOnlyV1\(item, assertOperation\) : undefined;/u, "交互只在文档变更后探测挑战页");
+	assert.match(worker, /const budget = Math\.max\(0, Math\.min\(waitBudget, remaining\)\)/u, "自清等待不得超过 operation deadline");
+	// Third-party overlay self-heal (M1): matched errors only, one re-attach, no replay.
+	assert.match(worker, /foreignExtensionInterventionV1\(message\)/u);
+	assert.match(worker, /removePasswordManagerOverlaysV1\.toString\(\)/u, "只允许扩展内置的固定清理函数");
+	assert.equal((worker.match(/await selfHealForeignOverlayV1\(item, assertOperation\)/gu) ?? []).length, 1, "每次交互最多自愈一次");
+	assert.match(worker, /The write was not replayed/u, "自愈后不得重放已派发写操作");
 });

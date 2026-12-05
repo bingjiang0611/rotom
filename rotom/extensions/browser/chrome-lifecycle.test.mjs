@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
+import { extensionSourceV1, operationHandlerV1 } from "./extension-source.mjs";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { sessionPrincipalFromHello, DEFAULT_AGENT_ID, restoredSessionPrincipal, isMainAgentPrincipal, sessionPrincipalValue } from "./chrome-extension/session-principal.js";
 import { extensionDir, root, restoreState_block } from "./chrome-test-paths.mjs";
 test("Chrome MV3 worker 隔离 session ownership、持久化与 native host 路由", async () => {
-	const worker = await readFile(join(extensionDir, "service-worker.js"), "utf8");
+	const worker = await extensionSourceV1(extensionDir);
 	const nativeHost = await readFile(join(root, "native-host.mjs"), "utf8");
 	// tab 激活只能当作「用户焦点」信号进 focusCoordinator，不得再当作归属证据。
 	assert.equal(worker.split("chrome.tabs.onActivated").length - 1, 1);
 	assert.match(worker, /chrome\.tabs\.onActivated\.addListener\(\(info\) => \{ focusCoordinator\.recordActivation/u);
 	assert.match(worker, /closeOwnedIdentity\(state, name, tab\.id, item, assertOperation\)/u);
-	const tabsBlock = worker.match(/if \(operation === "tabs"\) \{[\s\S]*?return \{ schemaVersion: 1, kind: "rotom-browser-tabs", \.\.\.sessionPrincipalValue\(state\), tabs: withDialogs \};\n\t\}/u)?.[0] ?? "";
+	const tabsBlock = operationHandlerV1(worker, "handleTabsOperationV1");
 	assert.match(tabsBlock, /collectListedOwnedTabs/u, "tabs 必须通过可故障注入的非破坏 collector 降级状态");
 	assert.match(tabsBlock, /sessionPrincipalValue\(state\)/u, "tabs 结果必须带当前 session 的 agentId/rootSessionId");
 	// tabs 是弹窗期间唯一能看到「哪个 tab 被阻塞」的只读出口。
 	assert.match(tabsBlock, /dialogState\.get\(tab\.tabId\)/u, "tabs 必须带当前弹窗状态");
-	const principalBlock = worker.match(/if \(operation === "hello"\) \{[\s\S]*?capabilities:/u)?.[0] ?? "";
+	const principalBlock = operationHandlerV1(worker, "handleHelloOperationV1");
 	assert.match(principalBlock, /sessionPrincipalFromHello\(payload, state\.sessionId\)/u, "hello 必须校验并记录 browser principal");
 	assert.match(principalBlock, /await persistState\(\)/u, "principal 必须在 hello 时落盘，SW 重启后仍能归属 agent");
 	// The serialized shape moved to session-persistence.js (one key per session).

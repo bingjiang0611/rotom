@@ -14,7 +14,7 @@ test("Relay-first launch gate: local evidence, one attempt, no replay or stale p
 		"@earendil-works/pi-coding-agent": join(piDist, "index.js"),
 	} });
 	const { createBrowserRelayExtensionV1 } = await jiti.import(join(process.cwd(), "rotom/extensions/browser/index.ts")) as any;
-	const { BrowserRelayUnavailableErrorV1 } = await jiti.import(join(process.cwd(), "rotom/extensions/browser/browser-relay.ts")) as any;
+	const { BrowserRelayUnavailableErrorV1 } = await jiti.import(join(process.cwd(), "rotom/extensions/browser/browser-relay-client.ts")) as any;
 	const unavailable = () => new BrowserRelayUnavailableErrorV1(new Error("fixture missing socket"));
 	async function fixture() {
 		const tools = new Map<string, any>(), handlers = new Map<string, any>();

@@ -1,4 +1,7 @@
-import { type BrowserObservationV1, BrowserRelayClientV1, BrowserArtifactStoreV1, BrowserRelayUnavailableErrorV1, BROWSER_INSPECT_TOOL_V1, BROWSER_INTERACT_TOOL_V1 } from "./browser-relay.ts";
+import { BROWSER_INSPECT_TOOL_V1, BROWSER_INTERACT_TOOL_V1 } from "./browser-relay.ts";
+import { type BrowserObservationV1 } from "./browser-relay-sanitize.ts";
+import { BrowserArtifactStoreV1 } from "./browser-relay-artifacts.ts";
+import { BrowserRelayClientV1, BrowserRelayUnavailableErrorV1 } from "./browser-relay-client.ts";
 import { observationTextBaseline } from "./chrome-extension/interaction-observation.js";
 import { type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { BROWSER_INTERACTION_AUDIT_ENTRY, MAX_RESULT_BYTES, MAX_SNAPSHOT_CURSORS } from "./tool-contract.ts";

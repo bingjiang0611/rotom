@@ -1,4 +1,5 @@
-import { BrowserRelayClientV1, BrowserArtifactStoreV1 } from "./browser-relay.ts";
+import { BrowserArtifactStoreV1 } from "./browser-relay-artifacts.ts";
+import { BrowserRelayClientV1 } from "./browser-relay-client.ts";
 export interface BrowserCommandDependenciesV1 {
 	platform: NodeJS.Platform;
 	runInstaller(operation: "install" | "status", signal: AbortSignal, browser?: string): Promise<unknown>;

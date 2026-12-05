@@ -53,6 +53,10 @@ export const REFERENCE_CONTEXT_FOOTPRINT_V1 = {
 // and normalized schema bytes are unchanged on all three.
 const CONTEXT_LAYERS_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 823, activeToolGuidelineBytes: 249 };
 export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
+	// Browser M1 (protocol revision 22) adds the `force` escape hatch to the single call and
+	// to the repeated batch step schema, plus the one hit-test guideline the model needs to
+	// read a clean refusal instead of a broken click: +318 normalized schema bytes and +164
+	// guideline bytes, measured on the default deferred surface.
 	// Four stable Goal schemas, including optional continuation and the optional
 	// needs_user_decision blocker field. Measured by real SDK smoke, including the
 	// shared Browser expectation enum and operation parameter requirements; static
@@ -66,26 +70,29 @@ export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// schema for batches (T19), then +12 for the `downloads` operation value (T22), all in
 	// browser-parallel M3/M4. Guidelines stay effectively flat: every one of these
 	// operations is described by its schema, not by prose.
-	activeToolSchemaBytes: 31_720,
-	activeToolGuidelineBytes: 9_689,
+	activeToolSchemaBytes: 32_038,
+	activeToolGuidelineBytes: 9_853,
 	schemaPathNormalization: "Codemode documentation path -> <pi-docs>/codemode.md; current measurements remain raw bytes",
 	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser/Computer Use, the four stable Goal schemas, Context Layers, and search_tools active while deferring Computer Use administration, Subagent and Browser Devtools. Visible Goal schemas do not authorize Goal execution without an active Goal. Guideline bytes include the product's observe_ui/read_text/act_ui/wait_for/search_ui contract guidelines, which state the real per-call focus scope, condition combinations, observe-first requirement, untrusted status of observed screen text, structured-interface-first routing, and the dispatch-versus-effect evidence ladder of the Computer Use package, plus the browser relay's ref-bound Enter/Tab/Escape keypress, target-state/page-alert evidence and no-replay boundary for unknown writes. Includes Relay-first launch_browser fallback metadata, HTTP-only local-page guidance, isolated-login disclosure and pre-dispatch/no-replay boundaries; measured static bytes are not provider tokens.",
 };
 
 export const FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	activeToolCount: 33,
-	activeToolSchemaBytes: 48_359,
-	activeToolGuidelineBytes: 11_605,
+	activeToolSchemaBytes: 48_686,
+	activeToolGuidelineBytes: 11_769,
 	schemaPathNormalization: CURRENT_RUNTIME_CONTEXT_CONTRACT_V1.schemaPathNormalization,
 	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for retained product tools, including the four stable Goal schemas and Context Layers. This contract is for an unscoped maintenance load; Measured with the Browser keypress schema, Relay-first isolated-browser fallback metadata and compact descriptions, after removing the enterprise platform extensions and bundled skills; the default deferred surface routes Computer Use administration, Subagent and Browser Devtools on demand. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
 };
 
 // Measured with pi-subagents .4: product-owned descriptions/guidelines replace
 // inherited metadata; scoped schemas omit unavailable fields. Not token savings.
+// The scoped surface still could not be re-measured locally this round (its owned marker
+// lives in a per-uid temp path), so the browser M1 delta is carried from the directly
+// measured full surface: the browser tool text is identical on both.
 export const SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	...FULL_TOOL_CONTEXT_CONTRACT_V1,
-	activeToolSchemaBytes: 47_583,
-	activeToolGuidelineBytes: 12_240,
+	activeToolSchemaBytes: 47_910,
+	activeToolGuidelineBytes: 12_404,
 	note: "Full startup surface under the product owned-process-groups-v2 Subagent scope, with four stable Goal schemas. Static bytes, not provider tokens.",
 };
 

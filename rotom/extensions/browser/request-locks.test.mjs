@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { extensionSourceV1 } from "./extension-source.mjs";
 import { test } from "node:test";
 import { resolve } from "node:path";
 import { createSessionLockV1, createTabLocksV1, isSessionScopedOperationV1, SESSION_SCOPED_OPERATIONS_V1, tabLockKeyV1 } from "./chrome-extension/request-locks.js";
 
-const worker = await readFile(resolve("rotom/extensions/browser/chrome-extension/service-worker.js"), "utf8");
+const worker = await extensionSourceV1(resolve("rotom/extensions/browser/chrome-extension"));
 const tick = () => new Promise((resolveTick) => setTimeout(resolveTick, 0));
 
 test("session 锁让不同 tab 的只读操作重叠，结构性操作独占", async () => {

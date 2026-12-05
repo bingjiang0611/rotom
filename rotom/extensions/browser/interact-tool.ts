@@ -22,6 +22,7 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 			"Prefer targetRef from the latest snapshot_visible. Plain-page scroll may omit it; nested lists, panels, or iframes must pass a visible descendant ref for the nearest scroll container.",
 			"Unchanged text may be omitted (omittedUnchangedTextNodes/textBaselineEpoch). acknowledged proves dispatch, not business success. scroll dispatchSettled=false is deadline ambiguity; moved=false: no measured movement. Unknown writes may have executed: recover/snapshot are read-only checks, never re-dispatch. Do not loop; at most one snapshot_visible.",
 			"Judge page-alert nodes and effect.target; changed=null is unknown, not unchanged. Optional expect (checked|expanded|selected|disabled|connected|focused|valid=true|false, value=empty|nonempty) needs a targetRef click, type, select, or keypress; met is target evidence, not business success.",
+			"click/dblclick/right_click/hover/type hit-test the dispatch point: a covered target refuses cleanly with the occluder (nothing dispatched); force: true skips it.",
 		],
 		parameters: Type.Object({
 			operation: StringEnum(BROWSER_INTERACT_OPERATIONS_V1),
@@ -45,6 +46,7 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 				expect: Type.Optional(StringEnum(INTERACTION_EXPECTATIONS)),
 				direction: Type.Optional(StringEnum(["up", "down"] as const)),
 				amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 100000 })),
+				force: Type.Optional(Type.Boolean({ description: "Skip the pre-dispatch occlusion check. Only for a target a dialog-free overlay permanently covers." })),
 			}, { additionalProperties: false }), { minItems: 1, maxItems: MAX_BATCH_STEPS_V1, description: "Batch: up to 10 sequential actions on one tab. Stops at the first failure, unknown outcome, navigation, blocking dialog or unmet expect. Mutually exclusive with `action`." })),
 			key: Type.Optional(StringEnum(BROWSER_INTERACTION_KEYS_V1)),
 			modifiers: Type.Optional(Type.Array(StringEnum(BROWSER_INTERACTION_MODIFIERS_V1), { maxItems: 4, description: "keypress only: modifier keys held for this key." })),
@@ -62,6 +64,7 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 			expect: Type.Optional(StringEnum(INTERACTION_EXPECTATIONS, { description: "Target-state check for a ref-bound action, not navigation or arbitrary text. A met check does not prove business completion." })),
 			direction: Type.Optional(StringEnum(["up", "down"] as const)),
 			amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 100000 })),
+			force: Type.Optional(Type.Boolean({ description: "Skip the pre-dispatch occlusion check. A covered target refuses cleanly (nothing dispatched) instead of clicking whatever is on top." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(toolCallId, rawParams, signal, _onUpdate, ctx) {

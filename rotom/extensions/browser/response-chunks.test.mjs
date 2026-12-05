@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
+import { extensionSourceV1 } from "./extension-source.mjs";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { RESPONSE_CHUNK_CODE_UNITS, RESPONSE_CHUNK_THRESHOLD_BYTES, responseChunksV1, responseFramesV1, sha256HexV1 } from "./chrome-extension/response-chunks.js";
@@ -48,7 +48,7 @@ test("超过传输上限的响应在发送前就失败", async () => {
 });
 
 test("service worker 对 ok 响应走分块发送，不直接 post", async () => {
-	const source = await readFile(join(import.meta.dirname, "chrome-extension/service-worker.js"), "utf8");
+	const source = await extensionSourceV1(join(import.meta.dirname, "chrome-extension"));
 	assert.match(source, /await postResponse\(\{ schemaVersion: 1, kind: "response", [^)]*ok: true, result \}\)/u);
 	assert.equal(source.includes("native message too large"), true, "单帧上限仍是最后一道检查");
 	assert.match(source, /Math\.ceil\(captured\.data\.length \* 3 \/ 4\) > MAX_SCREENSHOT_BYTES/u, "截图传输上限按解码后字节算");

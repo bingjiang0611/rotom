@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { extensionSourceV1 } from "./extension-source.mjs";
 import { join } from "node:path";
 import test from "node:test";
 import { raceDispatchAgainstDialog } from "./chrome-extension/dispatch-race.js";
@@ -77,7 +77,7 @@ test("dispatch race: 派发失败时把原始错误抛给调用方", async () =>
 });
 
 test("service worker 用 dispatch-race，旧的自带超时轮询不再存在", async () => {
-	const worker = await readFile(join(import.meta.dirname, "chrome-extension/service-worker.js"), "utf8");
+	const worker = await extensionSourceV1(join(import.meta.dirname, "chrome-extension"));
 	assert.match(worker, /raceDispatchAgainstDialog\(\{/u);
 	assert.match(worker, /if \(raced\.timedOut !== undefined\) throw new Error\("browser interaction dispatch timeout/u);
 	// The removed code returned `{ settled: true }` after 120 × 25 ms without waiting.
