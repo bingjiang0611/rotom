@@ -13,7 +13,8 @@ import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { itemOriginV1 } from "./relay-state.js";
 
 /** Framing commands (frame tree, world creation, cleanup) are quick and must not hang. */
-const COMMAND_WAIT_MS = 4_000;
+export const CARD_COMMAND_WAIT_MS_V1 = 4_000;
+const COMMAND_WAIT_MS = CARD_COMMAND_WAIT_MS_V1;
 /**
  * Installations are capped, not fixed: a login flow can bounce through OAuth and 2FA in
  * several documents before the human actually sees the card.
@@ -22,7 +23,7 @@ const MAX_CARD_INSTALLATIONS = 8;
 /** After a navigation, wait at most this long for the new document to accept a world. */
 const CARD_READY_WAIT_MS = 1_500;
 /** Cleanup is best effort: a page that never answers must not stretch the wait. */
-const CLEANUP_WAIT_MS = 500;
+export const CARD_CLEANUP_WAIT_MS_V1 = 500;
 const CARD_READY_POLL_MS = 100;
 
 export const HUMAN_WAIT_ORIGIN_PATTERN_V1 = /^https?:/u;
@@ -72,7 +73,7 @@ export async function requestHumanInterventionV1({ item, payload, assertOperatio
 			remaining,
 		});
 		// Always remove what we installed: a card left behind would block the next call.
-		await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", { expression: removeHumanCardExpressionV1(), contextId: world.contextId, returnByValue: true }), CLEANUP_WAIT_MS);
+		await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", { expression: removeHumanCardExpressionV1(), contextId: world.contextId, returnByValue: true }), CARD_CLEANUP_WAIT_MS_V1);
 		if (settled.kind === "decision") {
 			decision = humanCardDecisionV1(settled.value).decision;
 			break;
@@ -96,17 +97,17 @@ export async function requestHumanInterventionV1({ item, payload, assertOperatio
 }
 
 /** One isolated world per installation, so a stale context id cannot be reused. */
-async function createCardWorldV1(send) {
+export async function createCardWorldV1(send) {
 	const tree = await send("Page.getFrameTree");
 	const frameId = tree?.frameTree?.frame?.id;
 	if (typeof frameId !== "string") throw new Error("human card frame unavailable");
 	const created = await send("Page.createIsolatedWorld", { frameId, worldName: `rotom-human-card-${Math.floor(Math.random() * 0x1_0000_0000).toString(16)}` });
 	if (!Number.isSafeInteger(created?.executionContextId) || created.executionContextId < 1) throw new Error("human card world unavailable");
-	return { frameId, contextId: created.executionContextId };
+	return { frameId, contextId: created.executionContextId, url: typeof tree?.frameTree?.frame?.url === "string" ? tree.frameTree.frame.url : undefined };
 }
 
 /** Bounded retry while the new document comes up; gives up when the budget runs out. */
-async function waitForCardWorldV1(send, budgetMs) {
+export async function waitForCardWorldV1(send, budgetMs) {
 	const until = Date.now() + Math.min(CARD_READY_WAIT_MS, Math.max(0, budgetMs));
 	do {
 		const world = await createCardWorldV1(send).catch(() => undefined);
@@ -124,7 +125,7 @@ async function waitForCardWorldV1(send, budgetMs) {
  * and the navigation listener use the same `remaining` budget and are torn down when the race
  * settles, so a later navigation cannot resolve a wait that already ended.
  */
-async function raceCardOutcomesV1({ chrome, tabId, contextId, expression, remaining }) {
+export async function raceCardOutcomesV1({ chrome, tabId, contextId, expression, remaining }) {
 	let timer;
 	// The evaluate outlives the backstop by a small margin: that way "the human was too slow"
 	// is reported as a timeout instead of racing the evaluate's own deadline and sometimes

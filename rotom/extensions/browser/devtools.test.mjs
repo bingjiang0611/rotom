@@ -34,12 +34,13 @@ test("ROTOM_BROWSER_DEVTOOLS=0 disables the tool and empty/unset keeps it on", (
 });
 
 test("only implemented operations are accepted", () => {
-	assert.deepEqual([...DEVTOOLS_OPERATIONS_V1], ["evaluate", "viewport", "screenshot_export", "network_body", "trace_start", "trace_stop", "record_start", "record_stop"]);
+	assert.deepEqual([...DEVTOOLS_OPERATIONS_V1], ["evaluate", "viewport", "screenshot_export", "network_body", "trace_start", "trace_stop", "record_start", "record_stop", "demonstrate"]);
 	assert.equal(sanitizeDevtoolsOperationV1("evaluate"), "evaluate");
 	assert.equal(sanitizeDevtoolsOperationV1("screenshot_export"), "screenshot_export");
 	assert.equal(sanitizeDevtoolsOperationV1("network_body"), "network_body");
 	assert.equal(sanitizeDevtoolsOperationV1("trace_start"), "trace_start");
 	assert.equal(sanitizeDevtoolsOperationV1("record_start"), "record_start");
+	assert.equal(sanitizeDevtoolsOperationV1("demonstrate"), "demonstrate");
 	assert.equal(sanitizeDevtoolsOperationV1("snapshot"), undefined);
 	assert.equal(sanitizeDevtoolsOperationV1("Evaluate"), undefined);
 	assert.equal(sanitizeDevtoolsOperationV1(undefined), undefined);

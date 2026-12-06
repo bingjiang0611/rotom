@@ -8,7 +8,7 @@ export const BROWSER_DEVTOOLS_TOOL_V1 = "browser_devtools" as const;
  * Operations this product actually implements. Unlisted names are rejected locally
  * instead of reaching the relay, so a half-built operation can never look supported.
  */
-export const DEVTOOLS_OPERATIONS_V1 = ["evaluate", "viewport", "screenshot_export", "network_body", "trace_start", "trace_stop", "record_start", "record_stop"] as const;
+export const DEVTOOLS_OPERATIONS_V1 = ["evaluate", "viewport", "screenshot_export", "network_body", "trace_start", "trace_stop", "record_start", "record_stop", "demonstrate"] as const;
 export type DevtoolsOperationV1 = (typeof DEVTOOLS_OPERATIONS_V1)[number];
 
 /** Isolated world by default: page globals stay out of reach unless the caller asks. */

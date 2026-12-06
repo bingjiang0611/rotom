@@ -1,5 +1,6 @@
 // // The deferred devtools operation: evaluate in an isolated or main world, export
 // // (screenshot/gif/pdf) and viewport override.
+import { demonstrateOperationV1 } from "./relay-demonstrate.js";
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
 import { evaluateInMainWorldV1, mainWorldNameV1 } from "./devtools-main-world.js";
 import { MAX_DEVTOOLS_RESULT_BYTES_V1, MAX_EXPORT_HEIGHT_V1, MAX_EXPORT_WIDTH_V1, base64FromBytesV1, boundDevtoolsTextV1, bytesFromBase64V1, devtoolsEvaluateRecordV1, sanitizeDevtoolsExpressionV1, sanitizeDevtoolsWorldV1, sanitizeExportRequestV1, sanitizeViewportOverrideV1, viewportRecordV1 } from "./devtools-params.js";
@@ -19,7 +20,7 @@ export async function handleDevtoolsOperationV1(state, payload, assertOperation)
 
 	const { name, item } = owned(state, payload.tabName);
 	const devtools = payload.devtools;
-	const DEVTOOLS_OPERATIONS = ["evaluate", "viewport", "screenshot_export", "network_body", "trace_start", "trace_stop", "record_start", "record_stop"];
+	const DEVTOOLS_OPERATIONS = ["evaluate", "viewport", "screenshot_export", "network_body", "trace_start", "trace_stop", "record_start", "record_stop", "demonstrate"];
 	if (!DEVTOOLS_OPERATIONS.includes(devtools)) throw new Error("devtools operation invalid");
 	const expression = devtools === "evaluate" ? sanitizeDevtoolsExpressionV1(payload.expression) : undefined;
 	if (devtools === "evaluate" && expression === undefined) throw new Error("devtools expression invalid");
@@ -32,6 +33,7 @@ export async function handleDevtoolsOperationV1(state, payload, assertOperation)
 	await attach(item, assertOperation);
 	await assertOwned(item);
 	const debuggee = { tabId: item.tabId };
+	if (devtools === "demonstrate") return demonstrateOperationV1({ item, payload, assertOperation });
 	if (devtools === "evaluate") {
 		let evaluatedReply;
 		if (world === "main") {
