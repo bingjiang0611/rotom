@@ -15,6 +15,26 @@ test("missing local Relay socket is typed pre-dispatch unavailability", async ()
 	});
 });
 
+test("connect without explicit socketPath resolves platform default path instead of throwing ReferenceError", async () => {
+	const previousHome = process.env.HOME;
+	const previousXdg = process.env.XDG_RUNTIME_DIR;
+	const isolated = `/tmp/r-${process.pid}`;
+	process.env.HOME = isolated;
+	process.env.XDG_RUNTIME_DIR = isolated;
+	try {
+		await assert.rejects(BrowserRelayClientV1.connect({ sessionId: "default-path" }), (error: Error) => {
+			assert.ok(error instanceof BrowserRelayUnavailableErrorV1, `expected BrowserRelayUnavailableErrorV1, got ${error?.name}: ${error?.message}`);
+			assert.equal((error.cause as NodeJS.ErrnoException).code, "ENOENT");
+			return true;
+		});
+	} finally {
+		if (previousHome === undefined) delete process.env.HOME;
+		else process.env.HOME = previousHome;
+		if (previousXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
+		else process.env.XDG_RUNTIME_DIR = previousXdg;
+	}
+});
+
 test("unavailability diagnostics only expose allowlisted connection metadata", () => {
 	const cause = Object.assign(new Error("private socket path and arbitrary error body"), { code: "ECONNREFUSED" });
 	const error = new BrowserRelayUnavailableErrorV1(cause);

@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import { RESPONSE_MAX_BYTES } from "./chrome-extension/response-chunks.js";
 import { browserTabQuotasFromEnvV1 } from "./chrome-extension/tab-quotas.js";
+import { browserRelaySocketPathV1 } from "./platform-paths.mjs";
 import { BROWSER_RELAY_COORDINATE_CLICK_CAPABILITY_V1, BROWSER_RELAY_FULL_READ_CAPABILITY_V1, BROWSER_RELAY_KEYPRESS_CAPABILITY_V1, BROWSER_RELAY_MULTI_CLIENT_CAPABILITY_V1, BROWSER_RELAY_PAGE_ALERT_CAPABILITY_V1, BROWSER_RELAY_PROTOCOL_REVISION_V1, BROWSER_RELAY_QUERY_CAPABILITY_V1, BROWSER_RELAY_TARGET_STATE_CAPABILITY_V1, MAX_RELAY_SCREENSHOT_BYTES, MAX_WIRE_BYTES, type BrowserPrincipalV1, browserPrincipalV1, canonicalBrowserUrlV1, record, safeModelTextV1, safeString } from "./browser-relay.ts";
 import { type BrowserObservationV1, sanitizeBrowserObservationV1 } from "./browser-relay-sanitize.ts";
 
