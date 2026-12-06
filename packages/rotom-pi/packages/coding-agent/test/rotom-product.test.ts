@@ -93,6 +93,8 @@ describe("rotom runtime branding", () => {
 				getSessionFile: () => sessionFile,
 				getSessionId: () => "test-session",
 				usesDefaultSessionDir: () => true,
+				getCustomSessionDir: () => undefined,
+				getSessionDir: () => root,
 			} as unknown as SessionManager;
 			expect(formatResumeCommand(sessionManager)).toBe("rotom --session test-session");
 		} finally {

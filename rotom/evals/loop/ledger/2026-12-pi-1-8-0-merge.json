@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-06-pi-1-8-0-merge",
+		"date": "2026-12-06",
+		"title": "Merge upstream Pi 1.8.0 into the fork as 1.8.0-rotom.1",
+		"hypothesis": "Upstream 1.8.0 carries fixes for failure classes Rotom sessions meet without a Rotom-side change: Google MALFORMED_RESPONSE, Bedrock throttling and gateway SSE failures retried, an OpenCode Go body-size rejection compacted instead of retried, two prompts reaching an idle session in one tick queued instead of failing, and a session cleaned up when its terminal goes away without SIGHUP. Upstream also added its own pi.appendUsage with a record argument where the fork has had a positional one since 1.3.0-rotom.2; the vendored SoL-Pi reducer still calls the positional form, so the fork must accept both or reducer spend is written as malformed usage entries.",
+		"change": "mechanism",
+		"measurement": "No model calls. Three-way merge of v1.8.0 over the 1.7.0-rotom.1 tree with base v1.7.0: 31 files changed on both sides, 6 with conflicts (7 hunks) plus one upstream rename of a test Rotom had extended, resolved by hand. Offline evidence only, in a Linux cloud container: the fork builder's locked offline build and focused regressions as a non-root user, the runtime packages' own suites, and Rotom's product checks. Counts and the failures that already exist on the commit before the merge are in the source document.",
+		"result": "Source, the eight runtime archives, fork-build.json, the runtime lock and product-config are rebuilt together and check:pi passes. pi.appendUsage takes upstream's record and the fork's positional arguments, each with a test through the real extension loader. Not in any daily install, so the harvest cannot attribute anything to it; no acceptance window is open. Not verified: a real provider, a real TUI, macOS, Windows Git Bash, an MCP server that speaks only 2026-07-28.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/pi-1.8-migration.md"
+	}
+]

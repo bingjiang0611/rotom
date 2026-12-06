@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildOpenRouterCatalog, type OpenRouterModelListItem } from "../catalog/sources/openrouter.ts";
 import { getAiGatewayCost } from "../catalog/sources/vercel-ai-gateway.ts";
-import { getModel } from "../src/compat.ts";
+import { getModels } from "../src/compat.ts";
 import { calculateCost } from "../src/models.ts";
 import type { Usage } from "../src/types.ts";
 
@@ -15,15 +15,15 @@ function openRouterChatCost(pricing: OpenRouterModelListItem["pricing"]) {
 }
 
 describe("bundled pricing tiers", () => {
+	// rotom fork: the bundled catalog is the published pi-ai data, which the next release may reprice
+	// (pi-ai 1.8.0 dropped gemini-2.5-pro's long-prompt tier and its OpenRouter entry). Take a
+	// single-tier model from the catalog instead of naming one and its prices.
 	it.each(["google", "openrouter", "vercel-ai-gateway"] as const)(
 		"charges long prompts using the bundled %s tiers",
 		(provider) => {
-			const model =
-				provider === "google"
-					? getModel("google", "gemini-2.5-pro")
-					: provider === "openrouter"
-						? getModel("openrouter", "google/gemini-2.5-pro")
-						: getModel("vercel-ai-gateway", "google/gemini-2.5-pro");
+			const model = getModels(provider).find((candidate) => candidate.cost.tiers?.length === 1);
+			if (!model) throw new Error(`No single-tier ${provider} model in the bundled catalog`);
+			const tier = model.cost.tiers![0];
 			const usage = (input: number): Usage => ({
 				input,
 				output: 1000,
@@ -32,10 +32,12 @@ describe("bundled pricing tiers", () => {
 				totalTokens: input + 1000,
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 			});
-			expect(calculateCost(model, usage(200000))).toMatchObject({ input: 0.25, output: 0.01 });
-			const long = calculateCost(model, usage(200001));
-			expect(long.input).toBeCloseTo((200001 * 2.5) / 1_000_000, 10);
-			expect(long.output).toBeCloseTo(0.015, 10);
+			const atThreshold = calculateCost(model, usage(tier.inputTokensAbove));
+			expect(atThreshold.input).toBeCloseTo((tier.inputTokensAbove * model.cost.input) / 1_000_000, 10);
+			expect(atThreshold.output).toBeCloseTo((1000 * model.cost.output) / 1_000_000, 10);
+			const long = calculateCost(model, usage(tier.inputTokensAbove + 1));
+			expect(long.input).toBeCloseTo(((tier.inputTokensAbove + 1) * tier.input) / 1_000_000, 10);
+			expect(long.output).toBeCloseTo((1000 * tier.output) / 1_000_000, 10);
 		},
 	);
 });

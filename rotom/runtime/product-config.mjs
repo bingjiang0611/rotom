@@ -1,6 +1,6 @@
 export const VERIFIED_PI_PACKAGE = "@earendil-works/pi-coding-agent";
-export const DISTRIBUTION_PI_VERSION = "1.7.0-rotom.1";
-export const DISTRIBUTION_PI_BUILD_SHA256 = "a586b8b571af1bccc951c0eaf9aad8ca8ea44734e8ddf1d122f2bb03c85c4e39";
+export const DISTRIBUTION_PI_VERSION = "1.8.0-rotom.1";
+export const DISTRIBUTION_PI_BUILD_SHA256 = "4c928a4368d438dae21b391d963f0433e06aefbd6665f2b82a889b39accce8b6";
 export const MINIMUM_NODE_VERSION = "24.0.0";
 
 export const VERIFIED_THIRD_PARTY_PACKAGES = {

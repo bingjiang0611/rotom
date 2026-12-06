@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Provider } from "@earendil-works/pi-ai";
+import type { Provider, Usage } from "@earendil-works/pi-ai";
 import { mcpNamespace } from "@earendil-works/pi-mcp";
 import type { KeyId } from "@earendil-works/pi-tui";
 import type { createJiti } from "jiti";
@@ -37,6 +37,7 @@ import type {
 	RegisteredCommand,
 	ToolDefinition,
 	ToolRendererResolver,
+	UsageRecord,
 } from "./types.ts";
 
 const require = createRequire(import.meta.url);
@@ -408,9 +409,19 @@ function createExtensionAPI(
 			runtime.appendEntry(customType, data);
 		},
 
-		appendUsage(kind, provider, model, usage, note): void {
+		appendUsage(
+			recordOrKind: UsageRecord | string,
+			provider?: string,
+			model?: string,
+			usage?: Usage,
+			note?: string,
+		): void {
 			assertActive();
-			runtime.appendUsage(kind, provider, model, usage, note);
+			runtime.appendUsage(
+				typeof recordOrKind === "string"
+					? { kind: recordOrKind, provider: provider!, model: model!, usage: usage!, note }
+					: recordOrKind,
+			);
 		},
 
 		setSessionName(name: string): void {

@@ -310,6 +310,18 @@
     ],
     "d5f390444e6f3f12405aa426869b57a0bcece80ad51b1be636e5a49c8ff2cdfc": [
       "packages/rotom-pi/packages/chord/docs/admission/design.md"
+    ],
+    "ce2374223e048b030d9bea32fc2270cb999c5671a467d80e2b5573ce62c4c603": [
+      "packages/rotom-pi/packages/chord/docs/benchmarks.md"
+    ],
+    "2570478795f726c5be40c2d13f10ac31020fe4cc1aee4a9a74bb71f98eb521da": [
+      "packages/rotom-pi/packages/env/daemon/src/agent/net.rs"
+    ],
+    "249e897d0c8380d3e1040711b45aed71f71bf6e3eea9ffe1c48d1028af50c2ac": [
+      "packages/rotom-pi/packages/env/daemon/src/agent/net.rs"
+    ],
+    "52e9d59d2a633cef6abc853f5a1dc9ae6e0e0d2c0abc3234824415a370bd83aa": [
+      "packages/rotom-pi/packages/env/test/agent.test.ts"
     ]
   },
   "credentialExamples": {
@@ -321,7 +333,8 @@
   "sourceRevisions": {
     "pi@1.0.4": "7c10bd4337495ee613f2224843ecdf349b80d1df (bug-report/crash-log synthetic regression fixtures, byte-verified against tag)",
     "pi@1.5.2": "b4afdddf44e059c67ccf5097e5317d913521b470 (chord docs/tests, pi-schema JSON-Schema-Test-Suite vectors, coding-agent/ai test and changelog examples; every line byte-verified against the tag at the same path)",
-    "pi@1.7.0": "fb0fe823539f6d04850f6e34748c01f01f212e1f (coding-agent docs/terminal-setup.md placeholder home path in the program-resume example, also inside the built coding-agent archive; chord docs/admission/design.md; every line byte-verified against the tag at the same path)"
+    "pi@1.7.0": "fb0fe823539f6d04850f6e34748c01f01f212e1f (coding-agent docs/terminal-setup.md placeholder home path in the program-resume example, also inside the built coding-agent archive; chord docs/admission/design.md; every line byte-verified against the tag at the same path)",
+    "pi@1.8.0": "867444aa64f64a5dd69efe74a620530fa5fd37ea (chord docs/benchmarks.md maintainer Node path in a benchmark environment note; env daemon and test RFC 1918 example addresses in tests that refuse plain-http remote gateways; every line byte-verified against the tag at the same path)"
   },
   "historicalPackages": {
     "openai@6.40.0": {
