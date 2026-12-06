@@ -3,13 +3,18 @@
 //
 // These values are page-adjacent, so every field is length-bounded and control characters
 // are stripped; an unknown shape fails closed instead of being reported as weaker evidence.
+import { sanitizeObservationContextV1, sanitizeObservationDiffV1, sanitizeObservationScopeV1 } from "./observation-scope.ts";
 import { BROWSER_DIALOG_TYPES_V1, BROWSER_HUMAN_DECISIONS_V1, MAX_MODEL_NODES, browserActionDigestV1, canonicalBrowserUrlV1, record, safeDisplayUrlV1, safeModelTextV1, safeString } from "./browser-relay.ts";
+
+import type { ObservationContextV1, ObservationDiffV1, ObservationScopeV1 } from "./observation-scope.ts";
 
 export interface BrowserObservationNodeV1 {
 	ref: string;
 	role: string;
 	name: string;
 	states?: readonly string[];
+	/** Present when `context` widened a filtered read: this node is a neighbour, not a match. */
+	context?: true;
 }
 
 export interface BrowserObservationV1 {
@@ -33,7 +38,9 @@ export interface BrowserObservationV1 {
 	scanSteps?: number;
 	scannedContainers?: number;
 	scrolledContainers?: number;
-	selection?: { text?: string; role?: string; sourceNodes: number; scannedAxNodes: number; scanTruncated: boolean; matchesTruncated: boolean };
+	selection?: { text?: string; role?: string; sourceNodes: number; scannedAxNodes: number; scanTruncated: boolean; matchesTruncated: boolean; context?: ObservationContextV1 };
+	scope?: ObservationScopeV1;
+	diff?: ObservationDiffV1;
 	digest: string;
 }
 
@@ -140,13 +147,18 @@ export function sanitizeBrowserObservationV1(value: unknown): BrowserObservation
 			sourceNodes: query.sourceNodes as number, scannedAxNodes: query.scannedAxNodes as number, scanTruncated: query.scanTruncated,
 			matchesTruncated: query.matchesTruncated || value.nodes.length > MAX_MODEL_NODES };
 	}
+	// Narrowed reads, deltas and context windows are separate claims with their own limits.
+	const scope = sanitizeObservationScopeV1(value.scope);
+	const diff = sanitizeObservationDiffV1(value.diff);
+	const context = sanitizeObservationContextV1(value.selection !== undefined && record(value.selection) ? value.selection.context : undefined);
+	if (scope?.applied === "main" && value.contentComplete === true) throw new Error("browser observation 缩域后不能声明 contentComplete");
 	const nodes = value.nodes.slice(0, MAX_MODEL_NODES).map((node, index) => {
 		if (!record(node)) throw new Error(`browser observation node ${index} 无效`);
 		const ref = safeString(node.ref, `node[${index}].ref`, 128);
 		const role = safeModelTextV1(node.role, 128);
 		const name = safeModelTextV1(node.name, 1_024);
 		const states = Array.isArray(node.states) ? node.states.slice(0, 16).map((item) => safeModelTextV1(item, 128)).filter(Boolean) : [];
-		return { ref, role, name, ...(states.length ? { states } : {}) };
+		return { ref, role, name, ...(states.length ? { states } : {}), ...(node.context === true ? { context: true as const } : {}) };
 	});
 	const publicValue = {
 		schemaVersion: 1 as const,
@@ -168,7 +180,9 @@ export function sanitizeBrowserObservationV1(value: unknown): BrowserObservation
 		...(scanSteps === undefined ? {} : { scanSteps }),
 		...(scannedContainers === undefined ? {} : { scannedContainers }),
 		...(scrolledContainers === undefined ? {} : { scrolledContainers }),
-		...(selection ? { selection } : {}),
+		...(selection ? { selection: context === undefined ? selection : { ...selection, context } } : {}),
+		...(scope === undefined ? {} : { scope }),
+		...(diff === undefined ? {} : { diff }),
 	};
 	return { ...publicValue, digest: browserActionDigestV1(publicValue) };
 }

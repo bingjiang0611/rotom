@@ -8,7 +8,7 @@ import { extensionDir, extensionId } from "./chrome-test-paths.mjs";
 test("Chrome MV3 manifest 固定 identity 且不申请 cookie/script/host 权限", async () => {
 	const manifest = JSON.parse(await readFile(join(extensionDir, "manifest.json"), "utf8"));
 	assert.equal(manifest.manifest_version, 3);
-	assert.equal(manifest.version, "0.16.0");
+	assert.equal(manifest.version, "0.17.0");
 	const digest = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest().subarray(0, 16);
 	const derived = [...digest].flatMap((byte) => [byte >> 4, byte & 15]).map((nibble) => String.fromCharCode(97 + nibble)).join("");
 	assert.equal(derived, extensionId);
@@ -41,7 +41,7 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /chrome\.debugger\.getTargets\(\)/u);
 	assert.match(worker, /candidate\.id === item\.targetId/u);
 	assert.match(worker, /state\.epoch !== expectedEpoch/u);
-	assert.match(worker, /protocolRevision: 25/u);
+	assert.match(worker, /protocolRevision: 26/u);
 	assert.match(worker, /"action-aftermath"/u, "hello 声明 aftermath 能力，客户端才能按能力而不是按版本判断");
 	assert.match(worker, /"human-intervention-card"/u, "人工介入卡片同样按能力声明");
 	assert.match(worker, /"snapshot-query"/u);

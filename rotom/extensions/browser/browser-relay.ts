@@ -3,7 +3,7 @@
 // behaviour changed, only these helpers became importable.
 import { createHash } from "node:crypto";
 import { browserRelaySocketPathV1 as platformRelaySocketPathV1 } from "./platform-paths.mjs";
-export const BROWSER_RELAY_PROTOCOL_REVISION_V1 = 25 as const;
+export const BROWSER_RELAY_PROTOCOL_REVISION_V1 = 26 as const;
 
 /** The relay can raise a card in the tab and wait for a human decision. */
 export const BROWSER_HUMAN_INTERVENTION_CAPABILITY_V1 = "human-intervention-card" as const;

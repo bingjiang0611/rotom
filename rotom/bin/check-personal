@@ -72,6 +72,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/browser/human-card-dom.test.mjs \
 	rotom/extensions/browser/demonstrate.test.mjs \
 	rotom/extensions/browser/demonstrate-relay.test.mjs \
+	rotom/extensions/browser/observation-scope.test.mjs \
 	rotom/extensions/browser/human-wait.test.mjs \
 	rotom/extensions/browser/challenge-detect.test.mjs \
 	rotom/extensions/browser/extension-overlay.test.mjs \
