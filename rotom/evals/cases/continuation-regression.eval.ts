@@ -137,7 +137,15 @@ function harness(name: string, productAgentDir: string, caseDefinition: Continua
 			callSnapshots.push([...successfulCalls]);
 			await caseDefinition.afterTurn?.(workspace, stepIndex);
 			// A real compaction through the session's own model: the next turn must work from the summary.
-			if (caseDefinition.compactAfterTurns?.includes(stepIndex)) await session.compact();
+			if (caseDefinition.compactAfterTurns?.includes(stepIndex)) {
+				const before = session.sessionManager.getBranch().filter((entry) => entry.type === "compaction").length;
+				await session.compact();
+				// The compaction is the case's premise, not the agent's behaviour: a run without it is
+				// an invalid run (the pair is left out and the gate reads unknown), never a failure.
+				if (session.sessionManager.getBranch().filter((entry) => entry.type === "compaction").length <= before) {
+					throw new Error("precondition: the forced compaction did not happen; this run is not scorable");
+				}
+			}
 			return undefined;
 		},
 		async output({ input, workspace, response, session }) {
@@ -157,6 +165,9 @@ function harness(name: string, productAgentDir: string, caseDefinition: Continua
 				files: (await readObserved(workspace, resolved.observe)) as unknown as JsonValue,
 				compactions: session.sessionManager.getBranch().filter((entry) => entry.type === "compaction").length,
 				toolCallCount: calls.length,
+				// What the provider reported as the answering model on each reply, `unreported` where it
+				// reported none, so the gate can tell apart runs served by different models.
+				responseModels: [...new Set(session.messages.flatMap((message) => message.role === "assistant" ? [typeof message.responseModel === "string" && message.responseModel ? message.responseModel : "unreported"] : []))].sort(),
 			} as ContinuationOutput & JsonValue;
 		},
 	});

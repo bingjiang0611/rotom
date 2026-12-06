@@ -97,6 +97,8 @@ export function assistantAttributes(message: any): TraceAttributes {
 		...(boundedTag(message.provider, 128) ? { "pi.ai.provider": boundedTag(message.provider, 128)! } : {}),
 		...(boundedTag(message.model) ? { "pi.ai.model": boundedTag(message.model)! } : {}),
 		...(boundedTag(message.api, 128) ? { "pi.ai.api": boundedTag(message.api, 128)! } : {}),
+		// What the provider reported as the answering model, when it reported one; absent otherwise.
+		...(boundedTag(message.responseModel, 128) ? { "pi.ai.response.model": boundedTag(message.responseModel, 128)! } : {}),
 		...(boundedTag(message.stopReason, 64) ? { "pi.ai.response.stop_reason": boundedTag(message.stopReason, 64)! } : {}),
 		...usageAttributes(message.usage),
 	};

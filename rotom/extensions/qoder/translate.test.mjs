@@ -90,3 +90,19 @@ test('abort failure maps to an aborted error event', async () => {
   assert.equal(events.at(-1).type, 'error');
   assert.equal(events.at(-1).reason, 'aborted');
 });
+
+test('the model the service reports is kept as responseModel, a bounded name only', async () => {
+  const run = async model => (await collect(translateQoderStream(source([
+    { ...delta({ content: 'ok' }, 'stop'), ...(model === undefined ? {} : { model }) },
+    { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }, model: 'later-value' },
+  ]), MODEL))).at(-1).message;
+  const reported = await run('dfmodel-2026-11');
+  assert.equal(reported.model, 'lite');
+  assert.equal(reported.responseModel, 'dfmodel-2026-11');
+  // The first reported value wins; a missing or malformed one is not invented.
+  assert.equal((await run(undefined)).responseModel, 'later-value');
+  for (const bad of ['', 'has space', 'x'.repeat(200), 42, '\u0000model']) {
+    const message = (await collect(translateQoderStream(source([{ ...delta({ content: 'ok' }, 'stop'), model: bad }]), MODEL))).at(-1).message;
+    assert.equal(message.responseModel, undefined, String(bad));
+  }
+});

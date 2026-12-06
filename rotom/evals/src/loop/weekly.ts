@@ -145,7 +145,21 @@ export type WeeklyReport = {
 	providerFailures: ProviderSegmentRow[];
 	/** Present only when the week was harvested with `--classify`. Shown beside v2, never added to it. */
 	modelCorrections?: ModelCorrections;
+	/** Replies by requested model and what the provider reported answering; empty before reporting. */
+	servedModels?: ServedModelRow[];
 };
+
+export type ServedModelRow = { requested: string; reported: string; replies: number };
+
+/** Sums the sessions' `servedModels` counts, most replies first. */
+export function servedModelRows(sessions: readonly SessionSummary[]): ServedModelRow[] {
+	const counts = new Map<string, number>();
+	for (const session of sessions) for (const [key, replies] of Object.entries(session.servedModels ?? {})) counts.set(key, (counts.get(key) ?? 0) + replies);
+	return [...counts].map(([key, replies]) => {
+		const [requested, reported] = key.split(" → ");
+		return { requested: requested ?? key, reported: reported ?? "unreported", replies };
+	}).sort((left, right) => right.replies - left.replies || left.requested.localeCompare(right.requested) || left.reported.localeCompare(right.reported));
+}
 
 /** What `harvest --classify` reports about its run; the fields the weekly column needs. */
 export type ClassifySummary = { version: string; candidates: number; judged: number; unknown: number; skipped: number; confidentCorrection: number };
@@ -193,6 +207,7 @@ export function buildWeekly(input: { sessions: readonly SessionSummary[]; incide
 		records: acceptanceRows(input.ledger, input.sessions, input.incidents, now, input.ranWithFix, { modelJudged: input.classify !== undefined && input.classify.judged === input.classify.candidates && input.classify.unknown === 0 && input.classify.skipped === 0 }),
 		providerFailures: providerSegments(input.sessions, input.incidents, input.config.switchAt),
 		...(input.classify ? { modelCorrections: modelCorrections(input.classify, northStar.overall[0]?.turns ?? 0, input.incidents) } : {}),
+		servedModels: servedModelRows(input.sessions),
 	};
 }
 
@@ -231,6 +246,7 @@ export function renderWeekly(report: WeeklyReport): string {
 		"",
 		...rateTable(report.northStar.entries, "Entry"),
 		...modelCorrectionSection(report.modelCorrections),
+		...servedModelSection(report.servedModels ?? []),
 		"## Shipped records still waiting for evidence",
 		"",
 		"`decision=shipped` with `evidence=unmeasured`. Status uses only sessions that started after the record's own acceptance start. Below the record's exposure (the turns where its baseline predicts ten events) the status is `insufficient-exposure` and no verdict is offered; at or above it the verdict is an exact one-sided Poisson rate test at alpha 0.05, and `no-change` means only that no difference was shown.",
@@ -252,6 +268,25 @@ export function renderWeekly(report: WeeklyReport): string {
 			: ["| — | none | 0 | 0 | N/A | N/A |"]),
 		"",
 	].join("\n");
+}
+
+function servedModelSection(rows: readonly ServedModelRow[]): string[] {
+	const head = ["## Models the provider reported", ""];
+	const reported = rows.filter((row) => row.reported !== "unreported");
+	if (reported.length === 0) return [...head, "No reply in the window carried a reported model (builds before reporting, or a provider that reports none). A backend change behind a requested model would not show here.", ""];
+	const requested = new Map<string, Set<string>>();
+	for (const row of reported) requested.set(row.requested, (requested.get(row.requested) ?? new Set()).add(row.reported));
+	const mixed = [...requested].filter(([, names]) => names.size > 1).map(([name]) => name);
+	return [
+		...head,
+		"What the provider said answered each reply. Use it before comparing weeks: a change here means the rates may have moved with the model, not with rotom.",
+		"",
+		...(mixed.length ? [`**More than one reported model answered ${mixed.map((name) => `\`${name}\``).join(", ")} in this window: do not read a week-over-week change on it as a rotom effect without splitting by reported model.**`, ""] : []),
+		"| Requested | Reported | Replies |",
+		"| --- | --- | ---: |",
+		...rows.map((row) => `| ${row.requested} | ${row.reported} | ${row.replies} |`),
+		"",
+	];
 }
 
 function modelCorrectionSection(row: ModelCorrections | undefined): string[] {

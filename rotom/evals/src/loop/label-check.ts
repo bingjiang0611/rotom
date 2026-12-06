@@ -135,3 +135,69 @@ export function checkClassifier(labels: readonly CorrectionLabel[], verdicts: Re
 	}
 	return result;
 }
+
+export type LabelAgreement = {
+	/** Messages both labelers labeled. */
+	both: number;
+	onlyA: number;
+	onlyB: number;
+	/** Confusion over shared messages: first letter is A's label, second B's. */
+	tpTp: number;
+	tpFp: number;
+	fpTp: number;
+	fpFp: number;
+	observed: number | null;
+	/** Cohen's kappa: agreement beyond what the two labelers' base rates give by chance. */
+	kappa: number | null;
+	/** 2·both-TP / (A's TP + B's TP): agreement on corrections, which raw agreement hides when they are rare. */
+	positiveAgreement: number | null;
+	negativeAgreement: number | null;
+	/** Disagreements counted by A's subtype, or `none`; ids stay local. */
+	disagreementsBySubtype: Record<string, number>;
+	disagreements: string[];
+	/** Labels both labelers agree on, A's subtype kept: the set to score a classifier on. */
+	consensus: CorrectionLabel[];
+};
+
+/** Compares two independent label files for the same messages, matched by id. */
+export function compareLabels(a: readonly CorrectionLabel[], b: readonly CorrectionLabel[]): LabelAgreement {
+	const byId = new Map(b.map((label) => [label.id, label]));
+	const aIds = new Set(a.map((label) => label.id));
+	let tpTp = 0, tpFp = 0, fpTp = 0, fpFp = 0;
+	const disagreementsBySubtype: Record<string, number> = {};
+	const disagreements: string[] = [];
+	const consensus: CorrectionLabel[] = [];
+	for (const label of a) {
+		const other = byId.get(label.id);
+		if (!other) continue;
+		if (label.label === "TP" && other.label === "TP") tpTp++;
+		else if (label.label === "TP") tpFp++;
+		else if (other.label === "TP") fpTp++;
+		else fpFp++;
+		if (label.label === other.label) consensus.push(label);
+		else {
+			const key = label.subtype ?? "none";
+			disagreementsBySubtype[key] = (disagreementsBySubtype[key] ?? 0) + 1;
+			disagreements.push(label.id);
+		}
+	}
+	const both = tpTp + tpFp + fpTp + fpFp;
+	const observed = both ? (tpTp + fpFp) / both : null;
+	const aTp = (tpTp + tpFp) / (both || 1), bTp = (tpTp + fpTp) / (both || 1);
+	const chance = aTp * bTp + (1 - aTp) * (1 - bTp);
+	const kappa = both && observed !== null && chance < 1 ? (observed - chance) / (1 - chance) : null;
+	const positives = 2 * tpTp + tpFp + fpTp, negatives = 2 * fpFp + tpFp + fpTp;
+	return {
+		both,
+		onlyA: a.filter((label) => !byId.has(label.id)).length,
+		onlyB: b.filter((label) => !aIds.has(label.id)).length,
+		tpTp, tpFp, fpTp, fpFp,
+		observed,
+		kappa,
+		positiveAgreement: positives ? (2 * tpTp) / positives : null,
+		negativeAgreement: negatives ? (2 * fpFp) / negatives : null,
+		disagreementsBySubtype,
+		disagreements,
+		consensus,
+	};
+}

@@ -47,6 +47,7 @@ export type Incident = {
 };
 
 import type { SessionSummary } from "./session-summary.ts";
+import { SERVED_MODEL } from "./gate-smoke.ts";
 export type { SessionSummary } from "./session-summary.ts";
 
 const READ_TOOLS = new Set(["read", "obs_recall"]);
@@ -124,6 +125,8 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 	const toolCallIds = new Set<string>();
 	const toolErrorIds = new Set<string>();
 	const models = new Set<string>();
+	// Per entry, because a reply shared by several branches is walked once per branch.
+	const servedByEntry = new Map<string, string>();
 
 	for (const path of paths(entries)) {
 		const aborts: { index: number; incident: Incident; requestText: string }[] = [];
@@ -213,6 +216,8 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				if (typeof message.provider === "string" && typeof message.model === "string") {
 					models.add(`${message.provider}/${message.model}`);
 					currentModel = `${message.provider}/${message.model}`;
+					const reported = typeof message.responseModel === "string" && SERVED_MODEL.test(message.responseModel) ? message.responseModel : "unreported";
+					servedByEntry.set(entry.id, `${currentModel} → ${reported}`);
 				}
 				// The first assistant message after a user turn is the model that answered it.
 				if (pendingUser && typeof message.provider === "string" && typeof message.model === "string") {
@@ -315,6 +320,8 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 	const list = [...incidents.values()].sort((left, right) => left.timestamp.localeCompare(right.timestamp));
 	const incidentCounts: Partial<Record<IncidentKind, number>> = {};
 	for (const incident of list) incidentCounts[incident.kind] = (incidentCounts[incident.kind] ?? 0) + 1;
+	const servedModels: Record<string, number> = {};
+	for (const served of servedByEntry.values()) servedModels[served] = (servedModels[served] ?? 0) + 1;
 	const modelTurns: Record<string, number> = {};
 	for (const id of userEntries) {
 		const model = shared.turnModels.get(id);
@@ -340,6 +347,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 			startedAt: started.startedAt,
 			startedAtSource: started.startedAtSource,
 			modelTurns,
+			servedModels,
 			...(release ? { release } : {}),
 			entry: entryClassOf(productRoot, launcher),
 			...(launcher ? { launcher } : {}),

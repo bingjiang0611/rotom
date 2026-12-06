@@ -13,7 +13,8 @@ import { buildCatalog, checkCatalog, readCatalog, renderCatalog } from "./catalo
 import { caseStructures } from "./catalog-structure.ts";
 import { caseVersion } from "./case-version.ts";
 import { readGateRecords } from "./records.ts";
-import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
+import { failedChecksFromResults, type FailedChecks } from "./gate-smoke.ts";
+import { checkClassifier, checkLabels, compareLabels, parseCorrectionLabels } from "./label-check.ts";
 import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
 import { launcherComplete } from "./classifier-cli.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
@@ -222,6 +223,61 @@ async function main(argv: string[]): Promise<number> {
 		console.log(`without boundary labels (${result.labels - result.withoutBoundary.labels} left out): recall ${pct(result.withoutBoundary.recall)}, precision ${pct(result.withoutBoundary.precision)}`);
 		for (const id of result.missed) console.log(`  missed ${id}`);
 		for (const id of result.falseHits) console.log(`  false ${id}`);
+		return 0;
+	}
+	if (command === "gate-checks") {
+		// Local gate run directories (`<loop dir>/gate-*/<case>/vitest-results.json`) plus committed
+		// records that carry failedChecks: which check decided each failure, names and counts only.
+		const { values } = parseArgs({ args: rest, options: { dir: { type: "string", multiple: true } } });
+		const loopDir = defaultLoopDir();
+		const dirs = values.dir ?? (existsSync(loopDir) ? readdirSync(loopDir).filter((name) => name.startsWith("gate-")).map((name) => join(loopDir, name)) : []);
+		const tally = new Map<string, FailedChecks>();
+		const add = (caseId: string, checks: FailedChecks) => {
+			const into = tally.get(caseId) ?? { baseline: { scored: 0, failed: {} }, candidate: { scored: 0, failed: {} } };
+			for (const arm of ["baseline", "candidate"] as const) {
+				into[arm].scored += checks[arm].scored;
+				for (const [name, count] of Object.entries(checks[arm].failed)) into[arm].failed[name] = (into[arm].failed[name] ?? 0) + count;
+			}
+			tally.set(caseId, into);
+		};
+		let runs = 0;
+		for (const dir of dirs) {
+			if (!existsSync(dir)) continue;
+			for (const caseId of readdirSync(dir)) {
+				const path = join(dir, caseId, "vitest-results.json");
+				if (!existsSync(path)) continue;
+				let checks: FailedChecks | undefined;
+				try { checks = failedChecksFromResults(JSON.parse(readFileSync(path, "utf8"))); } catch { checks = undefined; }
+				if (checks) { add(caseId, checks); runs++; }
+			}
+		}
+		const local = runs;
+		for (const record of readGateRecords(evalsRoot)) for (const item of record.cases) if (item.failedChecks) { add(item.caseId, item.failedChecks); runs++; }
+		console.log(`${runs} case runs read (${local} from local gate directories, ${runs - local} from committed records); a local run that was also committed is counted twice`);
+		for (const [caseId, checks] of [...tally].sort(([a], [b]) => a.localeCompare(b))) {
+			console.log(caseId);
+			for (const arm of ["baseline", "candidate"] as const) {
+				const failed = Object.entries(checks[arm].failed).sort((x, y) => y[1] - x[1]).map(([name, count]) => `${name} ${count}`).join(", ");
+				console.log(`  ${arm.padEnd(9)} scored ${checks[arm].scored}; failed checks: ${failed || "none"}`);
+			}
+		}
+		return 0;
+	}
+	if (command === "label-agree") {
+		const { values } = parseArgs({ args: rest, options: { a: { type: "string" }, b: { type: "string" }, cache: { type: "string" } } });
+		if (!values.a || !values.b) throw new Error("label-agree needs --a <first label file> --b <second label file>");
+		const result = compareLabels(parseCorrectionLabels(readFileSync(values.a, "utf8")), parseCorrectionLabels(readFileSync(values.b, "utf8")));
+		const pct = (value: number | null) => (value === null ? "N/A" : `${Math.round(value * 1000) / 10}%`);
+		const num = (value: number | null) => (value === null ? "N/A" : value.toFixed(3));
+		console.log(`labeled by both ${result.both}; only A ${result.onlyA}; only B ${result.onlyB}`);
+		console.log(`A TP / B TP ${result.tpTp}, A TP / B FP ${result.tpFp}, A FP / B TP ${result.fpTp}, A FP / B FP ${result.fpFp}`);
+		console.log(`observed agreement ${pct(result.observed)}, Cohen's kappa ${num(result.kappa)}`);
+		console.log(`agreement on corrections ${pct(result.positiveAgreement)}, on non-corrections ${pct(result.negativeAgreement)}`);
+		for (const [subtype, count] of Object.entries(result.disagreementsBySubtype).sort((x, y) => y[1] - x[1])) console.log(`disagreements with A subtype ${subtype}: ${count}`);
+		const check = checkClassifier(result.consensus, readCache(values.cache ?? classifierCachePath()), QUEUE_CONFIDENCE);
+		console.log(`classifier ${CLASSIFIER_VERSION} on the ${result.consensus.length} agreed labels (judged ${check.judged}): recall ${pct(check.recall)} (${check.truePositive} of ${check.labeledCorrections}), precision ${pct(check.precision)} (${check.truePositive} of ${check.judgedCorrection})`);
+		// Ids stay on this terminal: they name local sessions and never go into a report.
+		for (const id of result.disagreements) console.log(`  disagree ${id}`);
 		return 0;
 	}
 	if (command === "label-check") {

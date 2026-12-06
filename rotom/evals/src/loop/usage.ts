@@ -70,6 +70,17 @@ export const USAGE = `Usage: npm run loop -- <command>
       Score cached classifier verdicts against a private label file: recall, precision, and
       labeled messages not judged yet. Ids are printed locally only.
 
+  gate-checks [--dir GATE_RUN_DIR ...]
+      Count which checks failed, per case and arm, across local gate run directories (default:
+      every gate-* directory in the loop dir) and committed records that carry them. Use it to
+      tell a wrong result from a process check failing on its own. Check names and counts only.
+
+  label-agree --a FILE --b FILE [--cache PATH]
+      Compare two independent label files for the same messages: observed agreement, Cohen's
+      kappa, agreement on corrections and on non-corrections, disagreements by the first
+      file's subtype, and the classifier's recall and precision on the labels both agree on.
+      Ids are printed locally only.
+
   label-check --labels FILE [--harvest DIR]
       Compare the user_correction hits of a harvest (default: the newest) with a private
       label file of {incident, label: TP|FP} lines: true corrections kept and lost, false

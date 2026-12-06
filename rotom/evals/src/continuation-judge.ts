@@ -14,7 +14,7 @@ export function continuationJudge(item: ContinuationCase) {
 			score: passed ? 1 : 0,
 			metadata: {
 				rationale: JSON.stringify(checks),
-				output: { checks, missingObservation, toolCallCount: (output as unknown as ContinuationOutput).toolCallCount ?? 0 } as JsonValue,
+				output: { checks, missingObservation, toolCallCount: (output as unknown as ContinuationOutput).toolCallCount ?? 0, responseModels: (output as unknown as ContinuationOutput).responseModels ?? [] } as JsonValue,
 			},
 		};
 	});

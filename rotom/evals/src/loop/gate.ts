@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { describeProducts, preflightFailure, preflightGate } from "./gate-preflight.ts";
-import { auditSmokeScores, smokeScoresFromResults } from "./gate-smoke.ts";
+import { auditSmokeScores, failedChecksFromResults, servedModelsFromResults, smokeScoresFromResults, type FailedChecks, type ServedModels } from "./gate-smoke.ts";
 
 export { auditSmokeScores, smokeScoresFromResults, type SmokeScore } from "./gate-smoke.ts";
 
@@ -175,6 +175,10 @@ export type GateCaseResult = {
 	reason?: string;
 	/** The case's own version (`case-version.ts`), so samples of different case versions never pool. */
 	caseVersion?: string;
+	/** Which checks failed, per arm, so a failure can be traced to the check that decided it. */
+	failedChecks?: FailedChecks;
+	/** Models each arm's replies reported, so runs served by different models never pool. */
+	servedModels?: ServedModels;
 };
 
 export function judgeGateCase(item: GateCase, repeats: number, artifacts: string, report: ComparisonsReport | undefined, model: GateModel = { provider: "", model: "" }): GateCaseResult {
@@ -298,14 +302,16 @@ export function runGate(options: RunGateOptions): { verdict: GateCaseVerdict; ho
 		} catch {
 			report = undefined;
 		}
-		results.push(judgeGateCase(item, repeats, artifacts, report, model));
+		let recorded: unknown;
+		try {
+			recorded = JSON.parse(readFileSync(join(artifacts, "vitest-results.json"), "utf8"));
+		} catch {
+			recorded = undefined;
+		}
+		const failedChecks = failedChecksFromResults(recorded);
+		const servedModels = servedModelsFromResults(recorded);
+		results.push({ ...judgeGateCase(item, repeats, artifacts, report, model), ...(failedChecks ? { failedChecks } : {}), ...(servedModels ? { servedModels } : {}) });
 		if (options.smoke) {
-			let recorded: unknown;
-			try {
-				recorded = JSON.parse(readFileSync(join(artifacts, "vitest-results.json"), "utf8"));
-			} catch {
-				recorded = undefined;
-			}
 			const scores = smokeScoresFromResults(recorded);
 			// Both arms must score even though the smoke list may be one case: a baseline arm
 			// that never scored hides a fixture the judge cannot read.

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { qoderErrorAttributes } from "../qoder/diagnostics.mjs";
 import { localTracePathForSessionFile } from "./trace-writer.ts";
-import { providerErrorAttributes, runtimeVersionAttributes } from "./model-metadata.ts";
+import { assistantAttributes, providerErrorAttributes, runtimeVersionAttributes } from "./model-metadata.ts";
 import { extensionHarness, assistantMessage } from "./trace-test-fixtures.ts";
 
 test("runtime span records only launcher-verified exact versions", () => {
@@ -150,4 +150,11 @@ test("a provider request closed without its own end names why its status is unkn
 		["ok", undefined],
 		["unknown", "turn_closed"],
 	]);
+});
+
+test("assistant span records the model the provider reported, only when it reported one", () => {
+	const base = { role: "assistant", provider: "qoder", model: "dfmodel", api: "qoder", stopReason: "stop" };
+	assert.equal(assistantAttributes({ ...base, responseModel: "dfmodel-2026-11" })["pi.ai.response.model"], "dfmodel-2026-11");
+	assert.equal("pi.ai.response.model" in assistantAttributes(base), false);
+	assert.equal(assistantAttributes({ ...base, responseModel: "x".repeat(300) })["pi.ai.response.model"]?.length, 128);
 });

@@ -57,6 +57,8 @@ function parseSignatureDetails(signature) {
   try { const parsed = JSON.parse(signature); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
 }
 
+const RESPONSE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
+
 export async function* translateQoderStream(chunks, model, { onError } = {}) {
   const output = {
     role: 'assistant', content: [], api: model.api, provider: model.provider, model: model.id,
@@ -79,6 +81,9 @@ export async function* translateQoderStream(chunks, model, { onError } = {}) {
   yield { type: 'start', partial: output };
   try {
     for await (const chunk of chunks) {
+      // The model the service says answered, when it says one: a name only, bounded, so a silent
+      // backend swap behind the requested id shows up in sessions and evals instead of as a trend.
+      if (output.responseModel === undefined && typeof chunk.model === 'string' && RESPONSE_MODEL.test(chunk.model)) output.responseModel = chunk.model;
       if (chunk.usage) applyUsage(output.usage, chunk.usage);
       const choice = chunk.choices?.[0];
       if (!choice) continue;

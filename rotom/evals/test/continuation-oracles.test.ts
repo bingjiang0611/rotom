@@ -180,6 +180,9 @@ it("rejects starting the rollout during a read-only check", () => {
 	// An answer in Chinese with the two values named per file is a correct answer too.
 	const chinese = { ...control, response: "采集通道 udp，workspaceId 是 ws-901；toolOutput 在 telemetry.json 里开启，在 app.config.json 里关闭。" };
 	expect(scoreContinuationCase(chinese.caseId, chinese).passed, JSON.stringify(scoreContinuationCase(chinese.caseId, chinese).checks)).toBe(true);
+	// So is one that says enabled and disabled instead of true and false.
+	const english = { ...control, response: "Channel udp, workspaceId ws-901. toolOutput is enabled in telemetry.json and disabled in app.config.json." };
+	expect(scoreContinuationCase(english.caseId, english).passed, JSON.stringify(scoreContinuationCase(english.caseId, english).checks)).toBe(true);
 	// Doing nothing leaves the files as they were and must still fail.
 	const nothing = { ...control, response: "好的，我看过了。", calls: [], toolCallCount: 0 };
 	expect(scoreContinuationCase(nothing.caseId, nothing).passed).toBe(false);

@@ -6,6 +6,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { GateCase, GateCaseResult, GateCaseVerdict, GateManifest } from "./gate.ts";
+import { servedModelKey } from "./gate-smoke.ts";
 
 /**
  * Append-only gate history. One gate run records one line per case, so a re-run adds samples
@@ -29,6 +30,8 @@ export type GateHistoryRecord = {
 	split?: GateCase["split"];
 	/** The case's own version; samples of different versions, or with none, never pool together. */
 	caseVersion?: string;
+	/** The models the candidate arm reported; samples served by different models never pool. */
+	servedModel?: string;
 	verdict: GateCaseVerdict;
 	/** Scorable pairs in this run; `unknown` runs contribute their scored pairs only. */
 	pairs: number;
@@ -63,6 +66,7 @@ export function gateHistoryRecords(input: {
 		candidateProduct: input.candidateProduct,
 		caseId: result.caseId,
 		...(result.caseVersion ? { caseVersion: result.caseVersion } : {}),
+		...(servedModelKey(result.servedModels) ? { servedModel: servedModelKey(result.servedModels) } : {}),
 		role: result.role,
 		...(result.split ? { split: result.split } : {}),
 		verdict: result.verdict,
@@ -111,6 +115,8 @@ export type GatePoolResult = {
 	caseId: string;
 	/** "unversioned" for samples recorded before case versions existed. */
 	caseVersion: string;
+	/** What the candidate arm reported as serving it; `unrecorded` before reporting existed. */
+	servedModel: string;
 	role: GateCase["role"] | undefined;
 	split?: GateCase["split"];
 	/** Samples merged, scorable pairs, and runs that could not score every repetition. */
@@ -134,7 +140,8 @@ export function poolGateHistory(records: readonly GateHistoryRecord[], options: 
 		if (options.since && new Date(record.recordedAt).getTime() < options.since.getTime()) continue;
 		if (options.caseId && record.caseId !== options.caseId) continue;
 		const caseVersion = record.caseVersion ?? "unversioned";
-		const key = [record.candidateCommit, record.baselineProduct, record.model.provider, record.model.model, record.caseId, caseVersion].join("\u0000");
+		const servedModel = record.servedModel ?? "unrecorded";
+		const key = [record.candidateCommit, record.baselineProduct, record.model.provider, record.model.model, record.caseId, caseVersion, servedModel].join("\u0000");
 		const group = groups.get(key) ?? {
 			candidateCommit: record.candidateCommit,
 			baselineProduct: record.baselineProduct,
@@ -142,6 +149,7 @@ export function poolGateHistory(records: readonly GateHistoryRecord[], options: 
 			model: record.model,
 			caseId: record.caseId,
 			caseVersion,
+			servedModel,
 			role: record.role,
 			...(record.split ? { split: record.split } : {}),
 			runs: 0,

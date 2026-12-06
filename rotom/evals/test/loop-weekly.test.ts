@@ -272,3 +272,19 @@ describe("weekly report", () => {
 		expect(judged?.turns).toBe(2000);
 	});
 });
+
+describe("weekly served models", () => {
+	it("sums reported models and warns when one requested model had several", async () => {
+		const { servedModelRows } = await import("../src/loop/weekly.ts");
+		const rows = servedModelRows([
+			{ servedModels: { "qoder/dfmodel → backend-a": 30, "qoder/dfmodel → unreported": 5 } },
+			{ servedModels: { "qoder/dfmodel → backend-b": 10, "qoder/dfmodel → backend-a": 2 } },
+			{},
+		] as never);
+		expect(rows).toEqual([
+			{ requested: "qoder/dfmodel", reported: "backend-a", replies: 32 },
+			{ requested: "qoder/dfmodel", reported: "backend-b", replies: 10 },
+			{ requested: "qoder/dfmodel", reported: "unreported", replies: 5 },
+		]);
+	});
+});

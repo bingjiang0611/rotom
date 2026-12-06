@@ -322,3 +322,17 @@ describe("routine repeat detection", () => {
 		expect(repeats[0].detail.routine).toBeUndefined();
 	});
 });
+
+describe("loop harvest served models", () => {
+	it("counts replies by the model the provider reported, unreported where it said none", () => {
+		const { session: summary } = analyze(chain([
+			user("看下这个函数"),
+			{ ...reply("第一次"), responseModel: "dfmodel-2026-11" },
+			user("继续"),
+			reply("第二次"),
+			user("再看看"),
+			{ ...reply("第三次"), responseModel: "bad name" },
+		]));
+		expect(summary.servedModels).toEqual({ "qoder/dfmodel → dfmodel-2026-11": 1, "qoder/dfmodel → unreported": 2 });
+	});
+});

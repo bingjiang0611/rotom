@@ -11,6 +11,11 @@ export type SessionSummary = {
 	startedAtSource: StartSource;
 	/** User turns attributed to the model that answered them, `provider/model` → count. */
 	modelTurns: Record<string, number>;
+	/**
+	 * Replies by what the provider reported as the answering model, `provider/model → reported`
+	 * (`unreported` when the reply carried none). Absent on summaries from before it existed.
+	 */
+	servedModels?: Record<string, number>;
 	/** Release path this session ran, when a stack trace embedded one. Biased toward errors. */
 	release?: string;
 	/** install, dev-checkout or unknown: which entry started the session. */

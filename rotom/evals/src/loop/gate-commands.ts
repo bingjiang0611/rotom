@@ -209,7 +209,7 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 			const label = group.split === "holdout"
 				? holdoutReading([{ verdict: group.verdict, pairs: group.pairs, expectedPairs: group.pairs, baselinePassRate: group.pairs ? group.baselinePass / group.pairs : null, candidatePassRate: group.pairs ? group.candidatePass / group.pairs : null }])
 				: group.verdict;
-			console.log(`${label.padEnd(13)} ${(group.split ?? group.role ?? "?").padEnd(10)} ${group.caseId} (case version ${group.caseVersion})`);
+			console.log(`${label.padEnd(13)} ${(group.split ?? group.role ?? "?").padEnd(10)} ${group.caseId} (case version ${group.caseVersion}, served by ${group.servedModel})`);
 			console.log(`          runs=${group.runs} pairs=${group.pairs} baselineFail=${failures(group.pairs, group.baselinePass)} candidateFail=${failures(group.pairs, group.candidatePass)} unknownRuns=${group.unknownRuns}`);
 			console.log(`          candidate=${group.candidateCommit} baseline=${group.baselineProduct} model=${group.model.provider}/${group.model.model} runs: ${group.runIds.join(", ")}`);
 		}

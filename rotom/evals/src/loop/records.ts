@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import type { GateCaseResult } from "./gate.ts";
 import type { GateHistoryRecord } from "./gate-history.ts";
+import { SERVED_MODEL, servedModelKey, type FailedChecks, type ServedModels } from "./gate-smoke.ts";
 
 export const GATE_RECORD_SCHEMA = "rotom-loop-gate-record/v1";
 export const WEEKLY_RECORD_SCHEMA = "rotom-loop-weekly-record/v1";
@@ -41,6 +42,10 @@ export type GateRecordCase = {
 	/** The case's own version; absent on records written before case versions existed. */
 	caseVersion?: string;
 	model: string;
+	/** Scored runs and failing-check counts per arm (check names only); absent on older records. */
+	failedChecks?: FailedChecks;
+	/** Models each arm's replies reported (`unreported` where none); absent on older records. */
+	servedModels?: ServedModels;
 	verdict: "held" | "regressed" | "unknown";
 	pairs: number;
 	expectedPairs: number;
@@ -68,6 +73,8 @@ export type WeeklyRecord = {
 	acceptance: { id: string; status: string }[];
 	/** Model-judged corrections beside v2, when the week ran with `--classify`; counts only. */
 	modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null };
+	/** Replies by requested and provider-reported model; absent on records from before it existed. */
+	servedModels?: { requested: string; reported: string; replies: number }[];
 };
 
 export function validMachine(name: string): boolean {
@@ -132,6 +139,8 @@ export function gateRecord(input: { machine: string; runId: string; recordedAt: 
 			...(result.split ? { split: result.split } : {}),
 			...(result.caseVersion ? { caseVersion: result.caseVersion } : {}),
 			model: `${result.model.provider}/${result.model.model}`,
+			...(result.failedChecks ? { failedChecks: result.failedChecks } : {}),
+			...(result.servedModels ? { servedModels: result.servedModels } : {}),
 			verdict: result.verdict,
 			pairs: result.pairs,
 			expectedPairs: result.expectedPairs,
@@ -153,7 +162,7 @@ export function writeGateRecord(evalsRoot: string, record: GateRecord): string {
 	return path;
 }
 
-function parseGateRecord(text: string, where: string): GateRecord {
+export function parseGateRecord(text: string, where: string): GateRecord {
 	const value = JSON.parse(text) as Partial<GateRecord>;
 	if (value.schema !== GATE_RECORD_SCHEMA) throw new Error(`${where}: schema must be ${GATE_RECORD_SCHEMA}`);
 	if (typeof value.machine !== "string" || !validMachine(value.machine)) throw new Error(`${where}: invalid machine`);
@@ -171,10 +180,30 @@ function parseGateRecord(text: string, where: string): GateRecord {
 		}
 		if (item.baselinePass > item.pairs || item.candidatePass > item.pairs) throw new Error(`${where}: ${item.caseId} passes exceed pairs`);
 		if (item.caseVersion !== undefined && !/^[0-9a-f]{12}$/u.test(item.caseVersion)) throw new Error(`${where}: ${item.caseId} caseVersion must be 12 hex characters`);
+		if (item.failedChecks !== undefined) checkFailedChecks(item.failedChecks, `${where}: ${item.caseId}`);
+		if (item.servedModels !== undefined) {
+			for (const arm of ["baseline", "candidate"] as const) {
+				const models = (item.servedModels as Record<string, unknown>)[arm];
+				if (!Array.isArray(models) || models.some((model) => typeof model !== "string" || !SERVED_MODEL.test(model))) throw new Error(`${where}: ${item.caseId} servedModels.${arm} must list model names`);
+			}
+		}
 	}
 	// A record is public: a local path or a home directory in it is a leak, not data.
 	if (/\/Users\/|\/home\/|~\/|\.rotom/u.test(text)) throw new Error(`${where}: records must not carry local paths`);
 	return value as GateRecord;
+}
+
+function checkFailedChecks(value: unknown, where: string): void {
+	if (!value || typeof value !== "object") throw new Error(`${where} failedChecks must be an object`);
+	for (const arm of ["baseline", "candidate"] as const) {
+		const side = (value as Record<string, unknown>)[arm] as { scored?: unknown; failed?: unknown } | undefined;
+		if (!side || !Number.isSafeInteger(side.scored) || (side.scored as number) < 0) throw new Error(`${where} failedChecks.${arm} needs scored`);
+		if (!side.failed || typeof side.failed !== "object") throw new Error(`${where} failedChecks.${arm} needs failed`);
+		for (const [name, count] of Object.entries(side.failed)) {
+			if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(name)) throw new Error(`${where} failedChecks has an invalid check name`);
+			if (!Number.isSafeInteger(count) || (count as number) < 1 || (count as number) > (side.scored as number)) throw new Error(`${where} failedChecks.${arm}.${name} must count failing scored runs`);
+		}
+	}
 }
 
 /** Every committed gate record, all machines; a missing directory is no records, not an error. */
@@ -219,6 +248,7 @@ export function recordSamples(records: readonly GateRecord[]): GateHistoryRecord
 			role: item.role,
 			...(item.split ? { split: item.split } : {}),
 			...(item.caseVersion ? { caseVersion: item.caseVersion } : {}),
+			...(servedModelKey(item.servedModels) ? { servedModel: servedModelKey(item.servedModels) } : {}),
 			verdict: item.verdict,
 			pairs: item.pairs,
 			baselinePass: item.baselinePass,
@@ -268,7 +298,7 @@ export function importLocalHistory(input: { history: readonly GateHistoryRecord[
 }
 
 /** The aggregate of one weekly report that may leave the machine: no session ids, no excerpts. */
-export function weeklyRecord(machine: string, report: { generatedAt: string; window: { since: string }; northStar: { overall: { turns: number; v2: number; v2Per100: number | null; interval?: { low: number; high: number }; sensitivity: { v2Per100: number | null } }[]; models: { key: string; turns: number; v2Per100: number | null }[] }; records: { id: string; status: string }[]; modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null } }): WeeklyRecord {
+export function weeklyRecord(machine: string, report: { generatedAt: string; window: { since: string }; northStar: { overall: { turns: number; v2: number; v2Per100: number | null; interval?: { low: number; high: number }; sensitivity: { v2Per100: number | null } }[]; models: { key: string; turns: number; v2Per100: number | null }[] }; records: { id: string; status: string }[]; modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null }; servedModels?: readonly { requested: string; reported: string; replies: number }[] }): WeeklyRecord {
 	const overall = report.northStar.overall[0];
 	return {
 		schema: WEEKLY_RECORD_SCHEMA,
@@ -284,6 +314,7 @@ export function weeklyRecord(machine: string, report: { generatedAt: string; win
 		},
 		models: report.northStar.models.map((row) => ({ model: row.key, turns: row.turns, per100: row.v2Per100 })),
 		acceptance: report.records.map((row) => ({ id: row.id, status: row.status })),
+		...(report.servedModels?.length ? { servedModels: report.servedModels.map((row) => ({ requested: row.requested, reported: row.reported, replies: row.replies })) } : {}),
 		...(report.modelCorrections ? { modelCorrections: { version: report.modelCorrections.version, turns: report.modelCorrections.turns, candidates: report.modelCorrections.candidates, judged: report.modelCorrections.judged, unknown: report.modelCorrections.unknown, events: report.modelCorrections.events, per100: report.modelCorrections.per100 } } : {}),
 	};
 }
