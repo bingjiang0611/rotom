@@ -24,7 +24,7 @@ function fixture(t, { onEvaluate, frame = "f1" } = {}) {
 	};
 	globalThis.chrome = api;
 	t.after(() => { delete globalThis.chrome; });
-	return { commands, listeners, api, fire: (method, params) => { for (const listener of [...listeners]) listener({ tabId: 1 }, method, params); } };
+	return { commands, listeners, api, fire: (method, params, tabId = 1) => { for (const listener of [...listeners]) listener({ tabId }, method, params); } };
 }
 
 const item = { tabId: 1, documentGeneration: 1, url: "https://shop.test/checkout", ownership: "agent" };
@@ -46,7 +46,8 @@ test("人工点击后立即返回 continue，并在同一世界内清理卡片",
 });
 
 test("超时返回 timeout 而不是挂住，并且卡片照样被移除", async (t) => {
-	const { commands } = fixture(t, { onEvaluate: () => new Promise(() => {}) });
+	// 只有安装会挂住（页面计时器被节流）；清理必须当场返回，不能把等待再拉长一轮。
+	const { commands } = fixture(t, { onEvaluate: ({ params }) => (params.expression.includes("attachShadow") ? new Promise(() => {}) : { result: { value: true } }) });
 	const result = await requestHumanInterventionV1({ item, payload: { timeoutMs: 1_000 }, assertOperation: noAssert });
 	assert.equal(result.decision, "timeout");
 	assert.equal(result.waitedMs >= 1_000, true, "等满预算才判定超时");
@@ -94,4 +95,59 @@ test("操作 deadline 覆盖人的预算，并留出清理余量", () => {
 	assert.equal(humanInterventionDeadlineMsV1({ timeoutMs: 60_000 }), 66_000);
 	assert.equal(humanInterventionDeadlineMsV1(undefined), 126_000);
 	assert.equal(humanInterventionDeadlineMsV1({ timeoutMs: 10 }), 7_000, "过小的预算被夹紧，deadline 仍大于等待");
+});
+test("人工点击慢于 4 秒的框架预算仍然收到 continue", async (t) => {
+	// 决策 evaluate 的预算是人的等待预算，不是框架命令的 4 秒：否则任何慢于 4 秒的人
+	// 都会被判成 cancelled，而卡片还挂在页面上。
+	fixture(t, {
+		onEvaluate: ({ params }) => (params.expression.includes("attachShadow")
+			? new Promise((resolve) => setTimeout(() => resolve({ result: { value: { decision: "continue", at: 5 } } }), 4_500))
+			: { result: { value: true } }),
+	});
+	const startedAt = Date.now();
+	const result = await requestHumanInterventionV1({ item, payload: { timeoutMs: 8_000 }, assertOperation: noAssert });
+	assert.equal(result.decision, "continue");
+	assert.equal(Date.now() - startedAt >= 4_500, true, "确实等了超过框架预算");
+});
+
+test("别的标签导航不会打断当前等待，只有本标签的主框架导航才会重挂", async (t) => {
+	let installations = 0;
+	const holder = fixture(t, {
+		onEvaluate: ({ params }) => {
+			if (!params.expression.includes("attachShadow")) return { result: { value: true } };
+			installations += 1;
+			if (installations === 1) {
+				setImmediate(() => {
+					holder.fire("Page.frameNavigated", { frame: { id: "other" } }, 2);
+					holder.fire("Page.frameNavigated", { frame: { id: "sub", parentId: "f1" } }, 1);
+				});
+				return new Promise((resolve) => setTimeout(() => resolve({ result: { value: { decision: "continue" } } }), 60));
+			}
+			return { result: { value: { decision: "continue" } } };
+		},
+	});
+	const result = await requestHumanInterventionV1({ item, payload: { timeoutMs: 5_000 }, assertOperation: noAssert });
+	assert.equal(result.installations, 1, "其他标签的导航与子框架导航都不允许触发重挂");
+	assert.equal(result.decision, "continue");
+});
+
+test("导航最多重挂 8 次，覆盖登录/OAuth/2FA 多跳", async (t) => {
+	let installations = 0;
+	const holder = fixture(t, {
+		onEvaluate: ({ params }) => {
+			if (!params.expression.includes("attachShadow")) return { result: { value: true } };
+			installations += 1;
+			setImmediate(() => holder.fire("Page.frameNavigated", { frame: { id: `f${installations}` } }));
+			return new Promise(() => {});
+		},
+	});
+	const result = await requestHumanInterventionV1({ item, payload: { timeoutMs: 20_000 }, assertOperation: noAssert });
+	assert.equal(result.installations, 8, "上限是 8 次而不是 2 次");
+	assert.equal(result.decision, "unavailable", "跳个不停时不冒充任何人的决定");
+});
+
+test("race 结束后清掉导航监听，不会泄漏到下一次等待", async (t) => {
+	const holder = fixture(t, { onEvaluate: () => ({ result: { value: { decision: "cancel" } } }) });
+	await requestHumanInterventionV1({ item, payload: { timeoutMs: 2_000 }, assertOperation: noAssert });
+	assert.equal(holder.listeners.size, 0, "监听必须在 race 结束后移除");
 });

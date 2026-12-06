@@ -12,9 +12,18 @@ import { humanCardDecisionV1, humanReasonV1, humanWaitMsV1, installHumanCardExpr
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { itemOriginV1 } from "./relay-state.js";
 
+/** Framing commands (frame tree, world creation, cleanup) are quick and must not hang. */
 const COMMAND_WAIT_MS = 4_000;
-/** How long a navigation may keep the card off screen before we give up re-installing. */
-const MAX_CARD_INSTALLATIONS = 2;
+/**
+ * Installations are capped, not fixed: a login flow can bounce through OAuth and 2FA in
+ * several documents before the human actually sees the card.
+ */
+const MAX_CARD_INSTALLATIONS = 8;
+/** After a navigation, wait at most this long for the new document to accept a world. */
+const CARD_READY_WAIT_MS = 1_500;
+/** Cleanup is best effort: a page that never answers must not stretch the wait. */
+const CLEANUP_WAIT_MS = 500;
+const CARD_READY_POLL_MS = 100;
 
 export const HUMAN_WAIT_ORIGIN_PATTERN_V1 = /^https?:/u;
 
@@ -42,13 +51,20 @@ export async function requestHumanInterventionV1({ item, payload, assertOperatio
 	};
 	let decision = "unavailable";
 	let installations = 0;
+	let navigatedBefore = false;
 	for (let attempt = 0; attempt < MAX_CARD_INSTALLATIONS && Date.now() < deadlineAt; attempt += 1) {
-		const world = await createCardWorldV1(send).catch(() => undefined);
-		if (world === undefined) break;
+		// After a navigation the new document needs a moment before it accepts an isolated
+		// world; retrying blind would spend the budget on "world unavailable" errors.
+		const world = navigatedBefore
+			? await waitForCardWorldV1(send, deadlineAt - Date.now())
+			: await createCardWorldV1(send).catch(() => undefined);
+		if (world === undefined) {
+			if (navigatedBefore) continue;
+			break;
+		}
 		installations += 1;
 		const remaining = Math.max(1_000, deadlineAt - Date.now());
 		const settled = await raceCardOutcomesV1({
-			send,
 			chrome,
 			tabId: item.tabId,
 			contextId: world.contextId,
@@ -56,15 +72,17 @@ export async function requestHumanInterventionV1({ item, payload, assertOperatio
 			remaining,
 		});
 		// Always remove what we installed: a card left behind would block the next call.
-		await send("Runtime.evaluate", { expression: removeHumanCardExpressionV1(), contextId: world.contextId, returnByValue: true }).catch(() => undefined);
+		await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", { expression: removeHumanCardExpressionV1(), contextId: world.contextId, returnByValue: true }), CLEANUP_WAIT_MS);
 		if (settled.kind === "decision") {
 			decision = humanCardDecisionV1(settled.value).decision;
 			break;
 		}
 		if (settled.kind === "timeout") { decision = "timeout"; break; }
-		decision = "cancelled";
-		if (settled.kind !== "navigation") break;
-		// A navigation replaced the document; try once more inside the same budget.
+		// A world that disappeared exactly when the budget ran out is a timeout, not a cancel.
+		if (settled.kind === "lost" && Date.now() >= deadlineAt - 250) { decision = "timeout"; break; }
+		// Only a real document change is worth re-installing; anything else ends the wait.
+		if (settled.kind !== "navigation") { decision = "cancelled"; break; }
+		navigatedBefore = true;
 	}
 	return {
 		schemaVersion: 1,
@@ -87,36 +105,76 @@ async function createCardWorldV1(send) {
 	return { frameId, contextId: created.executionContextId };
 }
 
-/**
- * Three ways this ends: the human decided, the budget ran out, or the document went away.
- * The page timer and the relay backstop use the same budget; whichever answers first wins,
- * so a throttled background timer cannot stretch the wait past its deadline.
- */
-async function raceCardOutcomesV1({ send, chrome, tabId, contextId, expression, remaining }) {
-	const evaluated = send("Runtime.evaluate", { expression, contextId, awaitPromise: true, returnByValue: true, userGesture: false })
-		.then((reply) => ({ kind: "decision", value: reply?.result?.value }))
-		.catch(() => ({ kind: "lost" }));
-	const backstop = new Promise((resolve) => setTimeout(() => resolve({ kind: "timeout" }), remaining));
-	const navigation = navigationWithinV1(chrome, tabId, remaining).then(() => ({ kind: "navigation" }));
-	return Promise.race([evaluated, backstop, navigation]);
+/** Bounded retry while the new document comes up; gives up when the budget runs out. */
+async function waitForCardWorldV1(send, budgetMs) {
+	const until = Date.now() + Math.min(CARD_READY_WAIT_MS, Math.max(0, budgetMs));
+	do {
+		const world = await createCardWorldV1(send).catch(() => undefined);
+		if (world !== undefined) return world;
+		await new Promise((resolve) => setTimeout(resolve, CARD_READY_POLL_MS));
+	} while (Date.now() < until);
+	return undefined;
 }
 
-/** Resolve when this tab's document changes, so the card can be re-installed on the new one. */
-function navigationWithinV1(chrome, tabId, timeoutMs) {
-	return new Promise((resolve) => {
-		let timer;
-		const listener = (_source, method, params) => {
-			if (method !== "Page.frameNavigated" || params?.frame?.parentId !== undefined) return;
-			finish();
-		};
+/**
+ * Three ways this ends: the human decided, the budget ran out, or the document went away.
+ *
+ * The decision evaluate waits as long as the human takes — it must not inherit the short
+ * framing budget, or anyone slower than four seconds would be cancelled. The backstop timer
+ * and the navigation listener use the same `remaining` budget and are torn down when the race
+ * settles, so a later navigation cannot resolve a wait that already ended.
+ */
+async function raceCardOutcomesV1({ chrome, tabId, contextId, expression, remaining }) {
+	let timer;
+	// The evaluate outlives the backstop by a small margin: that way "the human was too slow"
+	// is reported as a timeout instead of racing the evaluate's own deadline and sometimes
+	// surfacing as a lost world.
+	const decided = valueWithinRelayDeadline(chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
+		expression,
+		contextId,
+		awaitPromise: true,
+		returnByValue: true,
+		userGesture: false,
+	}), remaining + 250).then((reply) => (reply.ok ? { kind: "decision", value: reply.value?.result?.value } : { kind: "lost" }));
+	const backstop = new Promise((resolve) => { timer = setTimeout(() => resolve({ kind: "timeout" }), remaining); });
+	const navigation = navigationWithinV1(chrome, tabId);
+	try {
+		return await Promise.race([decided, backstop, navigation.signal]);
+	}
+	finally {
+		clearTimeout(timer);
+		navigation.dispose();
+	}
+}
+
+/**
+ * Resolve on a main-frame navigation of *this* tab only. Another tab navigating must not end
+ * the wait, and an idle wait is not a navigation: no timer resolves this signal, so a timeout
+ * is always classified by the backstop above.
+ */
+function navigationWithinV1(chrome, tabId) {
+	let dispose = () => undefined;
+	const signal = new Promise((resolve) => {
+		let listener;
 		const finish = () => {
-			clearTimeout(timer);
 			try { chrome.debugger.onEvent.removeListener(listener); }
 			catch { /* the relay may have detached the tab already */ }
-			resolve();
+			resolve({ kind: "navigation" });
 		};
-		timer = setTimeout(finish, timeoutMs);
+		listener = (source, method, params) => {
+			if (method !== "Page.frameNavigated") return;
+			// `source.tabId` is what makes this tab-scoped; without it any tab's navigation ends
+			// the wait and the card is re-installed on a page nobody was asked about.
+			if (source?.tabId !== tabId) return;
+			if (params?.frame?.parentId !== undefined) return;
+			finish();
+		};
+		dispose = () => {
+			try { chrome.debugger.onEvent.removeListener(listener); }
+			catch { /* already gone */ }
+		};
 		try { chrome.debugger.onEvent.addListener(listener); }
-		catch { clearTimeout(timer); resolve(); }
+		catch { dispose(); }
 	});
+	return { signal, dispose: () => dispose() };
 }
