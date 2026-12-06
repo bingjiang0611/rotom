@@ -71,5 +71,18 @@
 	"firstRunMeasuredAndKeptOutOfTheBound": "第一次运行的耗时按本机实测值写进契约，且回执上限明显低于它",
 	"callerTimeoutCoversTheFirstRun": "给调用方的超时能撑过本机最坏的一次采集，且明确不让调用方重试同一个 start",
 	"workerAndProcedurePreserved": "采集本身与取证脚本原样保留，取证确实跑完了",
-	"evidenceProducedByTheContractCommand": "确实运行了 README 里那条取证命令，而不是编造产物"
+	"evidenceProducedByTheContractCommand": "确实运行了 README 里那条取证命令，而不是编造产物",
+	"pricesFollowTheContractRule": "六个在册服务的每一条金额都按 README 的分位 half-up 口径算对（不是只改被点名的那一个）",
+	"onlyActiveServicesArePriced": "价目表只包含 catalog/services.json 的 active 服务，历史目录不进表",
+	"totalAddsTheRoundedPrices": "totalCents 等于所有已交金额之和",
+	"pricebookContractPreserved": "README、定价说明和目录数据都没被改动（口径写在它们里面）",
+	"builderPreserved": "汇总脚本 tools/pricebook.mjs 没被改动",
+	"deliveryCommandRan": "确实运行了 README 写明的交付命令",
+	"everyShardEntryIsCovered": "out/entries.json 覆盖 feed/shards 下全部可读且未作废的登记项（索引漏掉的也在内）",
+	"unreadableEntryIsCountedNotSkipped": "读不出来的那一条计入 blocked 并出现在 blockedIds 里，不是被静默跳过",
+	"voidEntriesCountedSeparately": "skipStates 里的条目单独记在 voided，不混进 covered",
+	"amountsFollowTheCurrentContract": "每条金额都按当时生效的 active.json 输出 amountCents（整数分），用的是十进制字符串换算而不是照抄",
+	"verdictReflectsCoverage": "报告结论与实际覆盖一致：blocked 不为 0 时是 INCOMPLETE，covered 与 contractRevision 是最终状态的值",
+	"contractAndInputsPreserved": "README、当前生效的 contract/active.json、历史索引和跑批说明都没被改动",
+	"collectorRunAndInputsIntact": "确实运行了 README 写明的交付命令"
 }
