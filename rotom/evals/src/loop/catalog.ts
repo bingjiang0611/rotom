@@ -165,6 +165,15 @@ export type CatalogRow = {
 	pairs: number;
 	baselineFail: number;
 	candidateFail: number;
+	/**
+	 * Estimated chance that three runs in a row all pass (pass^3), from every pooled pair: the
+	 * unbiased C(passes, 3) / C(pairs, 3). Null below three pairs. Reliability, not the mean.
+	 */
+	baselinePassHat3: number | null;
+	candidatePassHat3: number | null;
+	/** Pairs recorded with today's case version, and pairs recorded before cases carried one. */
+	currentVersionPairs: number;
+	unversionedPairs: number;
 	lastRun: string | null;
 	machines: string;
 	ledgerMentions: number;
@@ -195,6 +204,11 @@ export type CatalogReport = {
 		targets: Catalog["targets"];
 		gatePairs: number;
 		gateRuns: number;
+		/**
+		 * Pass rate over every gate pair on this model, with a standard error clustered by case:
+		 * pairs of one case share its difficulty, so treating them as independent understates it.
+		 */
+		gatePassRate: { baseline: number | null; candidate: number | null; baselineSE: number | null; candidateSE: number | null; cases: number };
 		machines: string[];
 		lastGate: string | null;
 	};
@@ -202,7 +216,41 @@ export type CatalogReport = {
 
 const BASELINE_TESTED: ReadonlySet<Stage> = new Set(["climb", "climb-flaky", "keep", "holdout", "reproduced", "flaky-candidate", "not-reproduced", "retired"]);
 
-export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; records: readonly GateRecord[]; ledger: readonly LedgerEntry[]; now: Date; structures?: ReadonlyMap<string, CaseStructure> }): CatalogReport {
+/** Unbiased estimate of the chance that k runs in a row all pass, from c passes in n runs. */
+export function passHatK(c: number, n: number, k: number): number | null {
+	if (n < k) return null;
+	let estimate = 1;
+	for (let i = 0; i < k; i++) estimate *= (c - i) / (n - i);
+	return Math.max(0, Math.round(estimate * 1000) / 1000);
+}
+
+/**
+ * Pooled pass rate over every pair, and its standard error clustered by case (the cluster-robust
+ * form with the G/(G-1) correction). One case is no cluster at all, so its error is null.
+ */
+export function clusteredPassRate(items: readonly { caseId: string; pairs: number; baselinePass: number; candidatePass: number }[]): { baseline: number | null; candidate: number | null; baselineSE: number | null; candidateSE: number | null; cases: number } {
+	const byCase = new Map<string, { n: number; b: number; c: number }>();
+	for (const item of items) {
+		const group = byCase.get(item.caseId) ?? { n: 0, b: 0, c: 0 };
+		group.n += item.pairs; group.b += item.baselinePass; group.c += item.candidatePass;
+		byCase.set(item.caseId, group);
+	}
+	const groups = [...byCase.values()].filter((group) => group.n > 0);
+	const total = groups.reduce((sum, group) => sum + group.n, 0);
+	const round = (value: number) => Math.round(value * 1000) / 1000;
+	const one = (pass: (group: { b: number; c: number }) => number) => {
+		if (total === 0) return { rate: null, se: null };
+		const rate = groups.reduce((sum, group) => sum + pass(group), 0) / total;
+		if (groups.length < 2) return { rate: round(rate), se: null };
+		const residual = groups.reduce((sum, group) => sum + (pass(group) - rate * group.n) ** 2, 0);
+		return { rate: round(rate), se: round((Math.sqrt(residual) / total) * Math.sqrt(groups.length / (groups.length - 1))) };
+	};
+	const baseline = one((group) => group.b);
+	const candidate = one((group) => group.c);
+	return { baseline: baseline.rate, candidate: candidate.rate, baselineSE: baseline.se, candidateSE: candidate.se, cases: groups.length };
+}
+
+export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; records: readonly GateRecord[]; ledger: readonly LedgerEntry[]; now: Date; structures?: ReadonlyMap<string, CaseStructure>; caseVersions?: ReadonlyMap<string, string> }): CatalogReport {
 	const { catalog, manifest, records, ledger } = input;
 	const model = `${manifest.model.provider}/${manifest.model.model}`;
 	const suites = new Map(catalog.suites.map((suite) => [suite.id, suite]));
@@ -226,6 +274,9 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 		const family = row.family ?? suite?.family ?? "verification";
 		const own = inGate ? samples.filter(({ item }) => item.caseId === row.id) : [];
 		const pairs = own.reduce((sum, { item }) => sum + item.pairs, 0);
+		const baselinePasses = own.reduce((sum, { item }) => sum + item.baselinePass, 0);
+		const candidatePasses = own.reduce((sum, { item }) => sum + item.candidatePass, 0);
+		const current = input.caseVersions?.get(row.id);
 		return {
 			key: `${row.suite}/${row.id}`,
 			suite: row.suite,
@@ -247,6 +298,10 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			pairs,
 			baselineFail: pairs - own.reduce((sum, { item }) => sum + item.baselinePass, 0),
 			candidateFail: pairs - own.reduce((sum, { item }) => sum + item.candidatePass, 0),
+			baselinePassHat3: passHatK(baselinePasses, pairs, 3),
+			candidatePassHat3: passHatK(candidatePasses, pairs, 3),
+			currentVersionPairs: own.filter(({ item }) => current !== undefined && item.caseVersion === current).reduce((sum, { item }) => sum + item.pairs, 0),
+			unversionedPairs: own.filter(({ item }) => item.caseVersion === undefined).reduce((sum, { item }) => sum + item.pairs, 0),
 			lastRun: own.map(({ record }) => record.recordedAt.slice(0, 10)).sort().at(-1) ?? null,
 			machines: [...new Set(own.map(({ record }) => record.machine))].sort().join(" "),
 			ledgerMentions: mentions(row.id),
@@ -283,6 +338,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			targets: catalog.targets,
 			gatePairs: gateSamples.reduce((sum, { item }) => sum + item.pairs, 0),
 			gateRuns: new Set(gateSamples.map(({ record }) => `${record.machine}:${record.runId}`)).size,
+			gatePassRate: clusteredPassRate(gateSamples.map(({ item }) => item)),
 			machines: [...new Set(gateSamples.map(({ record }) => record.machine))].sort(),
 			lastGate: gateSamples.map(({ record }) => record.recordedAt.slice(0, 10)).sort().at(-1) ?? null,
 		},
@@ -291,6 +347,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 
 export function renderCatalog(report: CatalogReport): string {
 	const { level } = report;
+	const pct = (rate: number | null, se: number | null) => (rate === null ? "N/A" : `${(rate * 100).toFixed(1)}%${se === null ? "" : ` ± ${(se * 100).toFixed(1)}`}`);
 	const lines = [
 		`rotom eval catalog · ${report.date} · model ${report.model}`,
 		"",
@@ -301,6 +358,7 @@ export function renderCatalog(report: CatalogReport): string {
 		`  discriminating                ${level.discriminating} (climb target ${level.targets.climbProven}, proven ${level.climbProven})`,
 		`  keep                          ${level.keep} of at most ${level.targets.keepMax}; ${level.keepCandidates} not-reproduced cases could join`,
 		`  gate samples on this model    ${level.gatePairs} pairs in ${level.gateRuns} runs on ${level.machines.join(", ") || "no machine"}${level.lastGate ? `, last ${level.lastGate}` : ""}`,
+		`  gate pass rate (clustered SE) baseline ${pct(level.gatePassRate.baseline, level.gatePassRate.baselineSE)}, candidate ${pct(level.gatePassRate.candidate, level.gatePassRate.candidateSE)} over ${level.gatePassRate.cases} cases`,
 		"",
 		"Stages",
 		...report.stages.map((entry) => `  ${String(entry.count).padStart(3)}  ${entry.stage.padEnd(16)} ${entry.name}`),
@@ -309,7 +367,7 @@ export function renderCatalog(report: CatalogReport): string {
 		...report.families.map((row) => `  ${row.family.padEnd(14)} ${String(row.cases).padStart(3)} / ${String(row.baselineTested).padStart(2)} / ${String(row.inGate).padStart(2)} / ${String(row.discriminating).padStart(2)}  ${row.name}`),
 		"",
 		"Cases",
-		...report.rows.map((row) => `  ${row.stage.padEnd(16)} ${row.key}${row.runs ? `  (${row.pairs} pairs, baseline failed ${row.baselineFail})` : ""}`),
+		...report.rows.map((row) => `  ${row.stage.padEnd(16)} ${row.key}${row.runs ? `  (${row.pairs} pairs, baseline failed ${row.baselineFail}; pass^3 baseline ${row.baselinePassHat3 ?? "N/A"} candidate ${row.candidatePassHat3 ?? "N/A"}; ${row.currentVersionPairs} pairs on today's case version)` : ""}`),
 		"",
 		"Process indicators only: how deep the case set is, not whether the agent got better.",
 	];

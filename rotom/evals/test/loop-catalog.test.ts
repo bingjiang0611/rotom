@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildCatalog, checkCatalog, parseCatalog, readCatalog, renderCatalog, scanCaseIds, type Catalog } from "../src/loop/catalog.ts";
+import { buildCatalog, checkCatalog, clusteredPassRate, parseCatalog, passHatK, readCatalog, renderCatalog, scanCaseIds, type Catalog } from "../src/loop/catalog.ts";
 import { parseGateManifest, type GateCase } from "../src/loop/gate.ts";
 import { caseStructures, staticStructure } from "../src/loop/catalog-structure.ts";
 import type { GateRecord } from "../src/loop/records.ts";
@@ -136,5 +136,22 @@ describe("loop catalog", () => {
 		const structure = staticStructure(block, { file: "cases/demo.eval.ts", line: 4 });
 		expect(structure).toMatchObject({ full: false, checkCode: "assert.equal(clamp(5, 0, 3), 3);" });
 		expect(structure.turns.map((turn) => turn.prompt)).toEqual(["Fix the clamp so values stay in range."]);
+	});
+
+	it("estimates pass^k without bias and clusters the pass rate's error by case", () => {
+		// 3 passes in 4 runs: C(3,3)/C(4,3) = 1/4.
+		expect(passHatK(3, 4, 3)).toBe(0.25);
+		expect(passHatK(5, 5, 3)).toBe(1);
+		expect(passHatK(2, 5, 3)).toBe(0);
+		expect(passHatK(2, 2, 3)).toBeNull();
+		const rate = clusteredPassRate([
+			{ caseId: "a", pairs: 10, baselinePass: 10, candidatePass: 10 },
+			{ caseId: "b", pairs: 10, baselinePass: 0, candidatePass: 10 },
+		]);
+		// Pooled 10/20; the two cases disagree completely, so the clustered error is large.
+		expect(rate).toMatchObject({ baseline: 0.5, candidate: 1, candidateSE: 0, cases: 2 });
+		expect(rate.baselineSE).toBeCloseTo(0.5, 3);
+		expect(clusteredPassRate([{ caseId: "a", pairs: 3, baselinePass: 2, candidatePass: 3 }])).toMatchObject({ baseline: 0.667, baselineSE: null, cases: 1 });
+		expect(clusteredPassRate([])).toMatchObject({ baseline: null, candidate: null, cases: 0 });
 	});
 });
