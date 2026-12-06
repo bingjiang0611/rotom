@@ -106,7 +106,7 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /resetTransferredItemV1\(item\);|item\.documentGeneration = Number\.isSafeInteger\(item\.documentGeneration\)/u);
 	// open, claim and popup adoption each occupy a slot: a popup that skipped the quota would
 	// let one page open limits' worth of tabs.
-	assert.equal(worker.match(/assertTabQuotaAllowed\(state, itemOriginV1\(url\)\);/gu).length, 3, "open、claim 与弹窗归属都要计入配额");
+	assert.equal(worker.match(/^\s*(?:try \{ )?assertTabQuotaAllowed\(state, /gmu).length, 3, "open、claim 与弹窗归属都要计入配额");
 	assert.match(worker, /sanitizeBrowserTabQuotasV1\(payload\.tabQuotas\) \?\? \{ \.\.\.DEFAULT_BROWSER_TAB_QUOTAS_V1 \}/u);
 	assert.match(worker, /sessionStateKeyV3\(state\.sessionId\)/u, "持久化必须按 session 分 key");
 	assert.doesNotMatch(worker, /browserRelayStateV2: \{/u, "不得再写单文档 V2 状态");

@@ -219,7 +219,7 @@ export interface BrowserAftermathV1 {
 	dialog?: BrowserDialogBlockingV1["dialog"];
 	crashed?: true;
 	challenge?: BrowserChallengeV1;
-	newTabs?: { tabId: number; status: "adopted" | "needs-approval"; tabName?: string; url?: string; origin?: string }[];
+	newTabs?: { tabId: number; status: "adopted" | "needs-approval" | "adoption-failed"; reason?: "lease" | "quota" | "name-exhausted" | "group-failed" | "attach-failed" | "unexpected"; tabName?: string; url?: string; origin?: string }[];
 }
 
 /**
@@ -248,12 +248,14 @@ export function sanitizeBrowserAftermathV1(value: unknown): BrowserAftermathV1 |
 	const newTabs = Array.isArray(value.newTabs)
 		? value.newTabs.slice(0, 8).flatMap((tab) => {
 			if (!record(tab) || !Number.isSafeInteger(tab.tabId) || (tab.tabId as number) < 0) return [];
-			const status = tab.status === "adopted" ? "adopted" : tab.status === "needs-approval" ? "needs-approval" : undefined;
+			const status = tab.status === "adopted" || tab.status === "needs-approval" || tab.status === "adoption-failed" ? tab.status : undefined;
 			if (status === undefined) return [];
+			const reason = tab.reason === "lease" || tab.reason === "quota" || tab.reason === "name-exhausted" || tab.reason === "group-failed" || tab.reason === "attach-failed" || tab.reason === "unexpected" ? tab.reason : undefined;
 			const tabName = typeof tab.tabName === "string" && /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/u.test(tab.tabName) ? tab.tabName : undefined;
 			return [{
 				tabId: tab.tabId as number,
 				status,
+				...(status !== "adopted" && reason !== undefined ? { reason } : {}),
 				...(tabName === undefined ? {} : { tabName }),
 				...(displayUrl(tab.url) === undefined && boundedUrl(tab.url, 2_048) === undefined ? {} : { url: displayUrl(tab.url) ?? boundedUrl(tab.url, 2_048)! }),
 				...(typeof tab.origin === "string" && tab.origin.length > 0 ? { origin: tab.origin.slice(0, 256) } : {}),

@@ -67,6 +67,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/browser/pointer-events.test.mjs \
 	rotom/extensions/browser/hit-test.test.mjs \
 	rotom/extensions/browser/aftermath.test.mjs \
+	rotom/extensions/browser/popup-adoption.test.mjs \
 	rotom/extensions/browser/challenge-detect.test.mjs \
 	rotom/extensions/browser/extension-overlay.test.mjs \
 	rotom/extensions/browser/devtools-main-world.test.mjs \
