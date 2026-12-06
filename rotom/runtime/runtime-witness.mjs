@@ -20,6 +20,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { readFile, lstat } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -391,7 +392,13 @@ export async function collectRuntimeWitnessV1(options = {}) {
 	};
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+function isDirectEntry() {
+	if (!process.argv[1]) return false;
+	try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+	catch { return false; }
+}
+
+if (isDirectEntry()) {
 	const args = process.argv.slice(2);
 	const rootIndex = args.indexOf("--root");
 	const root = rootIndex === -1 ? undefined : args[rootIndex + 1];

@@ -6,12 +6,14 @@
 // path must never reach the JSON.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { VERIFIED_THIRD_PARTY_PACKAGES } from "./product-config.mjs";
 import {
 	collectRuntimeWitnessV1,
@@ -208,6 +210,18 @@ test("witness: the collected summary is bounded, path-free and honest about unkn
 	assert.ok(Buffer.byteLength(serialized, "utf8") < 4_096, "witness must stay small enough to attach");
 	for (const leaked of [workspace, "/Users/", "/home/", "Library/Application Support", "/tmp/"]) assert.ok(!serialized.includes(leaked), `witness leaked ${leaked}`);
 	for (const probe of Object.values(witness.probes)) assert.ok(["ok", "degraded", "unavailable", "unknown"].includes(probe.status));
+});
+
+test("witness CLI runs when invoked through a symlinked path", async () => {
+	const scriptReal = fileURLToPath(new URL("./runtime-witness.mjs", import.meta.url));
+	const linkPath = join(workspace, "witness-link.mjs");
+	await symlink(scriptReal, linkPath);
+	const stdout = await new Promise((resolve, reject) => {
+		execFile(process.execPath, [linkPath, "--root", join(workspace, "absent-root")], { timeout: 5_000, encoding: "utf8" }, (error, out) => error ? reject(error) : resolve(out));
+	});
+	const parsed = JSON.parse(stdout);
+	assert.equal(parsed.schema, RUNTIME_WITNESS_SCHEMA_V1);
+	assert.equal(parsed.static_ok, false);
 });
 
 test.after(async () => { await rm(workspace, { recursive: true, force: true }); });
