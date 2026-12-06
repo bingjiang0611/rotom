@@ -91,3 +91,10 @@ test("预算耗尽或中途变成交互式验证码时停止等待并如实回�
 	assert.equal(escalated.cleared, false);
 	assert.deepEqual([escalated.verdict.kind, escalated.verdict.provider], ["interactive", "hcaptcha"]);
 });
+
+test("无 iframe src 的 .cf-turnstile / .g-recaptcha 控件容器仍识别为 interactive", () => {
+	const turnstile = page({ title: "Just a moment...", text: "Verify you are human", resources: ["turnstile"] });
+	assert.deepEqual(classifyChallengeV1(turnstile), { kind: "interactive", provider: "turnstile", reason: "widget" });
+	const recaptcha = page({ title: "Verify Human", text: "Verify you are human", resources: ["g-recaptcha"] });
+	assert.deepEqual(classifyChallengeV1(recaptcha), { kind: "interactive", provider: "recaptcha", reason: "widget" });
+});

@@ -59,9 +59,17 @@ export async function navigateOwned(name, item, payload, assertOperation, starte
 		const settled = await waitForTab(name, item, { status: "complete", timeoutMs }, assertOperation);
 		assertOperation();
 		const challenge = await challengeAfterDocumentChangeV1(item, payload, "navigate", startedAt, assertOperation);
+		let response = settled;
+		if (challenge?.status === "cleared" && typeof challenge.url === "string" && challenge.url !== item.url) {
+			try {
+				const clearedUrl = safeUrl(challenge.url);
+				item.url = clearedUrl;
+				response = { ...settled, url: clearedUrl };
+			} catch { /* keep settled url when cleared url is not http(s) */ }
+		}
 		const state = sessionOwningTabId(item.tabId);
 		const aftermath = state === undefined ? undefined : await aftermathForActionV1({ state, item, from: urlBefore, generationChanged: true, spawnedTabIds: [], challenge, assertOperation });
-		return { ...settled, ...(challenge === undefined ? {} : { challenge }), ...(aftermath === undefined ? {} : { aftermath }) };
+		return { ...response, ...(challenge === undefined ? {} : { challenge }), ...(aftermath === undefined ? {} : { aftermath }) };
 	}
 	catch (error) {
 		// The command was accepted; a slow page is a timeout, not a refusal.

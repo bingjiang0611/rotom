@@ -51,11 +51,22 @@ const CHALLENGE_TITLES_V1 = Object.freeze([/just a moment/iu, /attention require
 export function challengeFactsV1() {
 	const text = typeof document.body?.innerText === "string" ? document.body.innerText : "";
 	const resources = [];
+	const push = (value) => { if (resources.length < 24 && typeof value === "string" && value.length > 0) resources.push(value.slice(0, 300)); };
 	for (const element of Array.from(document.querySelectorAll("iframe, script"))) {
-		const source = element.getAttribute("src");
-		if (typeof source !== "string" || source.length === 0) continue;
-		resources.push(source.slice(0, 300));
+		push(element.getAttribute("src"));
 		if (resources.length >= 24) break;
+	}
+	// Interactive widgets often mount as container elements before or without an iframe src.
+	const widgets = [
+		[".cf-turnstile", "turnstile"],
+		[".g-recaptcha", "g-recaptcha"],
+		[".h-captcha", "hcaptcha"],
+		["#px-captcha, #px-captcha-wrapper, [id^='px-captcha']", "px-captcha"],
+		["#ddv1-captcha-container", "datadome"],
+		["awswaf-captcha", "awswaf"],
+	];
+	for (const [selector, token] of widgets) {
+		try { if (document.querySelector(selector)) push(token); } catch { /* ignore */ }
 	}
 	return { url: location.href, title: String(document.title ?? ""), text: text.slice(0, 4000), resources };
 }

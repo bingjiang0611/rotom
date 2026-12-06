@@ -1,6 +1,6 @@
 // // Coordinate/geometry primitives, hit-tests and the background-activation guard.
 import { validateCoordinateHit } from "./coordinate-click.js";
-import { HIT_TEST_MAX_ATTEMPTS_V1, HIT_TEST_MAX_CHAIN_V1, HIT_TEST_RETRY_MS_V1, hitTestNodeFactsV1, occlusionRefusalV1, occlusionVerdictV1 } from "./hit-test.js";
+import { HIT_TEST_MAX_ATTEMPTS_V1, HIT_TEST_MAX_CHAIN_V1, HIT_TEST_RETRY_MS_V1, domRelationToHitV1, hitTestNodeFactsV1, occlusionRefusalV1, occlusionVerdictV1 } from "./hit-test.js";
 import { readInteractionTargetState } from "./interaction-target-state.js";
 import { operationChrome } from "./operation-chrome.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
@@ -209,6 +209,29 @@ export async function domAncestorChainV1(debuggee, backendNodeId, assertOperatio
 	return chain;
 }
 
+async function resolveDomRelationV1(chrome, debuggee, targetBackendNodeId, hitBackendNodeId) {
+	const [targetObj, hitObj] = await Promise.all([
+		valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.resolveNode", { backendNodeId: targetBackendNodeId }), CLICK_TARGET_WAIT_MS),
+		valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.resolveNode", { backendNodeId: hitBackendNodeId }), CLICK_TARGET_WAIT_MS),
+	]);
+	const targetId = targetObj.ok ? targetObj.value?.object?.objectId : undefined;
+	const hitId = hitObj.ok ? hitObj.value?.object?.objectId : undefined;
+	if (typeof targetId !== "string" || typeof hitId !== "string") return undefined;
+	try {
+		const checked = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.callFunctionOn", {
+			objectId: targetId,
+			functionDeclaration: domRelationToHitV1.toString(),
+			arguments: [{ objectId: hitId }],
+			returnByValue: true,
+		}), CLICK_TARGET_WAIT_MS);
+		const relation = checked.ok ? checked.value?.result?.value : undefined;
+		return relation === "self" || relation === "descendant" || relation === "ancestor" || relation === "unrelated" ? relation : undefined;
+	} finally {
+		void chrome.debugger.sendCommand(debuggee, "Runtime.releaseObject", { objectId: targetId }).catch(() => undefined);
+		void chrome.debugger.sendCommand(debuggee, "Runtime.releaseObject", { objectId: hitId }).catch(() => undefined);
+	}
+}
+
 /**
  * Hit-test the exact dispatch point.
  *
@@ -218,14 +241,27 @@ export async function domAncestorChainV1(debuggee, backendNodeId, assertOperatio
  */
 export async function hitTestPointV1(debuggee, point, targetBackendNodeId, assertOperation) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	// `includeUserAgentShadowDOM: false` lands on `<input>`/`<textarea>` themselves instead of
+	// Chrome's internal `#editing-view-port` shadow `<div>`.
 	const located = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.getNodeForLocation", {
-		x: Math.round(point.x), y: Math.round(point.y), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false,
+		x: Math.round(point.x), y: Math.round(point.y), includeUserAgentShadowDOM: false, ignorePointerEventsNone: false,
 	}), CLICK_TARGET_WAIT_MS);
 	const hitBackendNodeId = located.ok ? located.value?.backendNodeId : undefined;
 	if (!Number.isSafeInteger(hitBackendNodeId) || hitBackendNodeId < 1) return undefined;
+	if (hitBackendNodeId === targetBackendNodeId) {
+		return occlusionVerdictV1({ targetBackendNodeId, targetChain: [targetBackendNodeId], hit: { backendNodeId: hitBackendNodeId, chain: [hitBackendNodeId] } });
+	}
 	const described = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.describeNode", { backendNodeId: hitBackendNodeId, depth: 0 }), CLICK_TARGET_WAIT_MS);
 	if (!described.ok) return undefined;
 	const facts = hitTestNodeFactsV1(described.value?.node);
+	const domRelation = await resolveDomRelationV1(chrome, debuggee, targetBackendNodeId, hitBackendNodeId);
+	if (domRelation !== undefined) {
+		assertOperation();
+		if (domRelation === "self" || domRelation === "descendant" || domRelation === "ancestor") {
+			return { occluded: false, relation: domRelation };
+		}
+		return occlusionVerdictV1({ targetBackendNodeId, targetChain: [targetBackendNodeId], hit: { backendNodeId: hitBackendNodeId, chain: [hitBackendNodeId], ...facts } });
+	}
 	const hitChain = await domAncestorChainV1(debuggee, hitBackendNodeId, assertOperation);
 	const targetChain = await domAncestorChainV1(debuggee, targetBackendNodeId, assertOperation);
 	assertOperation();
