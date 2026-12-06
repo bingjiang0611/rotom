@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult, AgentToolUpdateCallback, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { canRetryInForeground, outcomeAfterCheck, outcomeAfterObservedValues, prepareAction, type ActionState, type PreparedAction } from "./actions.ts";
+import { canRetryInForeground, outcomeAfterCheck, outcomeAfterObservedValues, prepareAction, prepareActionBatch, type ActionEnvironment, type ActionState, type PreparedAction } from "./actions.ts";
 import { cdpClickForContext, cdpDragForContext, cdpEvaluateForContext, cdpKeypressForContext, cdpMouseForContext, cdpNavigateContext, cdpScrollForContext, cdpSnapshotForContext, cdpTabForWindow, cdpTypeFocusedForContext, cdpTypeForContext, disconnectCdp, listCdpPageContexts, type CdpConsoleEntry, type CdpPageSnapshot } from "./cdp.ts";
 import { getComputerUseConfig, isBrowserUseEnabled, isHeadlessMode, loadComputerUseConfig } from "./config.ts";
 import { noteAfterAct, noteFromLook, noteRegionKeyForRef, renderNote, type WindowNote } from "./note.ts";
@@ -1980,14 +1980,18 @@ async function performInspectUi(params: InspectUiParams): Promise<AgentToolResul
 	return { content: [{ type: "text", text: fields.join("\n") }], details };
 }
 
-function prepareUiAction(action: UiAction, state: ActionState, look: LookResponse, headless: boolean): PreparedAction {
-	return prepareAction(action, state, {
+function actionEnvironment(look: LookResponse, headless: boolean): ActionEnvironment {
+	return {
 		headless,
 		image: look.image,
 		node: outlineNodeByRef,
 		center: outlineNodeCenter,
 		validatePoint: (x, y, label) => ensurePointIsInLookImage(x, y, look, label),
-	});
+	};
+}
+
+function prepareUiAction(action: UiAction, state: ActionState, look: LookResponse, headless: boolean): PreparedAction {
+	return prepareAction(action, state, actionEnvironment(look, headless));
 }
 
 async function dispatchUiAction(action: UiAction, target: ResolvedTarget, look: LookResponse, headless: boolean, state: ActionState, signal?: AbortSignal, lease?: HelperLease, openTarget?: OpenTarget): Promise<ExecutionTrace> {
@@ -2161,15 +2165,17 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
 	const noteBefore = state.currentNote;
 	const headless = getComputerUseConfig().headless;
 	const openTargets: Array<OpenTarget | undefined> = [];
-	for (const [index, action] of actions.entries()) {
-		if (action.action !== "open") continue;
-		const prepared = prepareUiAction(action, { currentFocus: false }, look, headless);
-		if (prepared.action === "open") {
-			if (!currentPlatformBackend.inspectOpenTarget) throw new Error("This platform cannot inspect an AXOpen target.");
-			openTargets[index] = await currentPlatformBackend.inspectOpenTarget({ lookId: look.lookId, pid: target.pid, ref: prepared.target.ref }, { signal });
-		}
+	// Prepare the whole batch in dispatch order: a double click routed to AXOpen is only
+	// open once prepared, and a step that establishes focus must not make the next
+	// ref-less step look invalid.
+	const preparedSteps = prepareActionBatch(actions, actionEnvironment(look, headless));
+	const preparedNames = preparedSteps.map((prepared) => prepared.action);
+	for (const [index, prepared] of preparedSteps.entries()) {
+		if (prepared.action !== "open") continue;
+		if (!currentPlatformBackend.inspectOpenTarget) throw new Error("This platform cannot inspect an AXOpen target.");
+		openTargets[index] = await currentPlatformBackend.inspectOpenTarget({ lookId: look.lookId, pid: target.pid, ref: prepared.target.ref }, { signal });
 	}
-	const lease = transactionLeaseContext(actions, look.parsedOutline, openTargets);
+	const lease = transactionLeaseContext(actions, look.parsedOutline, openTargets, preparedNames);
 	return await withWindowWriteLock(target, async (lease) => {
 		const execution = await dispatchUiTransaction(actions, target, look, headless, signal, lease, openTargets);
 		const executedActions = actions.slice(0, execution.actionCount ?? actions.length);
@@ -2243,12 +2249,16 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
  * resolved element text and external-open metadata. The label is a summary,
  * not the full extracted text the model already sees.
  */
-function transactionLeaseContext(actions: UiAction[], outline: Outline | undefined, openTargets: Array<OpenTarget | undefined> = []): LeaseContext {
-	const names = [...new Set(actions.map((action) => action.action))];
+function transactionLeaseContext(actions: UiAction[], outline: Outline | undefined, openTargets: Array<OpenTarget | undefined> = [], preparedNames: string[] = []): LeaseContext {
+	// `preparedNames` is what will actually be dispatched: a double click on an AXOpen
+	// node runs the open command, so the broker must see `open`, not `click`.
+	const nameOf = (action: UiAction, index: number) => preparedNames[index] ?? action.action;
+	const names = [...new Set(actions.map(nameOf))];
 	const intents: ActionIntent[] = actions.map((action, index) => {
 		const node = action.ref && outline ? nodeByRef(outline, action.ref) : undefined;
-		return { name: action.action, label: trimOrUndefined(node ? outlineNodeLabel(node) : undefined),
-			...(action.action === "open" ? { openTarget: openTargets[index]?.kind ?? "unknown" } : {}) };
+		const name = nameOf(action, index);
+		return { name, label: trimOrUndefined(node ? outlineNodeLabel(node) : undefined),
+			...(name === "open" ? { openTarget: openTargets[index]?.kind ?? "unknown" } : {}) };
 	});
 	const opens = intents.filter((intent) => intent.name === "open");
 	const target = opens.find(isExternalOpen) ?? opens[0];

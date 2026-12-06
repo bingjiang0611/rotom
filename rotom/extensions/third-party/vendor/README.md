@@ -26,11 +26,13 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.15`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.16`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.15.tgz` (earlier archives are retained unchanged).
-- SHA256: `471f87fec7473d9d464b485cccdace97cfe2baedbe493802d15f505bdf38b35e`
-- SHA512 SRI: `sha512-VQZ78f2+ONJwgaKF6ebN4nMu69S94x3guskB8tU3OjRRjclsEGIvG0K/VnN1vDa2WhDYtJvW8m5wru+IqxaGFw==`
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.16.tgz` (earlier archives are retained unchanged).
+- SHA256: `89184328b92885b96f86c95ee95af8a656fdd0b24afa42651f15be635ec98ba8`
+- SHA512 SRI: `sha512-LoOzIseKvWpn59jjtPnqSBfYPDs2yI7K/Rz6uSVjhqsNJAcqnIMSKYkgpo2ukXGbnXQNVgu7uhPhEMBHNG4BsA==`
+
+- `.rotom.16`: macOS artifacts rebuilt for the three background fixes described in `packages/rotom-computer-use/UPSTREAM.md`; Linux and Windows are unchanged.
 
 - `.rotom.15` fixes `outlineTruncatedV1` to traverse parsed `Outline` (`root`/`nodes`) as well as raw nodes so desktop absence checks in `wait_for`/`act_ui` actually detect truncated walks, and drops the redundant `restoreOutline` call in `bridge.ts`. `.rotom.13`–`.rotom.15` stop incomplete/truncated scans from satisfying absence.
 - `.rotom.12` also SIGTERMs the Linux helper when one of its streams errors: the pipes are gone, so a live helper could never answer again and would only linger as an orphan.

@@ -122,6 +122,9 @@ private struct CapturedWindowImage {
 	let image: CGImage
 	let windowId: UInt32
 	let frame: CGRect
+	/// Which capture path produced this image: `sck` or `screencapture`. Reported so a
+	/// slow or degraded path is visible in the look timings instead of guessed.
+	let source: String
 }
 
 private struct LookRecord {
@@ -1776,6 +1779,10 @@ final class Bridge {
 			],
 			"outline": outline.payload(),
 			"timings": ["captureMs": captureMs, "describeMs": describeMs, "readTextMs": readTextMs],
+			// Diagnostics, kept out of `timings` so no string can read as a zero
+			// millisecond value: which capture path ran and whether ScreenCaptureKit
+			// is still in use for this helper session.
+			"capture": ["source": capture?.source ?? "none", "screenCaptureKit": ScreenCaptureProbe.shared.status],
 			"readText": ["requested": readText, "executed": readTextExecuted],
 		]
 		if let imagePayload { response["image"] = imagePayload }
@@ -2550,12 +2557,28 @@ final class Bridge {
 			// because the digit picked an IME candidate. AX text insertion does not pass
 			// through the IME. Only an active input method uses AX first; plain keyboard
 			// layouts keep key events. A pinned transport always keeps its requested path.
-			if InputSourcePolicy.currentPrefersAX(requireTransport: requireTransport), let element, !text.isEmpty, insertTextAtCaret(element, text: text) {
+			let imeInsertion = InputSourcePolicy.currentPrefersAX(requireTransport: requireTransport)
+			// Background typing has no key window to receive key events: AppKit drops a
+			// pid-targeted key event when its window is not key, which is why headless
+			// typeText never reached the document (experiment 1, T1/T4: 0/3 each).
+			// An AX selected-text write is applied by the app itself, so it also works on
+			// a minimized or unfocused window without stealing focus. Secure fields stay
+			// refused, and web content stays on the key-event path because its AXValue
+			// echo is not a trustworthy readback of what the page received.
+			let elementRole = element.flatMap { stringAttribute($0, attribute: kAXRoleAttribute as CFString) } ?? ""
+			let elementSubrole = element.flatMap { stringAttribute($0, attribute: kAXSubroleAttribute as CFString) } ?? ""
+			let secureField = isSecureTextElement(role: elementRole, subrole: elementSubrole)
+			let webContent = elementRole == "AXWebArea" || (element.map { hasAncestorRole($0, role: "AXWebArea") } ?? false)
+			let backgroundInsertion = delivery != "hid" && !requireTransport && !secureField && !webContent
+			if imeInsertion || backgroundInsertion, let element, !text.isEmpty, insertTextAtCaret(element, text: text) {
 				usleep(30_000)
 				let inserted = stringAttribute(element, attribute: kAXValueAttribute as CFString) ?? ""
 				performed["grounding"] = "selection"
 				performed["delivery"] = "ax"
-				if inserted == text || inserted.hasSuffix(text) {
+				// A background insert lands at the caret, so the field holds the previous
+				// value with the new text inside it, not necessarily as a suffix.
+				let landed = BackgroundPolicy.insertionLanded(before: beforeValue ?? "", after: inserted, selected: beforeSelected ?? "", inserted: text)
+				if landed || inserted == text || inserted.hasSuffix(text) {
 					return finish(["outcome": "worked", "performed": performed, "evidence": ["value": inserted, "valueChanged": inserted != (beforeValue ?? "")]])
 				}
 				// The write was accepted. Repeating it with key events could type the text
@@ -2609,8 +2632,25 @@ final class Bridge {
 			}
 			acquirePhysicalInputIfNeeded()
 			if delivery == "hid" && !preserveFocus { focusTargetForPhysicalInput() }
-			try postKeyPress(keys: keys, pid: pid, delivery: delivery)
-			performed["grounding"] = "coordinates"
+			// Background shortcuts: the same key event AppKit drops for a non-key window
+			// is the app's own menu command, and the menu bar answers over AX without
+			// being key. Press the item that declares the same key equivalent, and report
+			// that dispatch as dispatch evidence only.
+			if delivery != "hid", !requireTransport, let shortcut = BackgroundPolicy.menuShortcut(keys: keys),
+				let menuItem = findMenuKeyEquivalent(pid: pid, shortcut: shortcut) {
+				// The item exists, so the request is answerable in the background — but only
+				// for a window the command actually acts on. Anything else stays refused
+				// instead of pressing Save on a sibling document.
+				guard menuCommandActsOnTargetWindow(pid: pid, windowId: record.windowId) else {
+					throw BridgeFailure(message: "A background menu shortcut would act on another window of this app; use the foreground path or target the app's single window", code: "foreground_required")
+				}
+				performed["grounding"] = "menu"
+				performed["delivery"] = "ax"
+				performed.merge(pressMenuItem(menuItem)) { _, new in new }
+			} else {
+				try postKeyPress(keys: keys, pid: pid, delivery: delivery)
+				performed["grounding"] = "coordinates"
+			}
 		} else if let element, action == "scroll" {
 			let cursorPoint = try? coordinatePoint()
 			let before = scrollPositionSignature(element)
@@ -3615,7 +3655,9 @@ final class Bridge {
 		if let owner = pidForWindowId(windowId), owner == getpid() {
 			throw BridgeFailure(message: "Refusing to capture a window owned by the Computer Use helper", code: "capture_excluded")
 		}
-		if #available(macOS 14.0, *) {
+		// A session that already proved ScreenCaptureKit does not answer here takes the
+		// fallback immediately; the fallback still has to produce a real image.
+		if #available(macOS 14.0, *), let probeTimeout = ScreenCaptureProbe.shared.timeoutForNextCall() {
 			let semaphore = DispatchSemaphore(value: 0)
 			let capturedImage = Box<CGImage?>(nil)
 			let capturedError = Box<Error?>(nil)
@@ -3647,13 +3689,18 @@ final class Bridge {
 				}
 			}
 
-			if semaphore.wait(timeout: .now() + .seconds(8)) == .timedOut {
+			if semaphore.wait(timeout: .now() + probeTimeout) == .timedOut {
+				// The fetch did not answer inside a short budget. Open the session circuit so
+				// no later capture waits on it again, then use the same fallback path.
+				ScreenCaptureProbe.shared.recordTimeout()
 				task.cancel()
 				if let payload = try cgWindowScreenshotFallback(windowId: windowId) {
 					return payload
 				}
 				throw BridgeFailure(message: "Capture timed out while capturing window \(windowId)", code: "capture_timeout")
 			}
+
+			ScreenCaptureProbe.shared.recordAnswer(listed: capturedImage.value != nil)
 
 			if let error = capturedError.value {
 				if let payload = try cgWindowScreenshotFallback(windowId: windowId) {
@@ -3672,7 +3719,7 @@ final class Bridge {
 				throw BridgeFailure(message: "Capture failed", code: "capture_failed")
 			}
 
-			return CapturedWindowImage(image: image, windowId: windowId, frame: currentWindowBounds(windowId: windowId) ?? CGRect(x: 0, y: 0, width: image.width, height: image.height))
+			return CapturedWindowImage(image: image, windowId: windowId, frame: currentWindowBounds(windowId: windowId) ?? CGRect(x: 0, y: 0, width: image.width, height: image.height), source: "sck")
 		}
 		if let payload = try cgWindowScreenshotFallback(windowId: windowId) {
 			return payload
@@ -3737,11 +3784,12 @@ final class Bridge {
 		guard process.terminationStatus == 0 else { return nil }
 		guard let data = try? Data(contentsOf: tempUrl), !data.isEmpty else { return nil }
 		guard let imageRep = NSBitmapImageRep(data: data), let cgImage = imageRep.cgImage else { return nil }
-		return CapturedWindowImage(image: cgImage, windowId: windowId, frame: currentWindowBounds(windowId: windowId) ?? CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+		return CapturedWindowImage(image: cgImage, windowId: windowId, frame: currentWindowBounds(windowId: windowId) ?? CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height), source: "screencapture")
 	}
 
 	private func currentWindowBounds(windowId: UInt32) -> CGRect? {
-		if #available(macOS 14.0, *), let scBounds = currentWindowBoundsViaScreenCaptureKit(windowId: windowId) {
+		if #available(macOS 14.0, *), ScreenCaptureProbe.shared.timeoutForNextCall() != nil,
+			let scBounds = currentWindowBoundsViaScreenCaptureKit(windowId: windowId) {
 			return scBounds
 		}
 		return windowInfo(windowId: windowId)?.bounds
@@ -3791,8 +3839,10 @@ final class Bridge {
 
 		if semaphore.wait(timeout: .now() + .seconds(2)) == .timedOut {
 			task.cancel()
+			ScreenCaptureProbe.shared.recordTimeout()
 			return nil
 		}
+		ScreenCaptureProbe.shared.recordAnswer(listed: output.value != nil)
 		return output.value
 	}
 
@@ -4176,6 +4226,80 @@ final class Bridge {
 		}
 	}
 
+	/// The menu item a background shortcut would press, with its own menu path.
+	///
+	/// A key event posted to a non-key window is dropped by AppKit, so `cmd+s` never
+	/// reaches the Save item. The menu bar is addressable over AX whether or not the app
+	/// is key, and the item declaring the same key equivalent is the command that
+	/// keystroke would run.
+	private func findMenuKeyEquivalent(pid: Int32, shortcut: BackgroundPolicy.MenuShortcut) -> (element: AXUIElement, title: String, path: String)? {
+		let app = AXUIElementCreateApplication(pid)
+		guard let menuBar = copyAttribute(app, attribute: kAXMenuBarAttribute as CFString).flatMap(asAXElement) else { return nil }
+		var stack: [(element: AXUIElement, path: [String], depth: Int)] = [(menuBar, [], 0)]
+		var visited = 0
+		while let (element, path, depth) = stack.popLast() {
+			visited += 1
+			// A menu bar is tens of nodes; this bound only protects against a broken tree.
+			if visited > 400 { return nil }
+			let role = stringAttribute(element, attribute: kAXRoleAttribute as CFString) ?? ""
+			let title = stringAttribute(element, attribute: kAXTitleAttribute as CFString) ?? ""
+			let itemPath = title.isEmpty ? path : path + [title]
+			if role == "AXMenuItem", menuItemMatchesKeyEquivalent(element, shortcut: shortcut),
+				boolAttribute(element, attribute: kAXEnabledAttribute as CFString) != false,
+				boolAttribute(element, attribute: "AXMenuItemHidden" as CFString) != true
+			{
+				return (element, title, itemPath.joined(separator: " > "))
+			}
+			guard depth < 4 else { continue }
+			for child in axElementArray(element, attribute: kAXChildrenAttribute as CFString).reversed() {
+				stack.append((child, itemPath, depth + 1))
+			}
+		}
+		return nil
+	}
+
+	/// Whether a menu command provably acts on the window this request targeted.
+	///
+	/// A menu command belongs to the application, not to a window: with two documents
+	/// open, File > Save writes the one the app treats as key/main. Pressing it for a
+	/// sibling window would write a file the caller never named.
+	private func menuCommandActsOnTargetWindow(pid: Int32, windowId: UInt32) -> Bool {
+		let app = AXUIElementCreateApplication(pid)
+		let windows = axElementArray(app, attribute: kAXWindowsAttribute as CFString)
+		guard let target = windowElement(pid: pid, windowId: windowId) else { return false }
+		let targetIsMain = boolAttribute(target, attribute: kAXMainAttribute as CFString) == true
+		return BackgroundPolicy.menuPressAllowed(windowCount: windows.count, targetIsMain: targetIsMain)
+	}
+
+	/// Press one menu item and report the dispatch only: AX acceptance is not proof the
+	/// document was saved.
+	private func pressMenuItem(_ item: (element: AXUIElement, title: String, path: String)) -> [String: Any] {
+		let status = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
+		var evidence: [String: Any] = [
+			"axAction": "AXPress",
+			"menuItem": item.title,
+			"menuPath": item.path,
+			"axReturnCode": status.rawValue,
+			"verification": "caller_required",
+		]
+		if status != .success { evidence["axError"] = status.rawValue }
+		return evidence
+	}
+
+	/// `AXMenuItemCmdModifiers` counts Shift/Option/Control and uses bit 3 to mean
+	/// "no Command", so a plain `cmd+s` item reports 0.
+	private func menuItemMatchesKeyEquivalent(_ element: AXUIElement, shortcut: BackgroundPolicy.MenuShortcut) -> Bool {
+		let character = (stringAttribute(element, attribute: kAXMenuItemCmdCharAttribute as CFString) ?? "").lowercased()
+		guard character == shortcut.character else { return false }
+		let modifiers = (copyAttribute(element, attribute: kAXMenuItemCmdModifiersAttribute as CFString) as? NSNumber)?.intValue ?? 0
+		let shift = 1 << 0
+		let option = 1 << 1
+		let control = 1 << 2
+		let noCommand = 1 << 3
+		guard modifiers & (option | control | noCommand) == 0 else { return false }
+		return (modifiers & shift != 0) == shortcut.shift
+	}
+
 	/// Insert at the caret without key events, so the input method cannot reinterpret it.
 	private func insertTextAtCaret(_ element: AXUIElement, text: String) -> Bool {
 		var settable = DarwinBoolean(false)
@@ -4483,6 +4607,7 @@ struct PiComputerUseHelper {
 		}
 		if CommandLine.arguments.contains("--input-source-self-test") { exit(Int32(InputSourcePolicy.selfTest())) }
 		if CommandLine.arguments.contains("--takeover-state-self-test") { exit(Int32(TakeoverStateSelfTest.run())) }
+		if CommandLine.arguments.contains("--background-policy-self-test") { exit(Int32(BackgroundPolicySelfTest.run())) }
 		if CommandLine.arguments.contains("--mouse-target-self-test") {
 			exit(Int32(MouseEventTargetSelfTest.run()))
 		}

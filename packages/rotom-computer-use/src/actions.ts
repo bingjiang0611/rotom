@@ -36,6 +36,23 @@ export interface ActionState {
 	currentFocus: boolean;
 }
 
+/**
+ * Prepare a batch in dispatch order.
+ *
+ * A step that establishes focus makes a later ref-less `typeText`/`keypress` run
+ * against the current focus, which is what the native batch does. Preparing every
+ * step against one frozen state would refuse a legitimate
+ * `[click(text field), typeText]` pair before anything was dispatched.
+ */
+export function prepareActionBatch(actions: UiAction[], env: ActionEnvironment): PreparedAction[] {
+	const state: ActionState = { currentFocus: false };
+	return actions.map((action) => {
+		const prepared = prepareAction(action, state, env);
+		if (prepared.establishesFocus) state.currentFocus = true;
+		return prepared;
+	});
+}
+
 export interface ActionEnvironment {
 	headless: boolean;
 	image?: { width: number; height: number };
@@ -147,7 +164,22 @@ export function prepareAction(action: UiAction, state: ActionState, env: ActionE
 
 	switch (operation) {
 		case "press":
-		case "click": return { action: operation, target, params: { button: mouseButton(action.button), clickCount: clickCount(action.clickCount) }, establishesFocus, usesCurrentFocus: false, needsForeground };
+		case "click": {
+			const count = clickCount(action.clickCount);
+			// A double click on a node that declares AXOpen asks for the node's own open
+			// command. AppKit drops a background mouse event for a non-key window, so the
+			// physical double click never reaches the row (experiment 1, T2: 0/3, window
+			// title unchanged). Route it through the existing open path, which keeps the
+			// target preflight, the fingerprint re-check and the no-implicit-approval
+			// boundary; a single click stays a click.
+			// Only the left button: AXOpen has no meaning for a right or middle click,
+			// whose double press means a context menu or an app-specific gesture.
+			const openNode = count >= 2 && mouseButton(action.button) === "left" && action.ref?.trim() ? env.node(action.ref.trim()) : undefined;
+			if (openNode?.wireRef && !openNode.pictureOnly && openNode.actions.includes("AXOpen")) {
+				return { action: "open", target: { ref: openNode.wireRef }, params: {}, establishesFocus: false, usesCurrentFocus: false, needsForeground: false };
+			}
+			return { action: operation, target, params: { button: mouseButton(action.button), clickCount: count }, establishesFocus, usesCurrentFocus: false, needsForeground };
+		}
 		case "setText": return { action: operation, target, params: { text: action.text ?? "" }, establishesFocus: false, usesCurrentFocus: false, needsForeground: false };
 		case "typeText": return { action: operation, target, params: { text: action.text ?? "" }, establishesFocus: false, usesCurrentFocus, needsForeground: false };
 		case "keypress": return { action: operation, target, params: { keys: keys(action.keys) }, establishesFocus: false, usesCurrentFocus, needsForeground: false };

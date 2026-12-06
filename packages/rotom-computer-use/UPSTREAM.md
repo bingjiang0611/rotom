@@ -3,7 +3,7 @@
 This is a rotom-maintained fork, not an upstream release.
 
 - Upstream baseline: `@injaneity/pi-computer-use` **0.5.1** (MIT; original `LICENSE` retained).
-- Fork version: **0.5.1-rotom.7**.
+- Fork version: **0.5.1-rotom.16**.
 - `.rotom.7`: create and validate the private broker socket directory before spawning the daemon, fixing `spawn node ENOENT` on first use. All native artifacts are retained byte-for-byte from `.rotom.6`; no installed helper is replaced or restarted.
 - `.rotom.6`: defer desktop permission setup until the first Computer Use tool call. Interactive startup, including a fresh isolated HOME, no longer requests Screen Recording just because the extension loaded. The native helper binaries are unchanged from `.rotom.5`.
 - Main-candidate replay retains main's one-attempt, explicit protocol-restart consent, transport-error guidance, permission-check fix and broker cleanup regression. The un-released `.rotom.4` candidate archive is repacked from this merged source; its new digest supersedes the review-branch artifact only in this candidate. No main change to another component is reverted. Main's 20 KB staged-file gate also requires a behavior-preserving split: installer I/O, release download and signing are separate modules, and helper-only activity handling moves into the existing broker user-control module. Installer exports and signing policy are retained; this is not authorization to create a certificate or update a live helper.
@@ -29,6 +29,17 @@ The route requires an exact native window ID and owner PID, a readable non-secur
 Supported replacement text is printable ASCII, at most 256 characters. The input wait budget is eight seconds, with at most two seconds of readback waiting per character. Unsupported text is rejected before sending characters. Partial delivery, focus loss or failed readback returns `unknown`. Batches stop on both `didnt` and `unknown`. Empty setText uses one Delete event on the verified whole-field selection.
 
 This is not a guarantee that an application can never activate itself. Foreground/focus checks stop further typing after a detected change; they do not provide OS-level input isolation. IME input, long-running concurrent typing, hidden/minimized windows, other apps and non-text actions are not covered.
+
+### Background mode after the macOS background-control experiment (.rotom.16)
+
+Experiment 1 compared this helper with another background driver on a real desktop. Zero-disturbance held on both sides (24/24 trials: frontmost app, cursor, clipboard and active Space unchanged), and three implementation defects were measured instead of an architecture problem:
+
+- **Observation cost.** Every observation waited out an 8 s `SCShareableContent` timeout and then a 2 s bounds timeout on the same hung call before `/usr/sbin/screencapture -l` produced the image (10.3 s per observation, versus 0.6 s for the comparison tool). Captures now allow 1.5 s for the first probe and 1.2 s afterwards, and a timeout or two answers that omit the window latch a session-scoped circuit that skips ScreenCaptureKit entirely. The image still has to come from a real capture; `timings.captureSource` and `timings.screenCaptureKit` report which path ran, and a failed capture stays a failure.
+- **Background text.** A key event posted to a non-key window is dropped by AppKit, so headless `typeText` never reached the document (T1/T4: 0/3). In background delivery the helper now writes the AX selected text first, then reads the field back and only reports `worked` when the value is exactly the old value with the text inserted (or the selection replaced). Secure fields and web content stay out of this route, a pinned transport keeps its own path, and an accepted write with an unreadable readback stays `unknown` without a replay.
+- **Background shortcuts.** The same dropped-key problem hides menu commands such as `cmd+s`. In background delivery a Command/Shift chord is matched against the app's own menu bar key equivalents and pressed over AX. The result reports the item and the AX return code as dispatch evidence with `verification: caller_required`; it never claims the document was saved.
+- **Background double click.** Two posted clicks are equally lost on a non-key window (T2: 0/3, window title unchanged). A `click`/`press` with `clickCount: 2` on a node that declares `AXOpen` now runs the existing guarded open command instead: the same target preflight, fingerprint re-check and approval boundary, and the same `unknown`-until-readback outcome. A single click is never converted, and nodes without `AXOpen` keep the physical double click.
+
+Not covered: Electron/web text fields (their AX value is not a trustworthy readback, so they keep the old path and stay unproven), minimized-window typing beyond what AX insertion itself achieves, and Control/Option shortcuts. The native self-test (`test:macos-native-self-tests`) proves the pure decisions offline; the real-desktop replay of T1/T2/T4 is reported with the archive delivery, not claimed here.
 
 ### No speculative foreground replay
 
