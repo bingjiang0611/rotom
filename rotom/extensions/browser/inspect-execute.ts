@@ -1,6 +1,8 @@
 import { safeString, safeTabName, safeInteger, safeAgentId, browserResult, record, validateDiscoveredTabs, safeDisplayUrl, targetTab, publicTabs, validateTabs, screenshotResult } from "./tool-results.ts";
 import { BROWSER_INSPECT_OPERATIONS_V1, BROWSER_NETWORK_DEFAULT_LIMIT_V1, BROWSER_CONSOLE_DEFAULT_LIMIT_V1, BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_NAVIGATE_HISTORY_V1, canonicalBrowserUrlV1, BROWSER_OPEN_PLACEMENTS_V1, browserOriginV1, BROWSER_RELAY_TRANSFER_CAPABILITY_V1, browserChallengeWaitMsV1 } from "./browser-relay.ts";
-import { dialogBlockingV1, sanitizeBrowserAftermathV1, sanitizeBrowserObservationV1, sanitizeBrowserChallengeV1 } from "./browser-relay-sanitize.ts";
+import { dialogBlockingV1, sanitizeBrowserObservationV1, sanitizeBrowserChallengeV1 } from "./browser-relay-sanitize.ts";
+import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
+import { requestHumanV1 } from "./inspect-human.ts";
 import { validateBrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
 import { leaseOriginV1 } from "./browser-lease.ts";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
@@ -181,6 +183,8 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 			authorizedOrigins.add(leaseOriginV1(navigateUrl) ?? "");
 		return snapshotResult(moved.observation, limit, undefined, moved.challenge, moved.aftermath);
 	}
+	if (operation === "request_human")
+		return requestHumanV1({ relayClient, tabName, params, signal, boundedResult, clearTextBaselines: () => textBaselines.clear() });
 	if (operation === "discover") {
 		const discovered = validateDiscoveredTabs(await relayClient.request("discover", {}, { signal }));
 		return boundedResult({ kind: "discovered-tabs", tabs: discovered.tabs.map((tab) => ({ ...tab, url: safeDisplayUrl(tab.url), origin: browserOriginV1(tab.url) })) });

@@ -3,7 +3,15 @@
 // behaviour changed, only these helpers became importable.
 import { createHash } from "node:crypto";
 import { browserRelaySocketPathV1 as platformRelaySocketPathV1 } from "./platform-paths.mjs";
-export const BROWSER_RELAY_PROTOCOL_REVISION_V1 = 23 as const;
+export const BROWSER_RELAY_PROTOCOL_REVISION_V1 = 24 as const;
+
+/** The relay can raise a card in the tab and wait for a human decision. */
+export const BROWSER_HUMAN_INTERVENTION_CAPABILITY_V1 = "human-intervention-card" as const;
+
+/** Decisions a human intervention can end in; `unavailable` means the card never appeared. */
+export const BROWSER_HUMAN_DECISIONS_V1 = ["continue", "cancel", "timeout", "cancelled", "unavailable"] as const;
+export const BROWSER_HUMAN_DEFAULT_WAIT_MS_V1 = 120_000;
+export const BROWSER_HUMAN_MAX_WAIT_MS_V1 = 600_000;
 export const BROWSER_RELAY_FULL_READ_CAPABILITY_V1 = "virtualized-frame-scroll" as const;
 export const BROWSER_RELAY_MULTI_CLIENT_CAPABILITY_V1 = "multi-client-multiplex" as const;
 export const BROWSER_RELAY_COORDINATE_CLICK_CAPABILITY_V1 = "coordinate-click" as const;
@@ -75,7 +83,7 @@ export function browserPrincipalV1(sessionId: string, overrides: Partial<Browser
 export const BROWSER_INSPECT_TOOL_V1 = "browser_inspect" as const;
 /** How `open` places a new tab. */
 export const BROWSER_OPEN_PLACEMENTS_V1 = ["background-tab", "agent-window"] as const;
-export const BROWSER_INSPECT_OPERATIONS_V1 = ["open", "navigate", "discover", "claim", "transfer", "handoff", "tabs", "switch", "snapshot", "snapshot_visible", "read_full", "console", "network", "screenshot", "wait", "close", "recover", "downloads"] as const;
+export const BROWSER_INSPECT_OPERATIONS_V1 = ["open", "navigate", "discover", "claim", "transfer", "handoff", "tabs", "switch", "snapshot", "snapshot_visible", "read_full", "console", "network", "screenshot", "wait", "close", "recover", "downloads", "request_human"] as const;
 /** Levels `console` can filter on. */
 export const BROWSER_CONSOLE_LEVELS_V1 = ["verbose", "info", "warning", "error"] as const;
 export const BROWSER_CONSOLE_MAX_LIMIT_V1 = 200 as const;

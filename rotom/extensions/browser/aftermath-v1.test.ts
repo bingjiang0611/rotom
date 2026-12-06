@@ -2,7 +2,7 @@
 // consequences are page-adjacent data, and a malformed one must not become a weaker claim.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize.ts";
+import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
 
 test("aftermath 只保留可验证的字段，未观察到的状态不写成 0", () => {
 	assert.equal(sanitizeBrowserAftermathV1(undefined), undefined);

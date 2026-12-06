@@ -24,6 +24,11 @@ export function relayOperationDeadlineMs(operation, payload) {
 		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 300_000 ? payload.timeoutMs : 30_000;
 		return requested + 500;
 	}
+	if (operation === "request_human") {
+		// The human's own budget is the bulk of it; the margin covers card install and cleanup.
+		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 600_000 ? payload.timeoutMs : 120_000;
+		return Math.min(Math.max(requested, 1_000), 600_000) + 6_000;
+	}
 	if (operation === "wait") {
 		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 300_000 ? payload.timeoutMs : 30_000;
 		return requested + 500;

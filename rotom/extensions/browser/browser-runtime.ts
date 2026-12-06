@@ -141,6 +141,11 @@ export function createBrowserRuntimeV1(pi: ExtensionAPI, dependencies: BrowserRe
 			get keepTabs() { return captured.keepTabs; },
 			/** Lease files live next to the socket this session actually connected to. */
 			get socketPath() { return captured.socketPath; },
+			/** The capability gate belongs to the session that performed `hello`, so the
+			 * wrapper delegates instead of keeping a second copy of the advertised list. */
+			requireCapability(...args: Parameters<BrowserRelayClientV1["requireCapability"]>) {
+				return captured.requireCapability(...args);
+			},
 		};
 	};
 	const artifactStore = async (assertOwner: () => void) => {

@@ -50,6 +50,10 @@ export async function handleOperation(state, operation, payload, expectedEpoch, 
 	if (operation === "screenshot") return handleScreenshotOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "downloads") return handleDownloadsOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "devtools") return handleDevtoolsOperationV1(state, payload, assertOperation, expectedEpoch);
+	if (operation === "request_human") {
+		const { item } = owned(state, payload.tabName);
+		return requestHumanInterventionV1({ item, payload, assertOperation });
+	}
 	if (operation === "interact") { const { name, item } = owned(state, payload.tabName); return performInteraction(name, item, payload, assertOperation); }
 	if (operation === "close") return handleCloseOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "handoff") return handleHandoffOperationV1(state, payload, assertOperation, expectedEpoch);

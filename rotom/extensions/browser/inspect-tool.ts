@@ -18,6 +18,7 @@ export function registerBrowserInspectV1(pi: ExtensionAPI, runtime: BrowserRunti
 			"transfer hands a tab to another agent of the same root session as tabName@yourAgentId; refs and coordinates start fresh.",
 			"snapshot and read_full traverse virtualized scroll containers and restore position; use cursor pagination, not manual scrolling, reopening, or reclaiming. Full-text claims need scrolledContainers>0.",
 			"Use snapshot_visible to refresh refs, browser_interact for actions, screenshot only for ref-less controls; screenshots are sensitive content.",
+			"request_human raises a card in the page and waits for Continue/Cancel: use it for a captcha, a login or a confirmation only a person can give, then read the page again. It returns continue, cancel, timeout or unavailable; continue is not proof the page moved on.",
 			"snapshot_visible text (case-insensitive name substring) AND role (exact) filter bounded AX/text in Relay before the AX cap. scanTruncated/matchesTruncated mark limits, not whole-page absence. Continue nextCursor without filters.",
 		],
 		parameters: Type.Object({
@@ -38,6 +39,7 @@ export function registerBrowserInspectV1(pi: ExtensionAPI, runtime: BrowserRunti
 			all: Type.Optional(Type.Boolean()),
 			cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
 			limit: Type.Optional(Type.Integer({ minimum: 1 })),
+			reason: Type.Optional(Type.String({ minLength: 1, maxLength: 280, description: "request_human only: what the person should do, shown in the card." })),
 			text: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
 			role: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 		}, { additionalProperties: false }),

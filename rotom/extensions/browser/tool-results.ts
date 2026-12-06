@@ -1,5 +1,6 @@
 import { canonicalBrowserUrlV1, browserOriginV1, BROWSER_INTERACTION_MODIFIERS_V1, type BrowserInteractionActionV1, BROWSER_INTERACTION_ACTIONS_V1 } from "./browser-relay.ts";
-import { type BrowserDialogBlockingV1, sanitizeBrowserAftermathV1, sanitizeBrowserDialogV1, sanitizeBrowserObservationV1, sanitizeBrowserInteractionEffectV1 } from "./browser-relay-sanitize.ts";
+import { type BrowserDialogBlockingV1, sanitizeBrowserDialogV1, sanitizeBrowserObservationV1, sanitizeBrowserInteractionEffectV1 } from "./browser-relay-sanitize.ts";
+import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
 import { type BrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
 import { MAX_RESULT_BYTES } from "./tool-contract.ts";
 import { open } from "node:fs/promises";

@@ -3,7 +3,7 @@
 //
 // These values are page-adjacent, so every field is length-bounded and control characters
 // are stripped; an unknown shape fails closed instead of being reported as weaker evidence.
-import { BROWSER_DIALOG_TYPES_V1, MAX_MODEL_NODES, browserActionDigestV1, canonicalBrowserUrlV1, record, safeDisplayUrlV1, safeModelTextV1, safeString } from "./browser-relay.ts";
+import { BROWSER_DIALOG_TYPES_V1, BROWSER_HUMAN_DECISIONS_V1, MAX_MODEL_NODES, browserActionDigestV1, canonicalBrowserUrlV1, record, safeDisplayUrlV1, safeModelTextV1, safeString } from "./browser-relay.ts";
 
 export interface BrowserObservationNodeV1 {
 	ref: string;
@@ -207,73 +207,6 @@ function sanitizeEffectLeafV1(value: unknown, depth: number): unknown {
 export function sanitizeBrowserInteractionEffectV1(value: unknown): Record<string, unknown> {
 	if (!record(value)) throw new Error("browser interaction effect 无效");
 	return sanitizeEffectLeafV1(value, 2) as Record<string, unknown>;
-}
-
-export interface BrowserAftermathV1 {
-	navigated: boolean;
-	from?: string;
-	url?: string;
-	httpStatus?: number;
-	redirects?: number;
-	errorPage?: { kind: string; url: string };
-	dialog?: BrowserDialogBlockingV1["dialog"];
-	crashed?: true;
-	challenge?: BrowserChallengeV1;
-	newTabs?: { tabId: number; status: "adopted" | "needs-approval" | "adoption-failed"; reason?: "lease" | "quota" | "name-exhausted" | "group-failed" | "attach-failed" | "unexpected"; tabName?: string; url?: string; origin?: string }[];
-}
-
-/**
- * What one action actually caused. Every field is optional except `navigated`, because the
- * relay omits what it could not observe instead of reporting a zero; an unknown status is
- * therefore absent, not `0`, and the caller must not read that as success.
- */
-export function sanitizeBrowserAftermathV1(value: unknown): BrowserAftermathV1 | undefined {
-	if (value === undefined) return undefined;
-	if (!record(value) || typeof value.navigated !== "boolean") throw new Error("browser aftermath 无效");
-	const displayUrl = (candidate: unknown): string | undefined => {
-		if (typeof candidate !== "string" || candidate.length === 0) return undefined;
-		try { return safeDisplayUrlV1(canonicalBrowserUrlV1(candidate)); }
-		catch { return undefined; }
-	};
-	const boundedUrl = (candidate: unknown, max: number): string | undefined => typeof candidate === "string" && candidate.length > 0 ? candidate.slice(0, max) : undefined;
-	const errorPage = record(value.errorPage)
-		? (() => {
-			const url = boundedUrl(value.errorPage.url, 2_048);
-			const kind = typeof value.errorPage.kind === "string" ? value.errorPage.kind.slice(0, 32) : undefined;
-			return kind !== undefined && url !== undefined ? { kind, url } : undefined;
-		})()
-		: undefined;
-	const httpStatus = Number.isSafeInteger(value.httpStatus) && (value.httpStatus as number) >= 100 && (value.httpStatus as number) <= 599 ? value.httpStatus as number : undefined;
-	const redirects = Number.isSafeInteger(value.redirects) && (value.redirects as number) > 0 ? value.redirects as number : undefined;
-	const newTabs = Array.isArray(value.newTabs)
-		? value.newTabs.slice(0, 8).flatMap((tab) => {
-			if (!record(tab) || !Number.isSafeInteger(tab.tabId) || (tab.tabId as number) < 0) return [];
-			const status = tab.status === "adopted" || tab.status === "needs-approval" || tab.status === "adoption-failed" ? tab.status : undefined;
-			if (status === undefined) return [];
-			const reason = tab.reason === "lease" || tab.reason === "quota" || tab.reason === "name-exhausted" || tab.reason === "group-failed" || tab.reason === "attach-failed" || tab.reason === "unexpected" ? tab.reason : undefined;
-			const tabName = typeof tab.tabName === "string" && /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/u.test(tab.tabName) ? tab.tabName : undefined;
-			return [{
-				tabId: tab.tabId as number,
-				status,
-				...(status !== "adopted" && reason !== undefined ? { reason } : {}),
-				...(tabName === undefined ? {} : { tabName }),
-				...(displayUrl(tab.url) === undefined && boundedUrl(tab.url, 2_048) === undefined ? {} : { url: displayUrl(tab.url) ?? boundedUrl(tab.url, 2_048)! }),
-				...(typeof tab.origin === "string" && tab.origin.length > 0 ? { origin: tab.origin.slice(0, 256) } : {}),
-			}];
-		})
-		: undefined;
-	return {
-		navigated: value.navigated,
-		...(displayUrl(value.from) === undefined ? {} : { from: displayUrl(value.from)! }),
-		...(displayUrl(value.url) === undefined ? {} : { url: displayUrl(value.url)! }),
-		...(httpStatus === undefined ? {} : { httpStatus }),
-		...(redirects === undefined ? {} : { redirects }),
-		...(errorPage === undefined ? {} : { errorPage }),
-		...(record(value.dialog) ? { dialog: sanitizeBrowserDialogV1(value.dialog) } : {}),
-		...(value.crashed === true ? { crashed: true as const } : {}),
-		...(value.challenge === undefined ? {} : { challenge: sanitizeBrowserChallengeV1(value.challenge) }),
-		...(newTabs === undefined || newTabs.length === 0 ? {} : { newTabs }),
-	};
 }
 
 /** A tab that is suspended by an open JS dialog: nothing was dispatched. */

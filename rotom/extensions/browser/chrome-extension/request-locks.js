@@ -27,6 +27,20 @@ export function isSessionScopedOperationV1(operation) {
 	return SESSION_SCOPED_OPERATIONS_V1.includes(operation);
 }
 
+/**
+ * Operations that take no session lock at all.
+ *
+ * `request_human` waits for a person, which is minutes, not milliseconds. Holding the session
+ * read lock for that long would queue every structural request behind it (open/claim/close),
+ * and holding the write lock would freeze every other tab. Only the acting tab's lock is taken,
+ * so the rest of the session keeps working while the human decides.
+ */
+export const LOCK_FREE_OPERATIONS_V1 = Object.freeze(["request_human"]);
+
+export function isLockFreeOperationV1(operation) {
+	return LOCK_FREE_OPERATIONS_V1.includes(operation);
+}
+
 /** Lock key for a tab-scoped operation: the named tab, else the current one. */
 export function tabLockKeyV1(payload, currentTabName) {
 	const named = payload?.tabName;
