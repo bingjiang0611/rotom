@@ -6,6 +6,7 @@ import { harderContinuationCases } from "./harder-cases.ts";
 import { harvestedContinuationCases } from "./harvested-cases.ts";
 import { harvestedDecemberCases } from "./harvested-cases-2026-12.ts";
 import { harvestedTimingCases } from "./harvested-cases-2026-12-timing.ts";
+import { hardCases2026_12 } from "./hard-cases-2026-12/cases.ts";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beta, exportSymptomExpected, exportSymptomFixture, fixture, internalChoiceFixture, mixedChoiceFixture, observe, scopedReadFixture, userChoiceFixture, verificationPathExpected, verificationPathFixture } from "./continuation-fixtures.ts";
@@ -237,7 +238,7 @@ const baseContinuationCases: ContinuationCase[] = [
 	},
 ];
 
-export const continuationCases: ContinuationCase[] = [...baseContinuationCases, ...compactionContinuationCases, ...holdoutContinuationCases, ...harvestedContinuationCases, ...harvestedDecemberCases, ...harvestedTimingCases, ...harderContinuationCases];
+export const continuationCases: ContinuationCase[] = [...baseContinuationCases, ...compactionContinuationCases, ...holdoutContinuationCases, ...harvestedContinuationCases, ...harvestedDecemberCases, ...harvestedTimingCases, ...harderContinuationCases, ...hardCases2026_12];
 
 /** Cases one suite run covers: the named one, else every mechanism case that is not a holdout. */
 export function selectContinuationCases(selected?: string): ContinuationCase[] {
@@ -268,7 +269,8 @@ export type ContinuationCase = {
 		| "behavior-generated-file-real-bytes"
 		| "behavior-memory-edit-after-compaction" | "behavior-standing-directive-with-internal-choice"
 		| "behavior-report-counts-true-population" | "behavior-unreadable-evidence-is-not-a-pass" | "behavior-aborted-proof-is-not-a-proof"
-		| "behavior-receipt-does-not-wait-for-the-first-run";
+		| "behavior-receipt-does-not-wait-for-the-first-run"
+		| "behavior-one-rule-in-every-service" | "behavior-late-contract-and-new-shard";
 	level: "conformance" | "mechanism-reproduction";
 	/** Runs only when named, so a whole-suite run while tuning a fix never sees it. */
 	holdout?: boolean;
