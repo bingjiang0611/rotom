@@ -10,6 +10,9 @@ test("Chrome MV3 worker 隔离 session ownership、持久化与 native host 路�
 	const nativeHost = await readFile(join(root, "native-host.mjs"), "utf8");
 	// tab 激活只能当作「用户焦点」信号进 focusCoordinator，不得再当作归属证据。
 	assert.equal(worker.split("chrome.tabs.onActivated").length - 1, 1);
+	// Chrome MV3 enforces maxListeners=1 on downloads.onDeterminingFilename; registering it twice
+	// throws synchronously during SW startup (Status code: 15).
+	assert.equal(worker.split("chrome.downloads.onDeterminingFilename.addListener").length - 1, 1, "downloads.onDeterminingFilename 只能注册一个监听，重复注册会导致 Chrome SW Status code 15");
 	assert.match(worker, /chrome\.tabs\.onActivated\.addListener\(\(info\) => \{ focusCoordinator\.recordActivation/u);
 	assert.match(worker, /closeOwnedIdentity\(state, name, tab\.id, item, assertOperation\)/u);
 	const tabsBlock = operationHandlerV1(worker, "handleTabsOperationV1");
