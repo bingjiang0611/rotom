@@ -72,7 +72,9 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /function forgetConsoleTabV1/u);
 	// Pointer actions share one sequence table; drags press, move at least five times and
 	// release, and HTML5 drags go through intercepted-or-synthesized CDP drag data.
-	assert.match(worker, /pointerSequenceV1\(target\.action, point\)/u);
+	// `waypoints` is the opt-in human approach: the sequence table is still the only place that
+	// decides the press/release shape, so a human click cannot drift from a plain one.
+	assert.match(worker, /pointerSequenceV1\(target\.action, landing, waypoints\)/u);
 	assert.match(worker, /dragSequenceV1\(start, end\)/u);
 	assert.match(worker, /Input\.setInterceptDrags/u);
 	assert.match(worker, /Input\.dispatchDragEvent/u);
@@ -95,8 +97,10 @@ test("Chrome MV3 worker 保留后台观察、输入与事件合同", async () =>
 	assert.match(worker, /keyEventV1\(key, modifiers\)/u);
 	assert.match(worker, /normalizeModifiersV1\(payload\.modifiers\)/u);
 	// input.insertText (lowercase) belongs to the `type` action; the keypress path must
-	// never call it. Only one call site exists, and it is guarded by action === "type".
-	assert.equal((worker.match(/Input\.insertText/gu) ?? []).length, 1);
+	// never call it. There are exactly two call sites, both inside `type`: the opt-in
+	// per-character cadence and the bulk fallback for text too long to type convincingly.
+	assert.equal((worker.match(/Input\.insertText/gu) ?? []).length, 2);
+	assert.match(worker, /if \(plan !== undefined && plan\.withinBudget\)/u, "逐字符输入必须有预算闸门");
 	// `type` is the only path that inserts text, and it focuses the target first.
 	const typeBlock = worker.slice(worker.indexOf("export async function dispatchTypeActionV1("));
 	assert.ok(typeBlock.indexOf("DOM.focus") < typeBlock.indexOf("Input.insertText"), "type 必须先聚焦目标再插入文本");

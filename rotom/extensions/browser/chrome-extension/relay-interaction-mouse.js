@@ -2,6 +2,7 @@
 // // Each action returns the effect record the coordinator reports; none of them retries.
 import { hitTestRequiredV1 } from "./hit-test.js";
 import { dragSequenceV1, pointerSequenceV1 } from "./pointer-events.js";
+import { HUMAN_MOVE_DELAY_MS_V1, humanInputRequestedV1, humanLandingPointV1, humanPathV1, pressHoldMsV1 } from "./human-input.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { dragInterceptionByTabId } from "./relay-capture.js";
 import { clearDispatchPointV1, coordinateHitTarget, dispatchPoint, hitTestRecordV1, interactionTargetObjectId, withBackgroundActivationGuard, withFocusEmulation } from "./relay-dispatch.js";
@@ -18,6 +19,19 @@ export async function dispatchClickActionV1({ target, item, payload, stateObject
 				? (target.coordinate ? "coordinate" : "skipped")
 				: hitTestRecordV1(await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation));
 			assertOperation();
+			// Opt-in human input. A coordinate click keeps its exact point: the caller bound it to
+			// a screenshot epoch, so the motion is added but the landing is not moved.
+			const humanInput = humanInputRequestedV1(payload);
+			let landing = point;
+			if (humanInput && target.coordinate !== true) {
+				const nudged = humanLandingPointV1(point);
+				const verified = nudged.x === point.x && nudged.y === point.y ? { relation: "self", occluded: false }
+					: await clearDispatchPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
+				const relation = hitTestRecordV1(verified);
+				landing = relation === "self" || relation === "descendant" || relation === "ancestor" ? nudged : point;
+			}
+			const waypoints = humanInput ? humanPathV1({ x: Math.max(0, landing.x - 120), y: Math.max(0, landing.y - 80) }, landing) : undefined;
+			const holdMs = humanInput ? pressHoldMsV1() : 0;
 			const guarded = await withBackgroundActivationGuard(item, () => withFocusEmulation(target.debuggee, async () => {
 				assertOperation();
 				if (target.coordinate) {
@@ -26,12 +40,19 @@ export async function dispatchClickActionV1({ target, item, payload, stateObject
 				}
 				assertOperation();
 				await assertOwned(item);
-				await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "none", pointerType: "mouse" });
-				await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
-				await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
+				for (const waypoint of waypoints ?? []) {
+					await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseMoved", ...waypoint, button: "none", pointerType: "mouse" });
+					await delay(HUMAN_MOVE_DELAY_MS_V1);
+					assertOperation();
+				}
+				await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseMoved", ...landing, button: "none", pointerType: "mouse" });
+				await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mousePressed", ...landing, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
+				if (humanInput) await delay(holdMs);
+				await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseReleased", ...landing, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
 			}, assertOperation), assertOperation);
 			assertOperation();
-			return { dispatch: "mouse", x: point.x, y: point.y, ...(target.coordinate ? { coordinate: true, observationEpoch: payload.observationEpoch, hitTested: true, hitNodeName: target.hit.nodeName } : {}), hitTest, focusEmulated: true, backgroundPreserved: guarded.restored, spawnedTabs: guarded.spawnedTabs };
+			return { dispatch: "mouse", x: landing.x, y: landing.y, ...(target.coordinate ? { coordinate: true, observationEpoch: payload.observationEpoch, hitTested: true, hitNodeName: target.hit.nodeName } : {}), hitTest, focusEmulated: true, backgroundPreserved: guarded.restored, spawnedTabs: guarded.spawnedTabs,
+				...(humanInput ? { humanInput: { applied: true, waypoints: waypoints === undefined ? 0 : waypoints.length, pressHoldMs: holdMs } } : {}) };
 		}
 
 export async function dispatchPointerActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation, force }) {
@@ -40,14 +61,42 @@ export async function dispatchPointerActionV1({ target, item, payload, stateObje
 			assertOperation();
 			const hitTest = hitTestRequiredV1(target.action, force) ? hitTestRecordV1(await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation)) : "skipped";
 			assertOperation();
-			const events = pointerSequenceV1(target.action, point);
+			// Opt-in human input: a curved approach and a real press dwell. The landing point is
+			// re-hit-tested at its own coordinates, because a nudge that lands on a neighbour is
+			// a click on the wrong element, not a nicer click.
+			const humanInput = humanInputRequestedV1(payload);
+			let landing = point;
+			let waypoints;
+			let holdMs = 0;
+			if (humanInput) {
+				const nudged = humanLandingPointV1(point);
+				// Only a nudge that provably still hits the same element is used: self, a
+				// descendant or an ancestor of it. Anything else (a neighbour, an overlay, an
+				// unreadable hit test) keeps the exact point the caller authorized.
+				const verified = nudged.x === point.x && nudged.y === point.y ? { relation: "self", occluded: false }
+					: await clearDispatchPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
+				const relation = hitTestRecordV1(verified);
+				landing = relation === "self" || relation === "descendant" || relation === "ancestor" ? nudged : point;
+				// The browser's real pointer position is not observable from the relay, so the
+				// approach starts a bounded distance away instead of pretending to know it.
+				waypoints = humanPathV1({ x: Math.max(0, landing.x - 120), y: Math.max(0, landing.y - 80) }, landing);
+				holdMs = pressHoldMsV1();
+			}
+			const events = pointerSequenceV1(target.action, landing, waypoints);
 			const guarded = await withBackgroundActivationGuard(item, () => withFocusEmulation(target.debuggee, async () => {
 				assertOperation();
 				await assertOwned(item);
-				for (const event of events) await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", event);
+				for (const event of events) {
+					await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", event);
+					// Dwell where a person would dwell: after the press, and briefly between moves.
+					if (humanInput && event.type === "mouseReleased") await delay(holdMs);
+					else if (humanInput && event.type === "mouseMoved") await delay(HUMAN_MOVE_DELAY_MS_V1);
+					assertOperation();
+				}
 			}, assertOperation), assertOperation);
 			assertOperation();
-			return { dispatch: "mouse", action: target.action, x: point.x, y: point.y, events: events.length, hitTest, focusEmulated: true, backgroundPreserved: guarded.restored, spawnedTabs: guarded.spawnedTabs };
+			return { dispatch: "mouse", action: target.action, x: landing.x, y: landing.y, events: events.length, hitTest, focusEmulated: true, backgroundPreserved: guarded.restored, spawnedTabs: guarded.spawnedTabs,
+				...(humanInput ? { humanInput: { applied: true, waypoints: waypoints === undefined ? 0 : waypoints.length, pressHoldMs: holdMs } } : {}) };
 		}
 
 export async function dispatchDragActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation }) {

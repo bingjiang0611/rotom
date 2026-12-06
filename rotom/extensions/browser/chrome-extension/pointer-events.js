@@ -18,11 +18,14 @@ const release = (point, button, clickCount) => ({ type: "mouseReleased", ...poin
  * clickCount 2 for the second press/release pair (that is what Chromium turns into a
  * `dblclick` event), `right_click` uses the right button.
  */
-export function pointerSequenceV1(action, point) {
+export function pointerSequenceV1(action, point, waypoints) {
+	// Human mode passes the travelled path: the same press/release shape, preceded by the moves
+	// a person's pointer would have made. The final move is always exactly `point`.
+	const approach = Array.isArray(waypoints) && waypoints.length > 0 ? waypoints.map((waypoint) => move(waypoint)) : [move(point)];
 	if (action === "hover") return [move(point)];
-	if (action === "click") return [move(point), press(point, "left", 1, 1), release(point, "left", 1)];
-	if (action === "dblclick") return [move(point), press(point, "left", 1, 1), release(point, "left", 1), press(point, "left", 1, 2), release(point, "left", 2)];
-	if (action === "right_click") return [move(point), press(point, "right", 2, 1), release(point, "right", 1)];
+	if (action === "click") return [...approach, press(point, "left", 1, 1), release(point, "left", 1)];
+	if (action === "dblclick") return [...approach, press(point, "left", 1, 1), release(point, "left", 1), press(point, "left", 1, 2), release(point, "left", 2)];
+	if (action === "right_click") return [...approach, press(point, "right", 2, 1), release(point, "right", 1)];
 	return undefined;
 }
 

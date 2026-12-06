@@ -103,6 +103,7 @@
     "extensions/browser/chrome-extension/relay-demonstrate.js",
     "extensions/browser/chrome-extension/observation-scope.js",
     "extensions/browser/chrome-extension/action-badge.js",
+    "extensions/browser/chrome-extension/human-input.js",
     "extensions/browser/chrome-extension/relay-badge.js",
     "extensions/browser/chrome-extension/wait-registry.js",
     "extensions/browser/chrome-extension/relay-human.js",

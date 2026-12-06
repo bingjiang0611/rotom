@@ -3,6 +3,7 @@
 import { hitTestRequiredV1 } from "./hit-test.js";
 import { keyEventV1, normalizeModifiersV1 } from "./key-table.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
+import { HUMAN_WHEEL_STEP_DELAY_MS_V1, easedWheelDeltasV1, humanInputRequestedV1, typingPlanV1 } from "./human-input.js";
 import { childSessionEntries } from "./relay-attach.js";
 import { dispatchPoint, hitTestTargetWithinV1, withBackgroundActivationGuard, withFocusEmulation } from "./relay-dispatch.js";
 import { interactionRef } from "./relay-interaction-target.js";
@@ -87,9 +88,21 @@ export async function dispatchTypeActionV1({ target, item, payload, stateObjectI
 			}
 			await assertOwned(item);
 			assertOperation();
+			// Opt-in human cadence: one insert per character with jittered delays. A text too long
+			// for the budget falls back to a single insert instead of stalling the operation.
+			const plan = humanInputRequestedV1(payload) ? typingPlanV1(text) : undefined;
+			if (plan !== undefined && plan.withinBudget) {
+				for (const [index, character] of plan.characters.entries()) {
+					await chrome.debugger.sendCommand(target.debuggee, "Input.insertText", { text: character });
+					assertOperation();
+					if (index < plan.delays.length - 1) await new Promise((resolve) => setTimeout(resolve, plan.delays[index]));
+				}
+				return { hitTest, humanInput: { applied: true, characters: plan.characters.length, totalMs: plan.totalMs } };
+			}
 			await chrome.debugger.sendCommand(target.debuggee, "Input.insertText", { text });
 			assertOperation();
-			return { hitTest };
+			// Either not requested, or too long to type convincingly: say which.
+			return { hitTest, ...(plan === undefined ? {} : { humanInput: { applied: false, reason: "budget", totalMs: plan.totalMs } }) };
 }
 
 export async function dispatchSelectActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation }) {
@@ -134,9 +147,21 @@ export async function dispatchScrollActionV1({ target, item, payload, stateObjec
 			const wheel = await withFocusEmulation(target.debuggee, async () => {
 				assertOperation();
 				let dispatchError;
-				const dispatchPromise = chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY: direction === "down" ? amount : -amount, button: "none", pointerType: "mouse" }).catch((error) => { dispatchError = error; return undefined; });
+				const total = direction === "down" ? amount : -amount;
+				// Opt-in: eased wheel, several smaller deltas instead of one jump. The whole
+				// sequence stays inside the same dispatch deadline as a single wheel event.
+				const deltas = humanInputRequestedV1(payload) ? easedWheelDeltasV1(total) : [total];
+				const dispatchPromise = (async () => {
+					for (const delta of deltas) {
+						await chrome.debugger.sendCommand(target.debuggee, "Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY: delta, button: "none", pointerType: "mouse" }).catch((error) => { dispatchError = error; return undefined; });
+						if (dispatchError) return;
+						if (deltas.length > 1) await new Promise((resolve) => setTimeout(resolve, HUMAN_WHEEL_STEP_DELAY_MS_V1));
+						assertOperation();
+					}
+				})();
 				const dispatched = await valueWithinRelayDeadline(dispatchPromise, SCROLL_DISPATCH_WAIT_MS);
 				if (dispatchError) throw dispatchError;
+				if (!dispatched.ok) await dispatchPromise;
 				let afterResult;
 				if (dispatched.ok && scrollObjectId !== undefined) {
 					const measureScrollTop = () => valueWithinRelayDeadline(chrome.debugger.sendCommand(target.debuggee, "Runtime.callFunctionOn", { objectId: scrollObjectId, functionDeclaration: "function(){const target=this.nodeType===9?this.scrollingElement:this;return Number(target?.scrollTop)||0;}", returnByValue: true }), SCROLL_EFFECT_WAIT_MS);

@@ -60,8 +60,10 @@ test("browser relay：prompt/schema 合同与预算保持稳定", async () => {
 		// model can only say "please confirm", which is useless on a payment page.
 		// `scope`/`diff`/`context` (2026-12-04) add three optional parameters with their
 		// own descriptions: +482 bytes, measured 7 842. They are three questions a large
-		// page raises, and each one changes what the answer means.
-		assert.ok(browserSchemaBytes <= 7_842, `Browser schema budget regressed: ${browserSchemaBytes}`);
+		// page raises, and each one changes what the answer means. `humanInput` (2026-12-04)
+		// adds one optional boolean: +211 bytes, measured 8 053. Without it the model cannot
+		// know that its own clicks can be made to look like a person's, or that it costs time.
+		assert.ok(browserSchemaBytes <= 8_053, `Browser schema budget regressed: ${browserSchemaBytes}`);
 		// `action` is no longer schema-required because `actions` can replace it; the local
 		// check rejects a call that carries neither (covered below).
 		assert.equal(interact.parameters.properties.action.type, "string");
