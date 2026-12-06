@@ -172,10 +172,14 @@ export function installHumanCardV1(options) {
 		let armed = false;
 		let finished = false;
 		let remounts = 0;
-		const expectedHostStyle = options.styles.host.map(([property, value]) => `${property}:${value}:important`).join("|");
-		const hostStyleSignature = () => options.styles.host
-			.map(([property]) => `${property}:${host.style.getPropertyValue(property)}:${host.style.getPropertyPriority(property)}`)
+		// Skip shorthand properties like `all` (Chromium splits `all: initial` once any
+		// longhand is set after it, so `getPropertyValue("all")` becomes "") and capture
+		// the post-paint CSSOM serialization as the baseline so normalizations match.
+		const trackedHostProps = options.styles.host.map(([property]) => property).filter((property) => property !== "all");
+		const hostStyleSignature = () => trackedHostProps
+			.map((property) => `${property}:${host.style.getPropertyValue(property)}:${host.style.getPropertyPriority(property)}`)
 			.join("|");
+		const expectedHostStyle = hostStyleSignature();
 		const finish = (decision) => {
 			if (finished) return;
 			finished = true;

@@ -24,7 +24,12 @@ function createElement(tagName) {
 		attributes: new Map(),
 		listeners: new Map(),
 		style: {
-			setProperty(property, value, priority = "") { store.set(property, { value, priority }); },
+			// Chromium splits the `all` shorthand once any longhand is set after it, so
+			// `getPropertyValue("all")` returns "". Emulate that so shorthand drift fails L1.
+			setProperty(property, value, priority = "") {
+				if (property !== "all" && store.has("all")) store.delete("all");
+				store.set(property, { value, priority });
+			},
 			getPropertyValue(property) { return store.get(property)?.value ?? ""; },
 			getPropertyPriority(property) { return store.get(property)?.priority ?? ""; },
 		},

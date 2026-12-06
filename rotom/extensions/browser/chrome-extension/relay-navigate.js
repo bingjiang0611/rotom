@@ -60,7 +60,7 @@ export async function navigateOwned(name, item, payload, assertOperation, starte
 		assertOperation();
 		const challenge = await challengeAfterDocumentChangeV1(item, payload, "navigate", startedAt, assertOperation);
 		let response = settled;
-		if (challenge?.status === "cleared" && typeof challenge.url === "string" && challenge.url !== item.url) {
+		if (challenge?.status === "cleared" && typeof challenge.url === "string" && (challenge.url !== item.url || challenge.url !== settled.url)) {
 			try {
 				const clearedUrl = safeUrl(challenge.url);
 				item.url = clearedUrl;
