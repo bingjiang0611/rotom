@@ -26,18 +26,17 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.16`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.17`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.16.tgz` (earlier archives are retained unchanged).
-- SHA256: `89184328b92885b96f86c95ee95af8a656fdd0b24afa42651f15be635ec98ba8`
-- SHA512 SRI: `sha512-LoOzIseKvWpn59jjtPnqSBfYPDs2yI7K/Rz6uSVjhqsNJAcqnIMSKYkgpo2ukXGbnXQNVgu7uhPhEMBHNG4BsA==`
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.17.tgz` (earlier archives are retained unchanged).
+- SHA256: `6d1cfcab3239120982f21276de73f38411f48a3d3a3a25fe3f62b35f71aff74c`
+- SHA512 SRI: `sha512-oN8f5oREVzHw5i++JGPHdvUOaHs8piABKvC+dQ1ZKZERL7qO8Yvf3TwpGoVhF71mIuJHfeJ95dPF8xaMkOXDfQ==`
 
-- `.rotom.16`: macOS artifacts rebuilt for the three background fixes described in `packages/rotom-computer-use/UPSTREAM.md`; Linux and Windows are unchanged.
-
-- `.rotom.15` fixes `outlineTruncatedV1` to traverse parsed `Outline` (`root`/`nodes`) as well as raw nodes so desktop absence checks in `wait_for`/`act_ui` actually detect truncated walks, and drops the redundant `restoreOutline` call in `bridge.ts`. `.rotom.13`–`.rotom.15` stop incomplete/truncated scans from satisfying absence.
-- `.rotom.12` also SIGTERMs the Linux helper when one of its streams errors: the pipes are gone, so a live helper could never answer again and would only linger as an orphan.
-- `.rotom.11` fails one Computer Use command instead of the whole Pi process when the Linux helper cannot run: the client listens for `error` on the child's stdin/stdout/stderr, so a bridge that cannot exec returns `write EPIPE` as a tool error instead of an unhandled event. Only `src/platform/linux/helper.ts` and the version differ from `.rotom.10`.
-- `.rotom.10` corrects the component README's stale version and synchronizes the product notices: only metadata, README and provenance differ from `.rotom.9`. A documentation-identity correction, not a policy or helper upgrade.
+- `.rotom.17` keeps the TS routing fixes (`AXOpen` left double-click, `prepareActionBatch`) and reuses all 8 `.rotom.15` prebuilt binaries byte-identical; `.rotom.16` Swift changes stay on `feat/cu-bg-fixes`.
+- `.rotom.15` makes `outlineTruncatedV1` inspect parsed `Outline` (`root`/`nodes`) and drops redundant `restoreOutline` in `bridge.ts`. `.rotom.13`–`.rotom.15` stop incomplete/truncated scans from satisfying absence.
+- `.rotom.12` SIGTERMs the Linux helper on stream error so dead pipes do not leave an orphan.
+- `.rotom.11` handles child stdin/stdout/stderr `error` so a failed Linux helper exec returns a tool error instead of killing Pi. Only `src/platform/linux/helper.ts` differs from `.rotom.10`.
+- `.rotom.10` updates README/notices only (same code and prebuilt bytes as `.rotom.9`).
 - `.rotom.9` removes all operation authorization, superseding `.rotom.8`: sensitive controls, forced quit, external file/App opens and foreground takeover need no user approval. Unconfigured Apps default to full; explicit deny/tier settings, OS permissions, activity/idle checks, leases, headless limits and user stop remain. Old broker events are accepted once without UI or persisted grants. Helper protocol/path mismatch now fails without asking to stop or touching the helper. Twelve real-broker cases fail on baseline and pass after the change. Real desktop replay is not claimed.
 - `.rotom.8` removes first-use App approval for ordinary operations, including child/headless sessions, without persisting fabricated grants. Explicit deny/tier policies, sensitive-action/external-open confirmation, foreground takeover and user stop are unchanged. The two new broker cases fail on baseline with `approval_unavailable` and pass after the change. Component checks cover 336 tests (334 passed initially; the two compiler-dependent cases passed after installing the declared compiler) and full TypeScript checking. Real Preview interaction remains unverified.
 - `.rotom.7` creates and validates the private broker socket directory before spawning its daemon, fixing first-use `spawn node ENOENT`.
@@ -45,7 +44,7 @@ The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.16`
 - `.rotom.5` adds automatic product/helper synchronization. All 8 native prebuilt files remain byte-identical to the published `.rotom.4`; only the installer/source layer changes. This is not a replacement of the published rotom 0.2.0 artifact.
 - The automatic path reuses the installed signing Authority's unique valid identity and seals a source-binary stamp. It prepares and verifies before stopping an identity-matched old process without another prompt, waits for unoccupied-executable readback, and never force-kills. Unknown shutdown or replacement retains its lock to prevent replay. Current native bytes plus matching Info.plist are a no-op. Manual repair retains the stop prompt. See [current evidence and limits](../../../../docs/agent/computer-use-v2/STATUS-8-auto-upgrade.md).
 - Historical `.rotom.2` moves schema descriptions, recovery and result evidence into the component. Relay-first browser fallback stays product-specific. This TS-only rebuild retains all prior native helper bytes and signatures; no helper is installed or launched.
-- `.rotom.6`–`.rotom.15` reuse the same 8 native prebuilt files byte-identical; none replaces a live helper.
+- `.rotom.6`–`.rotom.15` and `.rotom.17` reuse the same 8 native prebuilt files byte-identical; none replaces a live helper.
 - Upstream: `@injaneity/pi-computer-use`, License MIT (original notice retained in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - Adds bounded IDEA background text via exact window/ref binding, synthetic internal focus and per-character full readback. Accepted AX writes without matching readback are unknown, never a reason to replay. Batches stop on unknown as well as refusal. Legacy speculative foreground retry remains off by default and unavailable in headless mode.
 - The retained macOS arm64/x64/universal prebuilt artifacts are ad-hoc signed; automatic synchronization preserves existing ad-hoc trust but never silently downgrades a certificate-signed installation. No personal certificate signatures are shipped. Windows/Linux behavior and protocol 11 mismatch handling inside old sessions are unchanged.

@@ -21,7 +21,6 @@ for (const test of [
 	{ flag: "--mouse-target-self-test", expected: "case target-hid pass" },
 	{ flag: "--input-source-self-test", expected: "input-source cases=7 failures=0" },
 	{ flag: "--takeover-state-self-test", expected: "takeover-state failures=0" },
-	{ flag: "--background-policy-self-test", expected: "background-policy failures=0" },
 ]) {
 	const result = spawnSync(helper, [test.flag], { cwd: root, encoding: "utf8" });
 	process.stdout.write(result.stdout ?? "");

@@ -34,11 +34,7 @@ test("H2 branches on the real TIS source; plain layouts and pinned transports re
 	assert.match(source, /TISCopyCurrentKeyboardInputSource/);
 	assert.match(source, /kTISPropertyInputSourceType/);
 	assert.match(source, /kTISTypeKeyboardInputMode/);
-	assert.match(bridge, /let imeInsertion = InputSourcePolicy\.currentPrefersAX\(requireTransport: requireTransport\)/);
-	assert.match(bridge, /if imeInsertion \|\| backgroundInsertion, let element, !text\.isEmpty, insertTextAtCaret\(element, text: text\)/);
-	// The background AX route never overrides a pinned transport, a secure field or web
-	// content: all three keep the original key-event path (and its honest readback).
-	assert.match(bridge, /let backgroundInsertion = delivery != "hid" && !requireTransport && !secureField && !webContent/);
+	assert.match(bridge, /if InputSourcePolicy\.currentPrefersAX\(requireTransport: requireTransport\), let element, !text\.isEmpty, insertTextAtCaret/);
 	assert.match(bridge, /try postUnicodeText\(text, pid: pid, delivery: delivery\)/);
 });
 

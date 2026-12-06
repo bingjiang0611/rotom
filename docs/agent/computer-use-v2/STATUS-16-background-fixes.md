@@ -1,5 +1,7 @@
 # 后台模式三处 P0/P1 修复与 `0.5.1-rotom.16` 归档
 
+> **发版暂缓说明（2026-12-06）**：由于 `.rotom.16` 重编了 macOS 原生 helper 且在宿主机上尚未获得真机/VM 验收（本机端点安全会 SIGKILL 新编译二进制），`main` 在 **`0.5.1-rotom.17`** 中保留了纯 TS 修复（左键双击转 `AXOpen`、`prepareActionBatch` 批处理焦点预检、`outlineTruncatedV1`），同时将 macOS 原生 Swift 改动与新二进制暂缓在分支 `feat/cu-bg-fixes` 中，并恢复复用 `.rotom.15` 已放行的 8 个原生二进制，避免升级 `rotom` 时自动同步替换并破坏日常 helper。
+
 范围依据：`/tmp/exp-cua-driver/report/REPORT-experiment1.md` 的实测根因（2026-12-04，24 次试验）。
 源码在 `packages/rotom-computer-use`，归档 `rotom/extensions/third-party/vendor/injaneity-pi-computer-use-0.5.1-rotom.16.tgz`。
 本页区分已实现、已离线验证与受阻的真机验收。
