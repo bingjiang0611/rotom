@@ -26,13 +26,13 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.17`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.18`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.17.tgz` (earlier archives are retained unchanged).
-- SHA256: `6d1cfcab3239120982f21276de73f38411f48a3d3a3a25fe3f62b35f71aff74c`
-- SHA512 SRI: `sha512-oN8f5oREVzHw5i++JGPHdvUOaHs8piABKvC+dQ1ZKZERL7qO8Yvf3TwpGoVhF71mIuJHfeJ95dPF8xaMkOXDfQ==`
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.18.tgz` (earlier archives are retained unchanged).
+- SHA256: `b0732e829f1875e7766ad230555cc08a54b0d1f18b99e4326f19c5f9c5e77393`
+- SHA512 SRI: `sha512-pbayGIfuR/3bls1vEjzoGKuOSSYdLETwsvVjMZTuknmt9wPgP7dirYFBtP7gr6F9KeY0RcVGESuJUB8aNSqaOA==`
 
-- `.rotom.17` keeps the TS routing fixes (`AXOpen` left double-click, `prepareActionBatch`) and reuses all 8 `.rotom.15` prebuilt binaries byte-identical; `.rotom.16` Swift changes stay on `feat/cu-bg-fixes`.
+- `.rotom.18` restores the `.rotom.16` macOS Swift background fixes and rebuilt universal binary onto `main` (8 prebuilt files byte-identical to `.rotom.16`); `.rotom.17` kept TS fixes with `.rotom.15` binaries.
 - `.rotom.15` makes `outlineTruncatedV1` inspect parsed `Outline` (`root`/`nodes`) and drops redundant `restoreOutline` in `bridge.ts`. `.rotom.13`–`.rotom.15` stop incomplete/truncated scans from satisfying absence.
 - `.rotom.12` SIGTERMs the Linux helper on stream error so dead pipes do not leave an orphan.
 - `.rotom.11` handles child stdin/stdout/stderr `error` so a failed Linux helper exec returns a tool error instead of killing Pi. Only `src/platform/linux/helper.ts` differs from `.rotom.10`.

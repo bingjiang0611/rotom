@@ -237,6 +237,9 @@ describe("loop gate history", () => {
 		const [pooled] = poolGateHistory([failed, passedLater]);
 		expect(pooled).toMatchObject({ runs: 2, pairs: 10, candidatePass: 8, verdict: "regressed" });
 
+		// A case that changed is a different case: its samples never pool with the old ones.
+		expect(poolGateHistory([sample({ caseVersion: "aaaaaaaaaaaa" }), sample({ caseVersion: "bbbbbbbbbbbb", runId: "gate-9" })])).toHaveLength(2);
+		expect(poolGateHistory([sample({ caseVersion: "aaaaaaaaaaaa" }), sample({ runId: "gate-9" })]).map((group) => group.caseVersion).sort()).toEqual(["aaaaaaaaaaaa", "unversioned"]);
 		const otherCommit = sample({ candidateCommit: "c".repeat(40), runId: "gate-3" });
 		const groups = poolGateHistory([failed, passedLater, otherCommit]);
 		expect(groups).toHaveLength(2);

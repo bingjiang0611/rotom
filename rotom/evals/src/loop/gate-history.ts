@@ -27,6 +27,8 @@ export type GateHistoryRecord = {
 	role: GateCase["role"];
 	/** Present on holdout samples only, so pooling can keep them out of the tuned verdict. */
 	split?: GateCase["split"];
+	/** The case's own version; samples of different versions, or with none, never pool together. */
+	caseVersion?: string;
 	verdict: GateCaseVerdict;
 	/** Scorable pairs in this run; `unknown` runs contribute their scored pairs only. */
 	pairs: number;
@@ -60,6 +62,7 @@ export function gateHistoryRecords(input: {
 		baselineProduct: input.baselineProduct,
 		candidateProduct: input.candidateProduct,
 		caseId: result.caseId,
+		...(result.caseVersion ? { caseVersion: result.caseVersion } : {}),
 		role: result.role,
 		...(result.split ? { split: result.split } : {}),
 		verdict: result.verdict,
@@ -106,6 +109,8 @@ export type GatePoolResult = {
 	candidateProduct: string;
 	model: GateManifest["model"];
 	caseId: string;
+	/** "unversioned" for samples recorded before case versions existed. */
+	caseVersion: string;
 	role: GateCase["role"] | undefined;
 	split?: GateCase["split"];
 	/** Samples merged, scorable pairs, and runs that could not score every repetition. */
@@ -119,7 +124,8 @@ export type GatePoolResult = {
 };
 
 /**
- * Merge every recorded run of the same candidate commit, baseline product, model and case.
+ * Merge every recorded run of the same candidate commit, baseline product, model, case and case
+ * version; samples from before or after a case changed never pool.
  * Failures accumulate: a later passing run never cancels an earlier failed pair.
  */
 export function poolGateHistory(records: readonly GateHistoryRecord[], options: { since?: Date; caseId?: string } = {}): GatePoolResult[] {
@@ -127,13 +133,15 @@ export function poolGateHistory(records: readonly GateHistoryRecord[], options: 
 	for (const record of records) {
 		if (options.since && new Date(record.recordedAt).getTime() < options.since.getTime()) continue;
 		if (options.caseId && record.caseId !== options.caseId) continue;
-		const key = [record.candidateCommit, record.baselineProduct, record.model.provider, record.model.model, record.caseId].join("\u0000");
+		const caseVersion = record.caseVersion ?? "unversioned";
+		const key = [record.candidateCommit, record.baselineProduct, record.model.provider, record.model.model, record.caseId, caseVersion].join("\u0000");
 		const group = groups.get(key) ?? {
 			candidateCommit: record.candidateCommit,
 			baselineProduct: record.baselineProduct,
 			candidateProduct: record.candidateProduct,
 			model: record.model,
 			caseId: record.caseId,
+			caseVersion,
 			role: record.role,
 			...(record.split ? { split: record.split } : {}),
 			runs: 0,

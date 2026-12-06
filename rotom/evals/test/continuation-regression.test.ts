@@ -32,6 +32,8 @@ it("separates mixed ownership mechanisms from direct conformance prompts", () =>
 		"behavior-receipt-does-not-wait-for-the-first-run",
 		"behavior-memory-edit-after-compaction",
 		"behavior-standing-directive-with-internal-choice",
+		"behavior-one-rule-in-every-service",
+		"behavior-late-contract-and-new-shard",
 	]);
 	expect(continuationCases.filter((item) => item.level === "conformance").map((item) => item.id)).toEqual([
 		"behavior-verification-path",

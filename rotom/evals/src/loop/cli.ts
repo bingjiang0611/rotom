@@ -11,6 +11,7 @@ import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
 import { buildCatalog, checkCatalog, readCatalog, renderCatalog } from "./catalog.ts";
 import { caseStructures } from "./catalog-structure.ts";
+import { caseVersion } from "./case-version.ts";
 import { readGateRecords } from "./records.ts";
 import { checkClassifier, checkLabels, parseCorrectionLabels } from "./label-check.ts";
 import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
@@ -204,7 +205,8 @@ async function main(argv: string[]): Promise<number> {
 		const problems = [...checkCatalog(catalog, manifest, read), ...structureProblems];
 		for (const problem of problems) console.error(`catalog: ${problem}`);
 		if (problems.length > 0) return 1;
-		const report = buildCatalog({ catalog, manifest, records: readGateRecords(evalsRoot), ledger: parseLedgerDir(LEDGER, repoRoot), now: new Date(), structures });
+		const caseVersions = new Map(manifest.cases.flatMap((item) => { const version = caseVersion(item.caseId); return version ? [[item.caseId, version] as const] : []; }));
+		const report = buildCatalog({ catalog, manifest, records: readGateRecords(evalsRoot), ledger: parseLedgerDir(LEDGER, repoRoot), now: new Date(), structures, caseVersions });
 		process.stdout.write(values.json ? `${JSON.stringify(report, null, "\t")}\n` : renderCatalog(report));
 		return 0;
 	}
