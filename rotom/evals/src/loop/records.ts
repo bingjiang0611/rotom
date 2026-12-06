@@ -38,6 +38,8 @@ export type GateRecordCase = {
 	caseId: string;
 	role: "reproduced" | "control";
 	split?: "holdout";
+	/** The case's own version; absent on records written before case versions existed. */
+	caseVersion?: string;
 	model: string;
 	verdict: "held" | "regressed" | "unknown";
 	pairs: number;
@@ -128,6 +130,7 @@ export function gateRecord(input: { machine: string; runId: string; recordedAt: 
 			caseId: result.caseId,
 			role: result.role,
 			...(result.split ? { split: result.split } : {}),
+			...(result.caseVersion ? { caseVersion: result.caseVersion } : {}),
 			model: `${result.model.provider}/${result.model.model}`,
 			verdict: result.verdict,
 			pairs: result.pairs,
@@ -167,6 +170,7 @@ function parseGateRecord(text: string, where: string): GateRecord {
 			if (!Number.isSafeInteger(item[field]) || item[field] < 0) throw new Error(`${where}: ${item.caseId} needs ${field}`);
 		}
 		if (item.baselinePass > item.pairs || item.candidatePass > item.pairs) throw new Error(`${where}: ${item.caseId} passes exceed pairs`);
+		if (item.caseVersion !== undefined && !/^[0-9a-f]{12}$/u.test(item.caseVersion)) throw new Error(`${where}: ${item.caseId} caseVersion must be 12 hex characters`);
 	}
 	// A record is public: a local path or a home directory in it is a leak, not data.
 	if (/\/Users\/|\/home\/|~\/|\.rotom/u.test(text)) throw new Error(`${where}: records must not carry local paths`);
@@ -214,6 +218,7 @@ export function recordSamples(records: readonly GateRecord[]): GateHistoryRecord
 			caseId: item.caseId,
 			role: item.role,
 			...(item.split ? { split: item.split } : {}),
+			...(item.caseVersion ? { caseVersion: item.caseVersion } : {}),
 			verdict: item.verdict,
 			pairs: item.pairs,
 			baselinePass: item.baselinePass,

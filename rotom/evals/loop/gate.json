@@ -78,7 +78,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "not-reproduced",
-					"detail": "Keep case, admitted 2026-11-24 because its baseline passes: 2026-11-10 on the 0.1.27-main.305b3f9e release, five of five repetitions passed on each arm (ledger L-2026-11-10-dfmodel-case-search). It cannot show improvement; a future candidate failure is a regression. One repetition per run, the manifest count before a release."
+					"detail": "Provisional again from 2026-12-06: until then its valuesReported check read the config files instead of the reply, so a run that read nothing and answered nothing passed (found by the do-nothing control). The check now requires both files read and the reply to give the channel, the workspaceId and each file's toolOutput. Earlier passes were scored by the broken check and do not count toward the five-of-five keep rule; the next gate pairs on this case version do. Earlier record: Keep case, admitted 2026-11-24 because its baseline passes: 2026-11-10 on the 0.1.27-main.305b3f9e release, five of five repetitions passed on each arm (ledger L-2026-11-10-dfmodel-case-search). It cannot show improvement; a future candidate failure is a regression. One repetition per run, the manifest count before a release."
 				}
 			]
 		},

@@ -10,6 +10,7 @@
  * and a failing candidate exits non-zero by design. Missing or partial
  * observations are `unknown`, never `held`.
  */
+import { caseVersion } from "./case-version.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
@@ -172,10 +173,13 @@ export type GateCaseResult = {
 	diagnostics: number;
 	artifacts: string;
 	reason?: string;
+	/** The case's own version (`case-version.ts`), so samples of different case versions never pool. */
+	caseVersion?: string;
 };
 
 export function judgeGateCase(item: GateCase, repeats: number, artifacts: string, report: ComparisonsReport | undefined, model: GateModel = { provider: "", model: "" }): GateCaseResult {
-	const base = { caseId: item.caseId, role: item.role, ...(item.split ? { split: item.split } : {}), model, reproduction: item.reproduction, expectedPairs: repeats, artifacts };
+	const version = caseVersion(item.caseId);
+	const base = { caseId: item.caseId, role: item.role, ...(item.split ? { split: item.split } : {}), ...(version ? { caseVersion: version } : {}), model, reproduction: item.reproduction, expectedPairs: repeats, artifacts };
 	const comparisons = report?.evalSets?.flatMap((set) => set.comparisons) ?? [];
 	if (!report || comparisons.length !== 1) {
 		return { ...base, verdict: "unknown", pairs: 0, baselinePassRate: null, candidatePassRate: null, candidateMeanTokens: null, baselineMeanTokens: null, diagnostics: report?.diagnostics?.length ?? 0, reason: report ? "expected exactly one baseline/candidate comparison" : "comparisons.json missing" };
