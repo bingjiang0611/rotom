@@ -64,3 +64,18 @@ describe("gate served models", () => {
 		expect(pools.map((pool) => [pool.servedModel, pool.runs, pool.candidatePass]).sort()).toEqual([["dfmodel-a", 2, 9], ["dfmodel-b", 1, 3], ["unrecorded", 1, 4]]);
 	});
 });
+
+describe("gate run directories", () => {
+	it("lists gate run directories and skips files that share the prefix", async () => {
+		const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+		const { join } = await import("node:path");
+		const { tmpdir } = await import("node:os");
+		const { gateRunDirs } = await import("../src/loop/gate-smoke.ts");
+		const root = mkdtempSync(join(tmpdir(), "gate-dirs-"));
+		mkdirSync(join(root, "gate-2026-12-06T10-00-00-000Z"));
+		mkdirSync(join(root, "harvest-2026-12-06"));
+		writeFileSync(join(root, "gate-history.jsonl"), "");
+		expect(gateRunDirs(root)).toEqual([join(root, "gate-2026-12-06T10-00-00-000Z")]);
+		expect(gateRunDirs(join(root, "missing"))).toEqual([]);
+	});
+});

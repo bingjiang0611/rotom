@@ -13,13 +13,13 @@ import { buildCatalog, checkCatalog, readCatalog, renderCatalog } from "./catalo
 import { caseStructures } from "./catalog-structure.ts";
 import { caseVersion } from "./case-version.ts";
 import { readGateRecords } from "./records.ts";
-import { failedChecksFromResults, type FailedChecks } from "./gate-smoke.ts";
+import { failedChecksFromResults, gateRunDirs, type FailedChecks } from "./gate-smoke.ts";
 import { checkClassifier, checkLabels, compareLabels, parseCorrectionLabels } from "./label-check.ts";
 import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
 import { launcherComplete } from "./classifier-cli.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
 import { countVerdicts, parseReplayCases, replayCaseSummaries, replayCasesDir, replayGateVerdict, replayGateProducts, validateReplayCase, type ReplayGateResult } from "./replay-gate.ts";
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 
 const evalsRoot = resolve(import.meta.dirname, "../..");
 const homeDir = () => process.env.HOME ?? homedir();
@@ -230,7 +230,7 @@ async function main(argv: string[]): Promise<number> {
 		// records that carry failedChecks: which check decided each failure, names and counts only.
 		const { values } = parseArgs({ args: rest, options: { dir: { type: "string", multiple: true } } });
 		const loopDir = defaultLoopDir();
-		const dirs = values.dir ?? (existsSync(loopDir) ? readdirSync(loopDir).filter((name) => name.startsWith("gate-")).map((name) => join(loopDir, name)) : []);
+		const dirs = values.dir ?? gateRunDirs(loopDir);
 		const tally = new Map<string, FailedChecks>();
 		const add = (caseId: string, checks: FailedChecks) => {
 			const into = tally.get(caseId) ?? { baseline: { scored: 0, failed: {} }, candidate: { scored: 0, failed: {} } };
@@ -242,7 +242,7 @@ async function main(argv: string[]): Promise<number> {
 		};
 		let runs = 0;
 		for (const dir of dirs) {
-			if (!existsSync(dir)) continue;
+			if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
 			for (const caseId of readdirSync(dir)) {
 				const path = join(dir, caseId, "vitest-results.json");
 				if (!existsSync(path)) continue;

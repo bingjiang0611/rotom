@@ -2,6 +2,8 @@
  * Smoke audit for a gate run: reads the judge verdicts one pair recorded and says whether they
  * can be trusted before a full run is paid for. Kept apart from `gate.ts`, which runs the cases.
  */
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 /** One scored run as the artifact side records it. */
 export type SmokeScore = { checks?: Record<string, unknown>; missingObservation?: unknown };
@@ -110,4 +112,10 @@ export function servedModelsFromResults(report: unknown): ServedModels | undefin
  */
 export function servedModelKey(models: ServedModels | undefined): string | undefined {
 	return models && models.candidate.length > 0 ? models.candidate.join("+") : undefined;
+}
+
+/** Gate run directories in the loop dir; files there such as `gate-history.jsonl` are skipped. */
+export function gateRunDirs(loopDir: string): string[] {
+	if (!existsSync(loopDir)) return [];
+	return readdirSync(loopDir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith("gate-")).map((entry) => join(loopDir, entry.name)).sort();
 }
