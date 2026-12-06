@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { extensionSourceV1 } from "./extension-source.mjs";
 import { test } from "node:test";
 import { resolve } from "node:path";
-import { createSessionLockV1, createTabLocksV1, isSessionScopedOperationV1, SESSION_SCOPED_OPERATIONS_V1, tabLockKeyV1 } from "./chrome-extension/request-locks.js";
+import { createSessionLockV1, createTabLocksV1, isLockFreeOperationV1, isSessionScopedOperationV1, LOCK_FREE_OPERATIONS_V1, SESSION_SCOPED_OPERATIONS_V1, tabLockKeyV1 } from "./chrome-extension/request-locks.js";
 
 const worker = await extensionSourceV1(resolve("rotom/extensions/browser/chrome-extension"));
 const tick = () => new Promise((resolveTick) => setTimeout(resolveTick, 0));
@@ -81,4 +81,14 @@ test("结构性操作清单与 tasks.md 一致，其余操作按 tab 加锁", ()
 	// A tab operation keeps its session read lock for the whole operation, so the
 	// tab cannot be closed underneath it; `recover`/`interact` stay single-tab.
 	assert.match(worker, /async function resetAfterOperationTimeout\(state, operation, targetItem\)[\s\S]*?await detachItemsPreservingState\(\[targetItem\]\)[\s\S]*?return;[\s\S]*?await detachAllOwnedPreservingState\(state\)/u, "超时重置只影响对应 tab");
+});
+
+test("人工等待不取 session 锁，只按 tab 排序", () => {
+	// 一个人可能几分钟不回来：占着 session 锁会把同 session 其他标签和结构性操作全部堵住。
+	assert.deepEqual([...LOCK_FREE_OPERATIONS_V1], ["request_human"]);
+	assert.equal(isLockFreeOperationV1("request_human"), true);
+	assert.equal(isSessionScopedOperationV1("request_human"), false, "既不是结构性操作，也不能按读锁处理");
+	for (const operation of ["interact", "snapshot", "tabs", "open", "request_human"])
+		assert.equal(isLockFreeOperationV1(operation), operation === "request_human", `${operation} 的锁类别必须明确`);
+	assert.equal(tabLockKeyV1({ tabName: "pay" }, "cart"), "pay", "仍按目标标签排序");
 });
