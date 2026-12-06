@@ -11,6 +11,7 @@
 import { humanCardDecisionV1, humanReasonV1, humanWaitMsV1, installHumanCardExpressionV1, removeHumanCardExpressionV1 } from "./human-card.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { itemOriginV1 } from "./relay-state.js";
+import { registerPendingWaitV1 } from "./wait-registry.js";
 
 /** Framing commands (frame tree, world creation, cleanup) are quick and must not hang. */
 export const CARD_COMMAND_WAIT_MS_V1 = 4_000;
@@ -139,12 +140,18 @@ export async function raceCardOutcomesV1({ chrome, tabId, contextId, expression,
 	}), remaining + 250).then((reply) => (reply.ok ? { kind: "decision", value: reply.value?.result?.value } : { kind: "lost" }));
 	const backstop = new Promise((resolve) => { timer = setTimeout(() => resolve({ kind: "timeout" }), remaining); });
 	const navigation = navigationWithinV1(chrome, tabId);
+	// A person taking the tab back ends the wait from outside; exporting it here is what makes
+	// the toolbar's one-click reclaim able to stop a two-minute wait immediately.
+	let cancelResolution;
+	const cancelled = new Promise((resolve) => { cancelResolution = () => resolve({ kind: "cancelled" }); });
+	const unregister = registerPendingWaitV1(tabId, cancelResolution);
 	try {
-		return await Promise.race([decided, backstop, navigation.signal]);
+		return await Promise.race([decided, backstop, navigation.signal, cancelled]);
 	}
 	finally {
 		clearTimeout(timer);
 		navigation.dispose();
+		unregister();
 	}
 }
 

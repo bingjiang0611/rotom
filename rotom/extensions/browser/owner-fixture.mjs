@@ -16,7 +16,7 @@ export async function worker(t, pendingMethod) {
 		windows: { onFocusChanged: event() }, tabGroups: {}, storage: { session: { async set() {} } },
 		// T22 wires a top-level downloads listener; the fake needs the API to exist.
 		downloads: { onDeterminingFilename: event(), async search() { return []; }, async cancel() {} },
-		alarms: { onAlarm: event() }, runtime: { onStartup: event(), onInstalled: event() }, action: { onClicked: event() },
+		alarms: { onAlarm: event() }, runtime: { onStartup: event(), onInstalled: event() }, action: { onClicked: event(), setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
 	};
 	globalThis.chrome = api;
 	t.after(() => { delete globalThis.chrome; });
