@@ -5,8 +5,9 @@
 // answer arrive for a tab the person already took back.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BADGE_COLOR_V1, badgeStateV1, clickOutcomeTitleV1, lendRefusalV1 } from "./chrome-extension/action-badge.js";
+import { BADGE_COLOR_V1, BADGE_TITLE_V1, badgeStateV1, clickOutcomeTitleV1, lendRefusalV1 } from "./chrome-extension/action-badge.js";
 import { handleActionClickV1, lendTabV1, reclaimTabV1, setBadgeLinkedV1, syncBadgeV1 } from "./chrome-extension/relay-badge.js";
+import { sessionCleanupPlanV1 } from "./chrome-extension/session-cleanup.js";
 import { cancelPendingWaitV1, pendingWaitTabIdsV1, registerPendingWaitV1 } from "./chrome-extension/wait-registry.js";
 import { worker } from "./owner-fixture.mjs";
 
@@ -54,17 +55,14 @@ test("未连接时点击只连接，不借任何 tab", async (t) => {
 	assert.equal(mod.state, undefined);
 });
 
-test("已连接时点击普通网页标签借出，再点一次收回", async (t) => {
+test("已连接时点击普通网页标签借出为 claimed，再点一次收回并保留点击结果标题", async (t) => {
 	const { mod, api, calls } = await worker(t);
-	// Two query shapes: the active-tab lookup behind the click, and the window listing that
-	// group placement needs.
+	const titles = [];
+	api.action.setTitle = ({ title }) => { titles.push(title); };
 	api.tabs.query = async (options) => options?.windowId === undefined ? [{ id: 7, windowId: 1, url: "https://shop.test/cart" }] : [{ id: 7, windowId: 1 }];
 	api.tabs.get = async (tabId) => ({ id: tabId, windowId: 1, status: "complete", url: "https://shop.test/cart" });
-	// Group placement goes through `tabs.group`/`tabGroups.update`; the fixture only needs them
-	// to exist so lending reaches adoption instead of failing at the group step.
-	// `attach` looks the tab up in the target list by tabId, so the fake must list tab 7.
 	api.debugger.getTargets = async () => [{ tabId: 7, id: "target-7", type: "page", attached: false, url: "https://shop.test/cart" }];
-	api.tabs.group = async () => 42;
+	api.tabs.group = async () => { calls.push("group"); return 42; };
 	api.tabGroups = { async update() {}, async query() { return []; }, async get() { return { id: 42 }; } };
 	api.tabs.ungroup = async (ids) => { calls.push(`ungroup:${ids.join(",")}`); };
 	const state = { sessionId: "s1", agentId: "main", tabsByName: new Map(), currentTabName: undefined };
@@ -74,14 +72,27 @@ test("已连接时点击普通网页标签借出，再点一次收回", async (t
 	const lent = await handleActionClickV1({ sessionId: "s1" });
 	assert.equal(lent.ok, true, JSON.stringify(lent));
 	assert.equal(lent.action, "lend");
-	const owned = [...state.tabsByName.values()].map((item) => item.tabId);
-	assert.deepEqual(owned, [7], "借出的 tab 进入同一 session");
+	assert.equal(lent.tabName, "lent-1", "借出的用户标签必须与弹窗 popup-N 区分命名");
+	const entry = state.tabsByName.get("lent-1");
+	assert.equal(entry?.tabId, 7, "借出的 tab 进入同一 session");
+	assert.equal(entry?.ownership, "claimed", "借出的用户标签必须是 claimed，会话清理绝不能关闭它");
+	assert.equal(calls.includes("group"), false, "借出用户标签不得强行拖进 agent 标签组");
+	const cleanup = sessionCleanupPlanV1({ agentId: "sub-1", keepTabs: false, hasMainAgent: false, tabs: [...state.tabsByName.entries()].map(([name, item]) => ({ name, item })) });
+	assert.deepEqual(cleanup.closes, [], "会话清理不得关闭用户借出的标签");
+	assert.equal(titles.at(-1), clickOutcomeTitleV1(lent), "点击结果标题不得被 syncBadgeV1 覆盖");
+	assert.notEqual(titles.at(-1), BADGE_TITLE_V1.linked);
 	const again = await handleActionClickV1({ sessionId: "s1" });
 	assert.equal(again.action, "reclaim");
 	assert.equal(again.ok, true);
 	assert.equal(state.tabsByName.size, 0);
 	assert.equal(calls.includes("detach"), true, "收回必须断开 debugger");
-	assert.equal(calls.includes("ungroup:7"), true, "收回要把标签还给用户的分组");
+	assert.equal(calls.includes("ungroup:7"), false, "收回用户 claimed 标签不得拆掉用户自己的分组");
+	assert.equal(titles.at(-1), clickOutcomeTitleV1(again), "收回结果标题必须保留");
+	// Agent-owned tab reclaimed via toolbar still ungroups out of the agent tab group.
+	state.tabsByName.set("work", { tabId: 8, documentGeneration: 1, url: "https://shop.test/", status: "complete", ownership: "agent" });
+	const reclaimedAgent = await reclaimTabV1({ state, tabId: 8 });
+	assert.equal(reclaimedAgent.ok, true);
+	assert.equal(calls.includes("ungroup:8"), true, "收回 agent 自建标签仍要移出 agent 分组");
 });
 
 test("收回会立即中止挂起等待，等待方看到 cancelled", async (t) => {

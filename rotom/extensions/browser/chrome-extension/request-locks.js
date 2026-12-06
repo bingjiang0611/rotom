@@ -37,8 +37,11 @@ export function isSessionScopedOperationV1(operation) {
  */
 export const LOCK_FREE_OPERATIONS_V1 = Object.freeze(["request_human"]);
 
-export function isLockFreeOperationV1(operation) {
-	return LOCK_FREE_OPERATIONS_V1.includes(operation);
+export function isLockFreeOperationV1(operation, payload) {
+	if (LOCK_FREE_OPERATIONS_V1.includes(operation)) return true;
+	// `demonstrate` waits on a person for minutes just like `request_human`: holding the
+	// session read lock would stall every structural operation in the same session.
+	return operation === "devtools" && payload?.devtools === "demonstrate";
 }
 
 /** Lock key for a tab-scoped operation: the named tab, else the current one. */

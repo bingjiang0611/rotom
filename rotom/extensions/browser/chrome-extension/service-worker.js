@@ -4,7 +4,7 @@ import { resetTransferredItemV1 } from "./agent-transfer.js";
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
 import { createOperationGuard } from "./operation-guard.js";
 import { relayOperationDeadlineMs, runWithRelayDeadline } from "./relay-deadline.js";
-import { isSessionScopedOperationV1, tabLockKeyV1 } from "./request-locks.js";
+import { isLockFreeOperationV1, isSessionScopedOperationV1, tabLockKeyV1 } from "./request-locks.js";
 import { handleActionClickV1, markBadgeOperationStartV1, setBadgeLinkedV1 } from "./relay-badge.js";
 import { responseFramesV1 } from "./response-chunks.js";
 import { sessionCleanupPlanV1 } from "./session-cleanup.js";
@@ -129,7 +129,7 @@ function runRelayRequest(state, message) {
 	if (isSessionScopedOperationV1(message.operation)) return state.lock.write(() => handleRequest(message, state, "session")).catch(() => undefined).finally(finish);
 	// A human wait may last minutes: it takes its own tab's lock but never the session lock,
 	// so the rest of the session keeps working while somebody walks back to the keyboard.
-	if (isLockFreeOperationV1(message.operation)) {
+	if (isLockFreeOperationV1(message.operation, message.payload)) {
 		const scopeKey = `tab:${tabLockKeyV1(message.payload, state.currentTabName)}`;
 		return state.tabLocks.run(scopeKey, () => handleRequest(message, state, scopeKey)).catch(() => undefined).finally(finish);
 	}

@@ -47,7 +47,7 @@ export async function adoptSpawnedTabsV1(options) {
 	return run;
 }
 
-async function adoptInner({ state, item, spawnedTabIds, allowedOrigins, assertOperation }) {
+async function adoptInner({ state, item, spawnedTabIds, allowedOrigins, assertOperation, ownership = "agent", namePrefix = "popup", placeInGroup = true }) {
 	const newTabs = [];
 	const adopted = [];
 	try {
@@ -65,7 +65,7 @@ async function adoptInner({ state, item, spawnedTabIds, allowedOrigins, assertOp
 			try { url = safeUrl(tab.url); }
 			catch { continue; }
 			const origin = itemOriginV1(url);
-			const name = popupTabNameV1(new Set(state.tabsByName.keys()));
+			const name = popupTabNameV1(new Set(state.tabsByName.keys()), namePrefix);
 			if (name === undefined) {
 				newTabs.push({ tabId, url, status: "needs-approval", reason: "name-exhausted" });
 				continue;
@@ -90,13 +90,13 @@ async function adoptInner({ state, item, spawnedTabIds, allowedOrigins, assertOp
 				documentGeneration: 1,
 				url,
 				status: tab.status === "complete" ? "complete" : "loading",
-				ownership: "agent",
+				ownership: ownership === "claimed" ? "claimed" : "agent",
 				attached: false,
 				detached: false,
 				restoreAutoDiscardable: await protectFromDiscard(chrome, tabId),
 			};
 			state.tabsByName.set(name, entry);
-			const failure = await prepareAdoptedTabV1(chrome, entry, assertOperation);
+			const failure = await prepareAdoptedTabV1(chrome, entry, assertOperation, placeInGroup);
 			if (failure !== undefined) {
 				// Roll back to exactly the state before this popup: the tab keeps running under
 				// the user's control, it is just not ours.
@@ -122,14 +122,16 @@ async function adoptInner({ state, item, spawnedTabIds, allowedOrigins, assertOp
 	return { newTabs, adopted: adopted.length };
 }
 
-/** Group and attach one adopted tab; returns the failure reason, or undefined on success. */
-async function prepareAdoptedTabV1(chrome, entry, assertOperation) {
-	try {
-		const tab = await chrome.tabs.get(entry.tabId);
-		assertOperation();
-		await placeInSharedAgentGroup(tab, assertOperation);
+/** Group (when agent-owned) and attach one adopted tab; returns the failure reason, or undefined on success. */
+async function prepareAdoptedTabV1(chrome, entry, assertOperation, placeInGroup = true) {
+	if (placeInGroup) {
+		try {
+			const tab = await chrome.tabs.get(entry.tabId);
+			assertOperation();
+			await placeInSharedAgentGroup(tab, assertOperation);
+		}
+		catch { return "group-failed"; }
 	}
-	catch { return "group-failed"; }
 	try {
 		await attach(entry, assertOperation);
 	}

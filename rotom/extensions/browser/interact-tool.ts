@@ -82,10 +82,11 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 			} = {};
 			let stopReason: string | undefined;
 			let stoppedAt: number | undefined;
+			const callHumanInput = (rawParams as Record<string, unknown>).humanInput;
 			for (const [index, step] of batch.steps.entries()) {
 				let details: Record<string, unknown>;
 				try {
-					const result = await executeBrowserInteractionV1(pi, runtime, `${toolCallId}:${index + 1}`, { operation: "execute", ...(batch.tabName === undefined ? {} : { tabName: batch.tabName }), ...step }, signal, ctx);
+					const result = await executeBrowserInteractionV1(pi, runtime, `${toolCallId}:${index + 1}`, { operation: "execute", ...(batch.tabName === undefined ? {} : { tabName: batch.tabName }), ...(callHumanInput === undefined ? {} : { humanInput: callHumanInput }), ...step }, signal, ctx);
 					details = result.details as Record<string, unknown>;
 				}
 				catch (error) {

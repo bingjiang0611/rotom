@@ -3,6 +3,7 @@
 // path, a navigation inside the budget re-installs it, and a non-http(s) tab is refused
 // before anything is injected.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { requestHumanInterventionV1, humanInterventionDeadlineMsV1 } from "./chrome-extension/relay-human.js";
 
@@ -150,4 +151,84 @@ test("race 结束后清掉导航监听，不会泄漏到下一次等待", async 
 	const holder = fixture(t, { onEvaluate: () => ({ result: { value: { decision: "cancel" } } }) });
 	await requestHumanInterventionV1({ item, payload: { timeoutMs: 2_000 }, assertOperation: noAssert });
 	assert.equal(holder.listeners.size, 0, "监听必须在 race 结束后移除");
+});
+
+test("service-worker 真实入口路由：hello → open → snapshot → request_human → devtools:demonstrate 无缺失导入", async (t) => {
+	let onMessage;
+	const responses = [];
+	const waiters = new Map();
+	const port = {
+		onMessage: { addListener(fn) { onMessage = fn; } },
+		onDisconnect: { addListener() {} },
+		postMessage(message) {
+			responses.push(message);
+			const resolve = waiters.get(message.id);
+			if (resolve) { waiters.delete(message.id); resolve(message); }
+		},
+		disconnect() {},
+	};
+	const noopEvent = () => ({ addListener() {}, removeListener() {} });
+	globalThis.chrome = {
+		debugger: {
+			onEvent: noopEvent(),
+			onDetach: noopEvent(),
+			async getTargets() { return [{ tabId: 11, id: "t-11", type: "page", attached: false, url: "https://login.test/" }]; },
+			async attach() {},
+			async detach() {},
+			async sendCommand(_target, method, params) {
+				if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "f1", url: "https://login.test/" } } };
+				if (method === "Page.createIsolatedWorld") return { executionContextId: 7 };
+				if (method === "Accessibility.getFullAXTree") return { nodes: [{ nodeId: "1", role: { value: "RootWebArea" }, name: { value: "Login" }, childIds: [] }] };
+				if (method === "Runtime.evaluate") {
+					if (params?.expression?.includes("attachShadow")) return { result: { value: { decision: "continue", at: Date.now() } } };
+					if (params?.expression?.includes("steps")) return { result: { value: { steps: [{ action: "click", selector: "#go", role: "button", name: "Go" }] } } };
+					return { result: { value: "visible" } };
+				}
+				return {};
+			},
+		},
+		tabs: {
+			onRemoved: noopEvent(),
+			onUpdated: noopEvent(),
+			onCreated: noopEvent(),
+			onActivated: noopEvent(),
+			async create({ url }) { return { id: 11, windowId: 1, status: "complete", url }; },
+			async get(id) { return { id, windowId: 1, status: "complete", url: "https://login.test/" }; },
+			async query() { return [{ id: 11, windowId: 1, active: false, url: "https://login.test/" }]; },
+			async update() {},
+			async group() { return 5; },
+			async remove() {},
+		},
+		windows: { onFocusChanged: noopEvent(), async getLastFocused() { return { id: 1, focused: false }; }, async get() { return { id: 1, focused: false }; } },
+		tabGroups: { async update() {}, async query() { return []; }, async get() { return { id: 5 }; } },
+		storage: { session: { async get() { return {}; }, async set() {}, async remove() {} } },
+		downloads: { onDeterminingFilename: noopEvent(), async search() { return []; }, async cancel() {} },
+		alarms: { onAlarm: noopEvent(), async clear() {}, create() {} },
+		runtime: { onStartup: noopEvent(), onInstalled: noopEvent(), connectNative: () => port },
+		action: { onClicked: noopEvent(), setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
+	};
+	t.after(() => { delete globalThis.chrome; });
+	let source = await readFile(new URL("./chrome-extension/service-worker.js", import.meta.url), "utf8");
+	source = source.replace(/from "(\.\/[^"]+)"/gu, (_, path) => `from ${JSON.stringify(new URL(path, new URL("./chrome-extension/", import.meta.url)).href)}`);
+	await import(`data:text/javascript;base64,${Buffer.from(source + `\n// ${Math.random()}`).toString("base64")}`);
+	const send = (id, operation, payload = {}) => new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(`service-worker ${operation} 响应超时（检查 runRelayRequest / handleOperation 缺失导入）`)), 4_000);
+		waiters.set(id, (reply) => { clearTimeout(timer); resolve(reply); });
+		onMessage({ schemaVersion: 1, kind: "request", id, sessionId: "e2e-sw", generation: "g1", operation, payload });
+	});
+	for (let i = 0; i < 20 && onMessage === undefined; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(typeof onMessage, "function", "service-worker 必须连接 native port");
+	const hello = await send("r1", "hello", { nonce: "n1" });
+	assert.equal(hello.ok, true, JSON.stringify(hello));
+	const opened = await send("r2", "open", { tabName: "login", url: "https://login.test/" });
+	assert.equal(opened.ok, true, JSON.stringify(opened));
+	const snap = await send("r3", "snapshot", { tabName: "login" });
+	assert.equal(snap.ok, true, JSON.stringify(snap));
+	const human = await send("r4", "request_human", { tabName: "login", reason: "login", timeoutMs: 2_000 });
+	assert.equal(human.ok, true, JSON.stringify(human));
+	assert.equal(human.result.decision, "continue");
+	const demo = await send("r5", "devtools", { tabName: "login", devtools: "demonstrate", waitMs: 5_000 });
+	assert.equal(demo.ok, true, JSON.stringify(demo));
+	assert.equal(demo.result.decision, "continue");
+	assert.equal(responses.length >= 5, true);
 });

@@ -83,12 +83,16 @@ test("结构性操作清单与 tasks.md 一致，其余操作按 tab 加锁", ()
 	assert.match(worker, /async function resetAfterOperationTimeout\(state, operation, targetItem\)[\s\S]*?await detachItemsPreservingState\(\[targetItem\]\)[\s\S]*?return;[\s\S]*?await detachAllOwnedPreservingState\(state\)/u, "超时重置只影响对应 tab");
 });
 
-test("人工等待不取 session 锁，只按 tab 排序", () => {
+test("人工等待与示范录制不取 session 锁，只按 tab 排序", () => {
 	// 一个人可能几分钟不回来：占着 session 锁会把同 session 其他标签和结构性操作全部堵住。
 	assert.deepEqual([...LOCK_FREE_OPERATIONS_V1], ["request_human"]);
 	assert.equal(isLockFreeOperationV1("request_human"), true);
+	assert.equal(isLockFreeOperationV1("devtools", { devtools: "demonstrate" }), true, "demonstrate 同样要等人工几分钟，不能占住 session 读锁");
+	assert.equal(isLockFreeOperationV1("devtools", { devtools: "evaluate" }), false, "普通 devtools 子操作仍须持 session 读锁");
 	assert.equal(isSessionScopedOperationV1("request_human"), false, "既不是结构性操作，也不能按读锁处理");
 	for (const operation of ["interact", "snapshot", "tabs", "open", "request_human"])
 		assert.equal(isLockFreeOperationV1(operation), operation === "request_human", `${operation} 的锁类别必须明确`);
 	assert.equal(tabLockKeyV1({ tabName: "pay" }, "cart"), "pay", "仍按目标标签排序");
+	assert.match(worker, /import \{[^}]*\bisLockFreeOperationV1\b[^}]*\} from "\.\/request-locks\.js"/u, "service-worker.js 必须导入 isLockFreeOperationV1");
+	assert.match(worker, /isLockFreeOperationV1\(message\.operation, message\.payload\)/u, "runRelayRequest 必须把 payload 传给 isLockFreeOperationV1 以放行 devtools:demonstrate");
 });

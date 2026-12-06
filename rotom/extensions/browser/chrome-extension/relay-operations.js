@@ -3,6 +3,8 @@
 import { DIALOG_CURRENT_TAB_OPERATIONS_V1 } from "./dialog-state.js";
 import { operationChrome } from "./operation-chrome.js";
 import { dialogState } from "./relay-capture.js";
+import { attach } from "./relay-attach.js";
+import { requestHumanInterventionV1 } from "./relay-human.js";
 import { performInteraction } from "./relay-interaction.js";
 import { handleDevtoolsOperationV1 } from "./relay-op-devtools.js";
 import { handleConsoleOperationV1, handleDownloadsOperationV1, handleNetworkOperationV1, handleReadFullOperationV1, handleScreenshotOperationV1, handleSnapshotOperationV1 } from "./relay-op-observe.js";
@@ -52,6 +54,8 @@ export async function handleOperation(state, operation, payload, expectedEpoch, 
 	if (operation === "devtools") return handleDevtoolsOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "request_human") {
 		const { item } = owned(state, payload.tabName);
+		await attach(item, assertOperation);
+		await assertOwned(item);
 		return requestHumanInterventionV1({ item, payload, assertOperation });
 	}
 	if (operation === "interact") { const { name, item } = owned(state, payload.tabName); return performInteraction(name, item, payload, assertOperation); }

@@ -30,10 +30,11 @@ export function browserErrorPageV1(url) {
  * Name for an adopted popup. Tab names are model-visible and must stay in the same
  * alphabet: `popup-1`, `popup-2`, never a URL or a title.
  */
-export function popupTabNameV1(taken) {
+export function popupTabNameV1(taken, prefix = "popup") {
 	const names = taken instanceof Set ? taken : new Set(Array.isArray(taken) ? taken : []);
+	const stem = typeof prefix === "string" && /^[a-z][a-z0-9-]*$/u.test(prefix) ? prefix : "popup";
 	for (let index = 1; index <= MAX_AFTERMATH_NEW_TABS_V1 * 8; index += 1) {
-		const name = `popup-${index}`;
+		const name = `${stem}-${index}`;
 		if (!names.has(name)) return name;
 	}
 	return undefined;

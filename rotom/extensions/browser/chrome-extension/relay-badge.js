@@ -33,18 +33,16 @@ export function badgeSnapshotV1() {
 }
 
 /** Draw the badge. A missing `chrome.action` (tests, older extension) is not an error. */
-export function syncBadgeV1() {
+export function syncBadgeV1(titleOverride) {
 	const action = globalThis.chrome?.action;
 	if (action === undefined) return;
 	const state = badgeSnapshotV1();
 	const text = state?.text ?? "";
+	const title = typeof titleOverride === "string" ? titleOverride : (state?.title ?? BADGE_TITLE_V1.unlinked);
 	try {
 		void action.setBadgeText({ text });
-		if (state !== undefined) {
-			void action.setBadgeBackgroundColor({ color: state.color });
-			void action.setTitle({ title: state.title });
-		}
-		else void action.setTitle({ title: BADGE_TITLE_V1.unlinked });
+		if (state !== undefined) void action.setBadgeBackgroundColor({ color: state.color });
+		void action.setTitle({ title });
 	}
 	catch { /* the badge is a hint; it must never break a relay call */ }
 }
@@ -66,11 +64,20 @@ export function activeMainSessionV1(preferredSessionId) {
 	return undefined;
 }
 
-/** Hand the tab to the session; the reply is the same shape lending and reclaim both return. */
+/** Hand the user's tab to the session as `claimed` so cleanup never closes it or moves its group. */
 export async function lendTabV1({ state, tabId, url }) {
 	const refused = lendRefusalV1(url);
 	if (refused !== undefined) return { ok: false, action: "lend", reason: refused };
-	const adopted = await adoptSpawnedTabsV1({ state, item: { tabId: -1 }, spawnedTabIds: [tabId], allowedOrigins: undefined, assertOperation: () => undefined });
+	const adopted = await adoptSpawnedTabsV1({
+		state,
+		item: { tabId: -1 },
+		spawnedTabIds: [tabId],
+		allowedOrigins: undefined,
+		assertOperation: () => undefined,
+		ownership: "claimed",
+		namePrefix: "lent",
+		placeInGroup: false,
+	});
 	const first = Array.isArray(adopted?.newTabs) ? adopted.newTabs[0] : undefined;
 	if (first?.status === "adopted" && typeof first.tabName === "string") return { ok: true, action: "lend", tabName: first.tabName };
 	return { ok: false, action: "lend", reason: first?.reason ?? "adopt-failed" };
@@ -92,10 +99,12 @@ export async function reclaimTabV1({ state, tabId }) {
 	catch { /* an un-attached tab is already free */ }
 	try { await releaseDiscardProtection(chrome, owned.item); }
 	catch { /* discard protection is a courtesy, not ownership */ }
-	// `ungroup` returns the tab to the person's own window arrangement instead of leaving it
-	// in a group named after this agent.
-	try { await chrome.tabs.ungroup([tabId]); }
-	catch { /* grouping is best effort, as it is on the way in */ }
+	// Only ungroup agent-owned tabs: a user-lent (`claimed`) tab stays in whatever tab group
+	// the user arranged for themselves.
+	if (owned.item.ownership === "agent") {
+		try { await chrome.tabs.ungroup([tabId]); }
+		catch { /* grouping is best effort, as it is on the way in */ }
+	}
 	await persistState().catch(() => undefined);
 	return { ok: true, action: "reclaim", tabName: owned.name };
 }
@@ -109,6 +118,7 @@ export async function handleActionClickV1({ connect, sessionId } = {}) {
 	const chrome = globalThis.chrome;
 	if (linked === false) {
 		if (typeof connect === "function") connect();
+		syncBadgeV1(clickOutcomeTitleV1({ ok: true, action: "connect" }));
 		return { ok: true, action: "connect" };
 	}
 	let outcome;
@@ -124,8 +134,8 @@ export async function handleActionClickV1({ connect, sessionId } = {}) {
 		}
 	}
 	catch { outcome = { ok: false, action: "lend", reason: "adopt-failed" }; }
-	try { void chrome.action.setTitle({ title: clickOutcomeTitleV1(outcome) }); }
-	catch { /* title is a courtesy */ }
-	syncBadgeV1();
+	// Pass the outcome title into syncBadgeV1 so the badge refresh does not immediately
+	// overwrite the click feedback with the generic connected title.
+	syncBadgeV1(clickOutcomeTitleV1(outcome));
 	return outcome;
 }

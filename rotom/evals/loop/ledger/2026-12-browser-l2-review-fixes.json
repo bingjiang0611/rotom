@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-06-browser-l2-review-fixes",
+		"date": "2026-12-06",
+		"title": "Fix missing worker imports, humanInput host wiring, claimed tab lend, and demonstrate lock scope",
+		"hypothesis": "Code review of browser-l2-review (5e30a9b7) before real-Chrome L2 found two missing ES module imports that would throw ReferenceError on real dispatch, an unwired host-to-relay humanInput parameter/env path, user-lent tabs being marked agent-owned (risking closure on cleanup) with overwritten click titles, and devtools:demonstrate holding the session read lock for minutes.",
+		"change": "mechanism",
+		"measurement": "L1 only: browser suite + pack-chrome-extension.test.mjs 448/448 (`--test-concurrency=1`), including real `service-worker.js` native-port routing (`hello -> open -> snapshot -> request_human -> devtools:demonstrate`), `interact-execute.ts` host-side `humanInput` & `ROTOM_BROWSER_HUMAN_INPUT` forwarding (single + batch + explicit false override), claimed-tab lending (`ownership: claimed`, `lent-1`, preserved click title, safe under `sessionCleanupPlanV1`), and `isLockFreeOperationV1('devtools', { devtools: 'demonstrate' })`; `rotom/bin/check-personal` exit 0 (`deterministicGate: PASS`); `evals` `check:quality` 40/40 and `typecheck` clean; `git diff --check` clean; 72-file static missing-import scan 0 issues. No real-Chrome L2/L3 yet.",
+		"result": "Imported `isLockFreeOperationV1` in `service-worker.js` and `requestHumanInterventionV1`/`attach` in `relay-operations.js`; resolved `humanInput` and `ROTOM_BROWSER_HUMAN_INPUT=1` on the host in `interact-execute.ts` and forwarded top-level `humanInput` across batch steps in `interact-tool.ts`; marked user-lent tabs as `ownership: 'claimed'` (`lent-N`, without forced agent tab-grouping) and preserved click outcome titles in `syncBadgeV1`; made `devtools:demonstrate` lock-free in `request-locks.js` and `service-worker.js`.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]
