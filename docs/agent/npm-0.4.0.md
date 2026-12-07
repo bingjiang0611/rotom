@@ -40,7 +40,13 @@ macOS 27.3 / arm64（mac1）。构建与安装检查都在 Node 24.18.0 与它�
 - 没有真实桌面 GUI 任务、真实 Provider、真实 Chrome、手机或 Windows 验收；这些不因发布改变。
 - 没有 CI 结果：本次发布流程未依赖 workflow，未核对远端 CI 状态。
 
+## 本机安装切换（mac1）
+
+发布核验通过后，mac1 的日常安装从 0.2.4 换成本次产物（同一个已核验 tgz，安装前重新核对 sha256）：安装 20,190 个文件，`rotom --version --verbose` 报 `0.4.0` 与 Pi fork `1.8.0-rotom.1`，已装字节上 6/6 扩展入口加载、`commit=c7335d36`、`dirty=false`。
+
+切换时有一个存活的 rotom 会话仍在读取同一棵树，它在切换后继续运行并回报结果；该会话派生的 Computer Use broker 进程来自旧树，可能保留到会话结束。没有从切换后的安装新开会话，因此没有 0.4.0 的交互式 smoke。
+
 ## 后续
 
-- 各日常机器自行升级；旧会话不热加载新代码。
+- 其他日常机器自行升级；旧会话不热加载新代码。
 - 维护树重跑 `build:pi` 与 `extensions/third-party` 的 `npm ci`，让树内版本与 pin 一致。

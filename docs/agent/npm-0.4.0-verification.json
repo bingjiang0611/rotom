@@ -100,5 +100,14 @@
     "No real desktop GUI task, real provider request, real Chrome relay session, phone or Windows verification.",
     "No CI workflow result was consulted for this release.",
     "The daily global install switch was not part of the publication verification."
-  ]
+  ],
+  "dailyInstall": {
+    "host": "mac1, Node v24.18.0 global npm prefix (the prefix bin/rotom already resolves through)",
+    "previousVersion": "0.2.4",
+    "installedFrom": "the same frozen tgz, sha256 re-checked immediately before the install",
+    "command": "npm install --global <tgz> --ignore-scripts --no-audit --no-fund",
+    "result": "exit 0; 20190 files installed; rotom --version --verbose reports 0.4.0 with Pi fork 1.8.0-rotom.1; extension load 6 of 6 from the installed bytes with commit=c7335d36 and dirty=false",
+    "liveSessionNote": "The install replaced the tree a live rotom session was reading from; that session kept running and reported the switch afterwards. A Computer Use broker daemon spawned by that session from the old tree may stay until the session ends.",
+    "notVerified": "No new session was started from the switched install, so no interactive smoke of 0.4.0 was run on this machine."
+  }
 }
