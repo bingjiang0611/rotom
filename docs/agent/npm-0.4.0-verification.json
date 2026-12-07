@@ -1,0 +1,104 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.4.0",
+  "tag": "latest",
+  "sourceCommit": "c7335d36fc0a6a5269281485da4576fdfb079ba0",
+  "sha256": "371f8c4c1d83a0c0588776ef95b7241cbd85c54e8379eaf875cd445601cf1e0f",
+  "shasum": "f6be55695121279302a3a6dcaca18ed3881ce722",
+  "integrity": "sha512-dtLMaEfOXKCn4hd75V1sWgmXVbY4G48DXawHGdpkyVuviUIsB7nStEO8F8IoZSVgW1sAz8lV7L9wDmHjUaTgww==",
+  "fileCount": 20190,
+  "compressedBytes": 36812165,
+  "unpackedBytes": 159879005,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.4.0.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "publishedBy": "Maintainer in their own foreground terminal, from the single frozen tgz in /tmp/rotom-release-0.4.0/artifact. The agent ran npm login, npm publish nor any credential step.",
+  "artifactBuildInfo": {
+    "schema": "rotom-build-info/v1",
+    "commit": "c7335d36fc0a6a5269281485da4576fdfb079ba0",
+    "dirty": false,
+    "allowDirty": false
+  },
+  "freezeState": {
+    "frozenCommit": "c7335d36fc0a6a5269281485da4576fdfb079ba0",
+    "publicMainAtBuild": "c7335d36fc0a6a5269281485da4576fdfb079ba0",
+    "commitsSinceFreezeAtBuildTime": 0,
+    "trackedWorktreeClean": true,
+    "failedPackAttempts": 0,
+    "registryVersionAbsentBeforePublish": true,
+    "registryLatestBeforePublish": "0.3.0"
+  },
+  "checks": {
+    "checkPi": "exit 0 on a clean clone detached at the frozen commit, Node 24.18.0",
+    "packRelease": "exactly one run, exit 0, from a clean clone of public origin/main at the frozen commit; includes the tree audit, distribution contract, fork source verification, file manifest, dependency closure, extension load and artifact audit",
+    "artifactAudit": {
+      "command": "python3 scripts/audit-public.py --root rotom --artifact <tgz>",
+      "status": "PASS",
+      "filesChecked": 20191,
+      "bytesChecked": 196691170,
+      "findingCount": 0,
+      "limitations": "heuristic text scan; no OCR, arbitrary-secret guarantee or IP ownership review"
+    },
+    "isolatedInstall": {
+      "host": "mac1, macOS 27.3, arm64",
+      "environment": "clean HOME, clean npm prefix and cache, PATH without any global pi",
+      "filesInstalled": 20190,
+      "nodeBytes": "20190 installed files equal the 20190 tgz entries"
+    },
+    "launchOnIsolatedInstall": {
+      "command": "bin/rotom --version --verbose",
+      "version": "0.4.0",
+      "piFork": "1.8.0-rotom.1",
+      "updateSource": "https://registry.npmjs.org/@bingjiang0611/rotom"
+    },
+    "extensionLoad": {
+      "command": "node <installed>/runtime/verify-extension-load.mjs --release <installed>",
+      "entries": 6,
+      "loaded": 6,
+      "commit": "c7335d36fc0a6a5269281485da4576fdfb079ba0",
+      "dirty": false
+    },
+    "smokes": {
+      "isolatedInstall": {
+        "driver": "maintenance script rotom/runtime/smoke-runtime.mjs at the same commit, pointed at the installed product and its bundled Pi executable",
+        "default": {
+          "activeToolCount": 29,
+          "deferredLoader": true,
+          "fauxProviderCalls": 2,
+          "extensions": 7,
+          "lifecycleErrors": 0
+        },
+        "full": {
+          "env": "ROTOM_DEFERRED_TOOLS=0",
+          "activeToolCount": 36,
+          "deferredLoader": false,
+          "fauxProviderCalls": 2,
+          "extensions": 7,
+          "lifecycleErrors": 0
+        }
+      }
+    },
+    "upgrade": "registry 0.3.0 installed into a fresh prefix, then the frozen tgz installed over it: exit 0, rotom --version --verbose reports 0.4.0",
+    "uninstall": "npm uninstall --global removed the package and bin/rotom",
+    "registry": "npm-release-handoff verify: version, latest, integrity, shasum, tarball URL and downloaded bytes all match the frozen tgz (verified=true)"
+  },
+  "maintenanceTreeFailures": {
+    "note": "Pre-existing staleness in the maintenance working tree, not artifact defects; the same checks pass on the isolated artifact install.",
+    "command": "npm --prefix rotom run test:distribution",
+    "pass": 37,
+    "fail": 2,
+    "cases": [
+      "runtime/build-info.test.mjs: real launcher probe fails because the tree still has Pi 1.7.0-rotom.1 while fork-build.json requires 1.8.0-rotom.1",
+      "runtime/release-checks.test.mjs: extension load fails because the tree lacks extensions/third-party/node_modules/pi-background"
+    ]
+  },
+  "buildEnvironment": "macOS 27.3 arm64 (mac1). check:pi, pack:release end to end and the install checks ran under Node 24.18.0 with its bundled npm 12.2.0. The host default Node 22 on PATH satisfies neither the product engines (>=24) nor the build, and was not used.",
+  "notVerified": [
+    "check-personal was not run against the artifact's Pi executable; the entry point is not part of the published files.",
+    "No release gate (loop gate --holdout --repeats 3) was run for 0.4.0.",
+    "No real desktop GUI task, real provider request, real Chrome relay session, phone or Windows verification.",
+    "No CI workflow result was consulted for this release.",
+    "The daily global install switch was not part of the publication verification."
+  ]
+}
