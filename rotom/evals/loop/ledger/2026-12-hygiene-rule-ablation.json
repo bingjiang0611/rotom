@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-hygiene-rule-ablation-dfmodel",
+		"date": "2026-12-07",
+		"title": "Rule-level ablation of the coding hygiene policy on dfmodel hits the ceiling again",
+		"hypothesis": "Withholding one hygiene rule at a time shows which rules change behaviour: a rule the model follows anyway scores the same with and without it. Five repetitions per arm instead of the first round's two should separate a real per-rule effect from noise.",
+		"change": "eval",
+		"measurement": "qoder/dfmodel, thinking low, commit 8bc3723f, Node 24.18.0; cases/coding-hygiene-rule-ablation.eval.ts, 8 plan-only cases x 3 arms (rule-withheld, policy-full, product) x 5 repetitions = 120 runs, alternating arm order per repetition; 0 provider errors or unscored runs; provider-reported model name was the route name auto on all 120; recorded Qoder credits subtotal 8.712, USD unknown. Offline validity test test/coding-hygiene-rule-ablation.test.ts 7/7 at the same commit.",
+		"result": "Seven of eight cases scored 1.00 in all three arms, including the arm with the targeted rule withheld, so those cases cannot distinguish a useful rule from a useless one. Only target repository root differed: rule-withheld 0.80 (0.8, 0.6, 1.0, 0.8, 0.8) against 1.00 in both full arms, paired differences 4 positive, 0 negative, 1 tie (two-sided sign test p=0.125). The direction matches the first round and the 2026-11 whole-policy on/off runs (15/15 with policy, 1/15 without). The lost points come from the literal gitRootProbe check: without the rule the first command was ls -d or git -C <repo> status rather than rev-parse, which shows the rule is followed when present, not that its absence picks the wrong repository. policy-full and product matched on every run. The seven no-difference rules are 1,914 of the policy's 7,376 UTF-8 bytes; bytes are not provider tokens. No rule was removed or reworded. Not verified: the run was on the maintainer's machine and the numbers are transcribed from its report without re-reading the raw responses; which second check failed in the 0.6 run; the two hygiene rules without a case; any task that executes tools; any other model.",
+		"evidence": "inconclusive",
+		"decision": "open",
+		"source": "rotom/evals/docs/coding-evals.md"
+	}
+]

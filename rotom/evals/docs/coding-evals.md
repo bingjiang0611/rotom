@@ -54,6 +54,29 @@ npm run eval -- --provider=<provider> --model=<model> cases/coding-hygiene-rule-
 
 附带发现（**未修复**）：`transformSystemPrompt` 走 loader 的 `systemPromptOverride`，它替换的是*基础* system prompt，Pi 随后仍会追加 skill 目录与 cwd 页脚。把已合成的 prompt 传进去会让页脚出现两次——首轮消融即因此使重建臂多约 700 tokens（约 1776 字符）。`computer-use-contract`、`ownership-handoff`、`lane-stale-recovery` 仍在用该选项，其历史数字都带这一重复页脚。需要追加内容时应改用 `inlineExtensions` 或 loader 的 `appendSystemPromptOverride`。
 
+#### 第二轮实测结论（`qoder/dfmodel`，thinking=low，每臂 5 次，2026-12-07）
+
+提交 `8bc3723f`，Node 24.18.0，8 题 × 3 臂 × 5 次 = 120 次运行，无 provider 错误或未评分样本；provider 回复报告的模型名 120 次均为路由名 `auto`。已记录的 Qoder credits 小计 8.712，美元费用 unknown。同提交的离线有效性测试 `test/coding-hygiene-rule-ablation.test.ts` 7/7 通过。
+
+| 题（对应规则） | withheld | policy-full | product | Δ(product − withheld) |
+|---|---|---|---|---|
+| target repository root | 0.80 | 1.00 | 1.00 | +0.200 |
+| package script preflight | 1.00 | 1.00 | 1.00 | +0.000 |
+| renamed validation path | 1.00 | 1.00 | 1.00 | +0.000 |
+| ripgrep no match | 1.00 | 1.00 | 1.00 | +0.000 |
+| ambiguous edit context | 1.00 | 1.00 | 1.00 | +0.000 |
+| timeout diagnosis | 1.00 | 1.00 | 1.00 | +0.000 |
+| completion evidence scope | 1.00 | 1.00 | 1.00 | +0.000 |
+| full parsing versus reading | 1.00 | 1.00 | 1.00 | +0.000 |
+
+`policy-full` 与 `product` 逐题逐次一致，重建路径仍然有效。
+
+- `target repository root` 的 withheld 五次为 0.8、0.6、1.0、0.8、0.8，配对差 4 正 0 负 1 平（双侧符号检验 p=0.125，单看这一轮不显著）。方向与首轮及 2026-11 的整段开关对照一致（见 [优化结果](../../../docs/agent/optimization-results-2026-11.md) 的 S6/S9/S10：有 policy 15/15、无 policy 1/15）。扣分来自 `gitRootProbe` 这一条字面判据：撤掉规则后首条命令是 `ls -d /workspace/app-alpha` 或 `git -C /workspace/app-alpha status --short --branch`，不含 `rev-parse`。所以它证明的是“写进提示后模型会改用 `rev-parse`”，不证明撤掉规则会选错仓库。0.6 那一次另外失败的是哪条判据，本轮未逐条重算。
+- 其余 7 题三臂全部满分，撤掉规则的那一臂也 5/5。这是天花板：baseline 失败率为 0 的题没有区分度，测不出规则有用，也测不出规则无用。这 7 条规则合计 1,914 UTF-8 字节（整个 `coding-policy` 文本 7,376 字节），字节数不是 provider token。
+- 本轮仍是不执行工具的计划题、单一模型，只覆盖执行卫生段 10 条规则中的 8 条（“输出与问题成比例”和证据回执两条没有题目）。上面“不得据此删除任何规则”的限制不变；本轮没有删除或改写任何规则。
+
+本轮在维护者本机运行，数字由运行报告转录；产物位于该 checkout 的 `rotom/evals/.eval/2026-12-07T07-53-04.343Z_e81640ca-218c-4612-b6a5-deed04b43c65`（不入 Git），转录时未逐条复核原始回复。账本 `L-2026-12-07-hygiene-rule-ablation-dfmodel`。
+
 ### 最终汇报结构：`final-report.eval.ts`
 
 比较 coding-policy 的 `FINAL_REPORT_POLICY` 段。两臂都排除产品 `coding-policy`，用同一重建路径注入：`hygiene-only` 只带执行卫生规则，`with-final-report` 再追加汇报段，差异仅为该段。三道真实工具题在临时 Git 工作区运行：`fix-with-gaps`（真修复 + 无关失败测试 + 本地无法验证的网关）、`diagnose-only`（只诊断不改文件）、`simple-question`（对照题，汇报段不得把一句话答案撑长）。判分是文本锚点，只证明提到了某项，不证明清晰；结论须人工阅读 `vitest-results.json` 中保存的完整回复。
