@@ -81,6 +81,17 @@ rotom -e ./extension.ts
 
 scoped 执行是执行归属与资源关闭管理，**不是安全沙箱**；首个版本只接受已验证拓扑，nested/worktree/gate/fork/import/external job/独立 foreground 会在 writer 前拒绝。安装、升级或切换入口均不授权旧 unknown 工作的恢复/重放。
 
+## 后台作业：`/jobs`
+
+rotom 内置维护导入版 [pi-background](https://github.com/pringled/pi-extensions)（`0.4.8-rotom.0`，来源见 `packages/rotom-background/UPSTREAM.md`），默认开启，`ROTOM_BACKGROUND=0 rotom` 关闭。
+
+- `bash` 命令运行超过 120 秒（或超过它自己的 `timeout`）时不会被杀，而是转入后台继续运行；模型拿到作业 id，命令退出时收到一条带退出码和日志尾部的消息，空闲时会被唤醒。
+- 模型也可以直接用 `job_start` 启动长命令，用 `job_status` 查看、`job_stop` 停止；`/jobs` 在 TUI 里列出作业，`/job3` 打开某个作业的日志。
+- 作业随会话结束：退出 rotom 时杀掉作业的整个进程组。`-p` 与 `--mode json` 退出前最多等待运行中的作业 30 分钟（`settings.json` 的 `background.exitWait`，单位分钟）。
+- 日志保存原始命令输出，写在当前用户私有的 `<tmp>/pi-background-<uid>/`（目录 0700、文件 0600）；目录权限不对时不修复，只提示并让 `bash` 保持前台运行。日志不会自动清理，也不做脱敏。
+
+旧的 `bg_*` 工具和 `/bg` 命令已退出产品面，不会恢复；这里是新组件的新名字。TUI 作业行、`/jobs` 查看器、`ctrl+b` 手动转后台和 Windows 尚未验证。
+
 ## 内置上下文扩展：`/context` 与 SoL-Pi
 
 rotom 内置两个上下文相关的第三方扩展，安装后即可使用，不需要再 `rotom install`：

@@ -12,6 +12,7 @@ import { PRODUCT_SUBAGENT_ALLOWED_COMMANDS } from "../extensions/third-party/sub
 import { RESOURCE_DESCRIPTORS_V1 } from "./product-config.mjs";
 import { verifyPiRuntime } from "./verify-pi-runtime.mjs";
 import { assertInactiveGoalSurface } from "./smoke-goal-surface.mjs";
+import { assertBackgroundSurface, backgroundToolNames } from "./smoke-background-surface.mjs";
 
 const [piExecutable, agentDirInput] = process.argv.slice(2);
 if (!piExecutable || !agentDirInput) {
@@ -22,6 +23,7 @@ const agentDir = resolve(agentDirInput);
 const goalToolNames = ["goal_complete", "goal_blocked", "goal_wait", "goal_continue"];
 const SOL_PI_SESSION_TOOL_NAMES = ["obs_recall"];
 const contextLayerTools = process.env.ROTOM_CONTEXT_LAYERS === "0" ? [] : ["context_recall"];
+const backgroundTools = backgroundToolNames();
 const deferredToolsActive = deferredToolsEnabled(process.env);
 process.env[DEFERRED_DEFAULT_SURFACE_ENV] = "1";
 const declarations = RESOURCE_DESCRIPTORS_V1.map((resource) => `${resource.kind}:${resolve(agentDir, resource.path)}`);
@@ -149,7 +151,7 @@ try {
 	assert.equal(thirdParty?.commands.has("context"), true, "pi-context-view 必须提供 /context 命令");
 	assert.deepEqual(new Set(extensionToolNames), new Set([
 		...RESIDENT_BROWSER_TOOL_NAMES, "ask_user_question", "codemode", ...DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames]),
-		...goalToolNames, ...contextLayerTools, ...(deferredToolsActive ? [DEFERRED_TOOL_SEARCH_NAME] : []),
+		...goalToolNames, ...contextLayerTools, ...backgroundTools, ...(deferredToolsActive ? [DEFERRED_TOOL_SEARCH_NAME] : []),
 	]), "公开工具面必须精确匹配保留的能力，不得加载未声明的业务平台工具");
 	assert.equal(thirdParty?.tools.has(DEFERRED_TOOL_SEARCH_NAME), deferredToolsActive, "deferred loader 默认注册且必须可显式关闭");
 	for (const command of ["computer-use", "goal", ...PRODUCT_SUBAGENT_ALLOWED_COMMANDS]) assert.equal(thirdParty?.commands.has(command), true);
@@ -188,12 +190,12 @@ try {
 	// rotom Goal keeps all four schemas stable from startup. Visibility is
 	// not Goal activation: the inactive-call rejection is checked below.
 	if (deferredToolsActive) {
-		assert.deepEqual(new Set(activeTools), new Set([...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...goalToolNames, ...contextLayerTools, DEFERRED_TOOL_SEARCH_NAME]), "默认初始工具面必须保留 core + Ask + Browser/Computer Use + Goal + loader");
+		assert.deepEqual(new Set(activeTools), new Set([...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...goalToolNames, ...contextLayerTools, ...backgroundTools, DEFERRED_TOOL_SEARCH_NAME]), "默认初始工具面必须保留 core + Ask + Browser/Computer Use + Goal + loader");
 		for (const tool of RESIDENT_BROWSER_TOOL_NAMES) assert.equal(activeTools.includes(tool), true, `默认必须预加载 ${tool}`);
 		for (const tool of DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames])) assert.equal(activeTools.includes(tool), false, `默认不得预加载 ${tool}`);
 	} else {
 		assert.deepEqual(new Set(activeTools), new Set([
-			...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...goalToolNames, ...contextLayerTools,
+			...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...goalToolNames, ...contextLayerTools, ...backgroundTools,
 			...DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames]),
 		]), "full opt-out 必须保留 Goal 与 Subagent，且不注册 loader");
 	}
@@ -202,6 +204,7 @@ try {
 	for (const name of [...goalToolNames, ...contextLayerTools, "ask_user_question", ...RESIDENT_BROWSER_TOOL_NAMES]) {
 		assert.equal(realToolInfos.find(tool => tool.name === name)?.exposure, "model-only");
 	}
+	const backgroundEnabled = assertBackgroundSurface({ assert, thirdParty, toolInfos: realToolInfos });
 	await writeFile(resolve(businessCwd, "codemode-fixture.txt"), "codemode-without-mcp");
 	faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("codemode", { code: 'const result = await tools.read({ path: "codemode-fixture.txt" }); text(result); text("goal_continue" in tools); text("browser_interact" in tools);' })], { stopReason: "toolUse" }),
@@ -260,6 +263,7 @@ try {
 		thirdPartyRuntimeHandlersLoaded: true,
 		deferredToolsEnabled: deferredToolsActive,
 		contextLayersEnabled: process.env.ROTOM_CONTEXT_LAYERS !== "0",
+		backgroundEnabled,
 		subagentExecutionScope: process.env.PI_SUBAGENTS_EXECUTION_SCOPE === "owned-process-groups-v2" ? "owned-process-groups-v2" : "unscoped",
 		browserHandlersLoaded: true,
 		observabilityHandlersLoaded: true,

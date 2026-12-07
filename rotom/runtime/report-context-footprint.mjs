@@ -52,12 +52,20 @@ export const REFERENCE_CONTEXT_FOOTPRINT_V1 = {
 // owned-process-groups-v2 SDK smoke against 1.4.0-rotom.4 on the same checkout; tool count
 // and normalized schema bytes are unchanged on all three.
 const CONTEXT_LAYERS_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 823, activeToolGuidelineBytes: 249 };
+// Background (pi-background 0.4.8-rotom.0) adds three model-only tools (job_start,
+// job_status, job_stop) and one hand-off guideline on the wrapped bash: +3 tools,
+// +1,237 normalized schema bytes and +2,783 guideline bytes, measured on the default
+// and ROTOM_DEFERRED_TOOLS=0 SDK smoke against ROTOM_BACKGROUND=0 on the same
+// checkout. Most of the guideline bytes are upstream's routing advice for job_start.
+// The scoped contract takes the same delta without a scoped measurement: that smoke
+// needs the Subagent supervisor's owned-process-groups-v2 marker, absent offline.
+const BACKGROUND_FOOTPRINT = { activeToolCount: 3, activeToolSchemaBytes: 1_237, activeToolGuidelineBytes: 2_783 };
 export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// Four stable Goal schemas, including optional continuation and the optional
 	// needs_user_decision blocker field. Measured by real SDK smoke, including the
 	// shared Browser expectation enum and operation parameter requirements; static
 	// bytes are not provider tokens.
-	activeToolCount: 26,
+	activeToolCount: 29,
 	// +304 schema bytes for the `navigate` operation and `history: back|forward|reload`
 	// (browser-parallel T12), +421 for `console` and its filters (T13), then +419 for
 	// `network` with `failedOnly` and `resourceType` (T14), the 62-value key whitelist plus
@@ -66,26 +74,26 @@ export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// schema for batches (T19), then +12 for the `downloads` operation value (T22), all in
 	// browser-parallel M3/M4. Guidelines stay effectively flat: every one of these
 	// operations is described by its schema, not by prose.
-	activeToolSchemaBytes: 31_720,
-	activeToolGuidelineBytes: 9_689,
+	activeToolSchemaBytes: 32_957,
+	activeToolGuidelineBytes: 12_472,
 	schemaPathNormalization: "Codemode documentation path -> <pi-docs>/codemode.md; current measurements remain raw bytes",
-	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser/Computer Use, the four stable Goal schemas, Context Layers, and search_tools active while deferring Computer Use administration, Subagent and Browser Devtools. Visible Goal schemas do not authorize Goal execution without an active Goal. Guideline bytes include the product's observe_ui/read_text/act_ui/wait_for/search_ui contract guidelines, which state the real per-call focus scope, condition combinations, observe-first requirement, untrusted status of observed screen text, structured-interface-first routing, and the dispatch-versus-effect evidence ladder of the Computer Use package, plus the browser relay's ref-bound Enter/Tab/Escape keypress, target-state/page-alert evidence and no-replay boundary for unknown writes. Includes Relay-first launch_browser fallback metadata, HTTP-only local-page guidance, isolated-login disclosure and pre-dispatch/no-replay boundaries; measured static bytes are not provider tokens.",
+	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser/Computer Use, the four stable Goal schemas, Context Layers, Background job tools, and search_tools active while deferring Computer Use administration, Subagent and Browser Devtools. Visible Goal schemas do not authorize Goal execution without an active Goal. Guideline bytes include the product's observe_ui/read_text/act_ui/wait_for/search_ui contract guidelines, which state the real per-call focus scope, condition combinations, observe-first requirement, untrusted status of observed screen text, structured-interface-first routing, and the dispatch-versus-effect evidence ladder of the Computer Use package, plus the browser relay's ref-bound Enter/Tab/Escape keypress, target-state/page-alert evidence and no-replay boundary for unknown writes. Includes Relay-first launch_browser fallback metadata, HTTP-only local-page guidance, isolated-login disclosure and pre-dispatch/no-replay boundaries; measured static bytes are not provider tokens.",
 };
 
 export const FULL_TOOL_CONTEXT_CONTRACT_V1 = {
-	activeToolCount: 33,
-	activeToolSchemaBytes: 48_359,
-	activeToolGuidelineBytes: 11_605,
+	activeToolCount: 36,
+	activeToolSchemaBytes: 49_596,
+	activeToolGuidelineBytes: 14_388,
 	schemaPathNormalization: CURRENT_RUNTIME_CONTEXT_CONTRACT_V1.schemaPathNormalization,
-	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for retained product tools, including the four stable Goal schemas and Context Layers. This contract is for an unscoped maintenance load; Measured with the Browser keypress schema, Relay-first isolated-browser fallback metadata and compact descriptions, after removing the enterprise platform extensions and bundled skills; the default deferred surface routes Computer Use administration, Subagent and Browser Devtools on demand. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
+	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for retained product tools, including the four stable Goal schemas, Context Layers and Background job tools. This contract is for an unscoped maintenance load; Measured with the Browser keypress schema, Relay-first isolated-browser fallback metadata and compact descriptions, after removing the enterprise platform extensions and bundled skills; the default deferred surface routes Computer Use administration, Subagent and Browser Devtools on demand. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
 };
 
 // Measured with pi-subagents .4: product-owned descriptions/guidelines replace
 // inherited metadata; scoped schemas omit unavailable fields. Not token savings.
 export const SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	...FULL_TOOL_CONTEXT_CONTRACT_V1,
-	activeToolSchemaBytes: 47_583,
-	activeToolGuidelineBytes: 12_240,
+	activeToolSchemaBytes: 48_820,
+	activeToolGuidelineBytes: 15_023,
 	note: "Full startup surface under the product owned-process-groups-v2 Subagent scope, with four stable Goal schemas. Static bytes, not provider tokens.",
 };
 
@@ -121,17 +129,18 @@ export function buildContextFootprintReport({ runtime, identity, elapsedMs }) {
 	const footprint = runtime.contextFootprint;
 	const deferredToolsEnabled = runtime.deferredToolsEnabled === true;
 	const contextLayersEnabled = runtime.contextLayersEnabled !== false;
+	const backgroundEnabled = runtime.backgroundEnabled !== false;
 	let selectedRuntimeContract = deferredToolsEnabled ? CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 : runtime.subagentExecutionScope === "owned-process-groups-v2" ? SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 : FULL_TOOL_CONTEXT_CONTRACT_V1;
 	// Only an explicit opt-out selects the smaller contract. Inferring it from
 	// missing tools would conceal a broken default-enabled registration.
-	if (!contextLayersEnabled) {
-		selectedRuntimeContract = { ...selectedRuntimeContract,
-			activeToolCount: selectedRuntimeContract.activeToolCount - CONTEXT_LAYERS_FOOTPRINT.activeToolCount,
-			activeToolSchemaBytes: selectedRuntimeContract.activeToolSchemaBytes - CONTEXT_LAYERS_FOOTPRINT.activeToolSchemaBytes,
-			activeToolGuidelineBytes: selectedRuntimeContract.activeToolGuidelineBytes - CONTEXT_LAYERS_FOOTPRINT.activeToolGuidelineBytes,
-			note: `${selectedRuntimeContract.note} Context Layers explicitly disabled; its measured tool metadata is excluded.`,
-		};
-	}
+	const without = (contract, footprint, name) => ({ ...contract,
+		activeToolCount: contract.activeToolCount - footprint.activeToolCount,
+		activeToolSchemaBytes: contract.activeToolSchemaBytes - footprint.activeToolSchemaBytes,
+		activeToolGuidelineBytes: contract.activeToolGuidelineBytes - footprint.activeToolGuidelineBytes,
+		note: `${contract.note} ${name} explicitly disabled; its measured tool metadata is excluded.`,
+	});
+	if (!contextLayersEnabled) selectedRuntimeContract = without(selectedRuntimeContract, CONTEXT_LAYERS_FOOTPRINT, "Context Layers");
+	if (!backgroundEnabled) selectedRuntimeContract = without(selectedRuntimeContract, BACKGROUND_FOOTPRINT, "Background");
 	const normalizedToolSchemaBytes = footprint.activeToolSchemaBytes - (runtime.toolSchemaPathOverheadBytes ?? 0);
 	const contract = {
 		activeToolCount: footprint.activeToolCount === selectedRuntimeContract.activeToolCount,
@@ -150,6 +159,7 @@ export function buildContextFootprintReport({ runtime, identity, elapsedMs }) {
 		referenceObservation: REFERENCE_CONTEXT_FOOTPRINT_V1,
 		deferredToolsEnabled,
 		contextLayersEnabled,
+		backgroundEnabled,
 		runtimeContract: selectedRuntimeContract,
 		referenceDifference: {
 			systemPromptBytes: footprint.systemPromptBytes - REFERENCE_CONTEXT_FOOTPRINT_V1.referenceSystemPromptBytes,

@@ -156,6 +156,21 @@ test("Context Layers requires its measured tool metadata unless explicitly disab
 	}
 });
 
+test("Background job tools are required unless ROTOM_BACKGROUND=0 is reported", () => {
+	for (const [deferredToolsEnabled, contract] of [[true, CURRENT_RUNTIME_CONTEXT_CONTRACT_V1], [false, FULL_TOOL_CONTEXT_CONTRACT_V1]]) {
+		const contextFootprint = { ...measurement(["read"]),
+			activeToolCount: contract.activeToolCount - 3,
+			activeToolSchemaBytes: contract.activeToolSchemaBytes - 1_237,
+			activeToolGuidelineBytes: contract.activeToolGuidelineBytes - 2_783,
+		};
+		const report = value => buildContextFootprintReport({ runtime: value, identity: {}, elapsedMs: 0 });
+		const runtime = { contextFootprint, deferredToolsEnabled };
+		assert.equal(report(runtime).runtimeContractGate, "REGRESSION", "missing default-enabled job tools must not select the opt-out");
+		assert.equal(report({ ...runtime, backgroundEnabled: false }).runtimeContractGate, "PASS");
+		assert.equal(report({ ...runtime, backgroundEnabled: false }).backgroundEnabled, false);
+	}
+});
+
 test("omitting the four stable Goal schemas fails both startup contracts", () => {
 	for (const [deferredToolsEnabled, contract] of [[true, CURRENT_RUNTIME_CONTEXT_CONTRACT_V1], [false, FULL_TOOL_CONTEXT_CONTRACT_V1]]) {
 		const contextFootprint = {

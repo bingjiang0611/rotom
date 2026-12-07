@@ -20,6 +20,17 @@ test("maintained Goal source and selected vendor archive are byte-identical", as
 	}
 });
 
+test("maintained Background source and selected vendor archive are byte-identical", async () => {
+	const archive = join(source, VERIFIED_THIRD_PARTY_PACKAGES["pi-background"].archive);
+	const files = execFileSync("tar", ["-tzf", archive], { encoding: "utf8", maxBuffer: 256_000 }).trim().split("\n");
+	assert.ok(files.includes("package/extensions/log-file.ts"), "private job logs must ship");
+	for (const file of files) {
+		assert.match(file, /^package\/(?:extensions\/[a-z-]+\.ts|package\.json|README\.md|UPSTREAM\.md|LICENSE)$/u);
+		const tracked = resolve(import.meta.dirname, "../../packages/rotom-background", file.slice("package/".length));
+		assert.deepEqual(execFileSync("tar", ["-xOf", archive, file], { maxBuffer: 256_000 }), await readFile(tracked), file);
+	}
+});
+
 test("selected Subagent archive includes current closure projection, runner drain and supervisor schema fixes", async () => {
 	const archive = join(source, VERIFIED_THIRD_PARTY_PACKAGES["pi-subagents"].archive);
 	for (const file of ["src/extension/ephemeral-surface.ts", "src/extension/index.ts", "src/runs/background/wait-tool.ts", "src/runs/background/process-terminal.ts", "src/runs/background/runner-drain.ts", "src/runs/background/subagent-runner.ts", "src/runs/background/active-async-capacity.ts", "src/intercom/native-supervisor-channel.ts"]) {
