@@ -1,0 +1,57 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.3.0",
+  "tag": "latest",
+  "sourceCommit": "2f8992dfd4e5ac2bfdcfe5d1d51fc824c4e6e3f8",
+  "sha256": "293ef696d50c70a3b142b34a4a29cb76dc3568a45c8a1e03c1e9c750d300fd41",
+  "shasum": "9bd29e59a872c824074448d226476aa3272e1bb8",
+  "integrity": "sha512-3EdtsVyWz5BQEP1gCAjACu5KohT/2cBH82CAKdnf/AL4JS/FCqNf0WWkhcTWtvGLrgM9N5pqYqqQIL51Zy8+HA==",
+  "fileCount": 20176,
+  "compressedBytes": 36782192,
+  "unpackedBytes": 159799385,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.3.0.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "publishedBy": "Maintainer in their own foreground terminal on their own machine, from a copy of the frozen tgz; agent preflighted, then verified registry metadata and downloaded bytes against the frozen tgz. The agent did not install the release on any daily machine.",
+  "artifactBuildInfo": {
+    "schema": "rotom-build-info/v1",
+    "commit": "2f8992dfd4e5ac2bfdcfe5d1d51fc824c4e6e3f8",
+    "dirty": false,
+    "allowDirty": false
+  },
+  "freezeHistory": {
+    "firstFreeze": "aa90775d25e756ce972b6b2c45e9e5c32656c20f",
+    "supersededBecause": "Public main moved to 98f2a9271c332efdd59945ed6e3da3c6e12c2091 (browser M3, chrome extension 0.14.0 to 0.18.0) before any artifact was built from the first freeze; package content changed, so the release was frozen again on top of it.",
+    "failedPackAttempts": 1,
+    "failedPackReason": "First attempt (on the superseded freeze) stopped at npm ci with a TLS verification error from the build container's egress proxy; no tgz was produced."
+  },
+  "checks": {
+    "checkPi": "exit 0 on the frozen tree (Node 24.22.3)",
+    "packRelease": "one successful run from a clean clone at the source commit; includes the tree audit, distribution contract, fork source verification, pack list, release closure, extension load and artifact audit",
+    "isolatedInstall": "clean HOME and prefix, PATH without any global Pi: 20176 files installed",
+    "launchOnIsolatedInstall": {
+      "version": "0.3.0",
+      "piFork": "1.8.0-rotom.1",
+      "extensionLoad": "6 of 6 entries loaded from the installed bytes"
+    },
+    "smokes": {
+      "isolatedInstall": { "default": { "activeTools": 26, "lifecycleErrors": 0 }, "full": { "activeTools": 33, "lifecycleErrors": 0 } }
+    },
+    "upgrade": "registry 0.2.4 to this artifact: 20176 files byte-identical to the fresh install",
+    "uninstall": "package and bin removed; user sentinel preserved",
+    "testDistribution": "distribution and release-checks suites pass. The build-info suite's real-launcher probe failed in the maintenance tree only, because that tree still had Pi 1.7.0-rotom.1 installed; the artifact carries 1.8.0-rotom.1 and its launcher probe passed on the isolated install.",
+    "ci": "offline workflow succeeded on the source commit and on its parent",
+    "publicHistoryAudit": "pass before the freeze push (98f2a927..2f8992df, 1 commit)",
+    "buildEnvironment": "Linux container. pack-release ran under Node 24.22.3; its npm ci steps used npm 10.9 (Node 22) from PATH. npm's CA file was pointed at the container proxy's bundle in npm's own built-in config, outside the source tree."
+  },
+  "notVerified": [
+    "check-personal was not run against the artifact's Pi executable for this release.",
+    "The release gate (loop gate --holdout --repeats 3) was not run before publication; the maintainer scheduled it on a local machine after publication.",
+    "No RPC get_state probe on the isolated install.",
+    "No daily install was switched or checked by the agent; helper synchronization at a real install is unverified.",
+    "The artifact was built and install-tested on Linux only; no macOS install test of this tgz, although the product targets macOS.",
+    "No real desktop GUI task, real Provider request, real Chrome, phone or cross-platform acceptance in this release. Browser M3 and chrome extension 0.18.0 carry only the evidence recorded in their own ledger entries.",
+    "Existing sessions do not hot-reload; sessions started before an install keep running the older version."
+  ]
+}
