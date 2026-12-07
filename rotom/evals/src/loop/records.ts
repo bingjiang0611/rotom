@@ -46,7 +46,7 @@ export type GateRecordCase = {
 	failedChecks?: FailedChecks;
 	/** Models each arm's replies reported (`unreported` where none); absent on older records. */
 	servedModels?: ServedModels;
-	verdict: "held" | "regressed" | "unknown";
+	verdict: "held" | "regressed" | "noisy" | "unknown";
 	pairs: number;
 	expectedPairs: number;
 	baselinePass: number;

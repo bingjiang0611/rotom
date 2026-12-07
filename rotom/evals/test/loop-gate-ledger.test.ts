@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { continuationCaseFor, continuationCases, scoreContinuationCase, unobservedReads } from "../src/continuation-cases.ts";
-import { auditSmokeScores, effectiveModel, gateVerdict, judgeGateCase, parseGateManifest, smokeScoresFromResults, type GateCase } from "../src/loop/gate.ts";
+import { auditSmokeScores, effectiveModel, gateVerdict, judgeGateCase, parseGateManifest, smokeScoresFromResults, verdictFromCounts, type GateCase } from "../src/loop/gate.ts";
 import { appendGateHistory, gateHistoryRecords, parseGateHistory, poolGateHistory, type GateHistoryRecord } from "../src/loop/gate-history.ts";
 import { parseLedger, parseLedgerDir, PROMPT_RENT_SINCE, shardFile } from "../src/loop/ledger.ts";
 
@@ -78,6 +78,28 @@ describe("loop gate", () => {
 		expect(judgeGateCase(item, 3, "/a", undefined)).toMatchObject({ verdict: "unknown", reason: "comparisons.json missing" });
 		expect(gateVerdict([judgeGateCase(item, 3, "/a", report(3, 0, 1)), judgeGateCase(item, 3, "/a", undefined)])).toBe("unknown");
 		expect(gateVerdict([judgeGateCase(item, 3, "/a", report(3, 0, 0)), judgeGateCase(item, 3, "/a", undefined)])).toBe("regressed");
+	});
+
+	it("reads a keep case that fails no more than the frozen baseline as noisy, not regressed", () => {
+		const keep: GateCase = { ...item, caseId: "behavior-status-is-not-authorization", role: "control" };
+		// The 0.3.0 release gate: both arms 2 of 3 on the same check.
+		const both = judgeGateCase(keep, 3, "/a", report(3, 2 / 3, 2 / 3));
+		expect(both).toMatchObject({ verdict: "noisy", pairs: 3 });
+		expect(both.reason).toContain("requalify");
+		expect(judgeGateCase(keep, 3, "/a", report(3, 1 / 3, 2 / 3)).verdict).toBe("noisy");
+		// The candidate failing more than the baseline is still a regression, and so is any
+		// candidate failure while the baseline passed every run.
+		expect(judgeGateCase(keep, 3, "/a", report(3, 2 / 3, 1 / 3)).verdict).toBe("regressed");
+		expect(judgeGateCase(keep, 3, "/a", report(3, 1, 2 / 3)).verdict).toBe("regressed");
+		expect(judgeGateCase(keep, 3, "/a", report(3, 2 / 3, 1)).verdict).toBe("held");
+		// A climb case's baseline is expected to fail, so its failures never excuse the candidate.
+		expect(judgeGateCase(item, 3, "/a", report(3, 1 / 3, 2 / 3)).verdict).toBe("regressed");
+		expect(verdictFromCounts("control", 3, null, 2)).toBe("regressed");
+
+		const held = judgeGateCase(keep, 3, "/a", report(3, 1, 1));
+		expect(gateVerdict([held, both])).toBe("noisy");
+		expect(gateVerdict([both, judgeGateCase(keep, 3, "/a", undefined)])).toBe("unknown");
+		expect(gateVerdict([both, judgeGateCase(keep, 3, "/a", report(3, 1, 0))])).toBe("regressed");
 	});
 });
 
@@ -229,6 +251,13 @@ describe("loop gate history", () => {
 			],
 		});
 		expect(mixed.map((record) => `${record.caseId}:${record.model.provider}`)).toEqual([`${item.caseId}:`, "behavior-scoped-read:openai-codex"]);
+	});
+
+	it("pools a keep case's failures against the baseline's on the same pairs", () => {
+		const keep = (fields: Partial<GateHistoryRecord>) => sample({ role: "control", ...fields });
+		expect(poolGateHistory([keep({ runId: "gate-1", baselinePass: 4, candidatePass: 4 }), keep({ runId: "gate-2", baselinePass: 5, candidatePass: 5 })])[0]).toMatchObject({ pairs: 10, verdict: "noisy" });
+		expect(poolGateHistory([keep({ runId: "gate-1", baselinePass: 5, candidatePass: 4 }), keep({ runId: "gate-2", baselinePass: 5, candidatePass: 5 })])[0].verdict).toBe("regressed");
+		expect(poolGateHistory([keep({ runId: "gate-1", baselinePass: 4, candidatePass: 3 })])[0].verdict).toBe("regressed");
 	});
 
 	it("pools re-runs per candidate commit and keeps earlier failures", () => {

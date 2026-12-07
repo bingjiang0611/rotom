@@ -73,7 +73,7 @@ npm --prefix rotom/evals run loop -- gate --baseline /absolute/frozen/rotom --ca
 
 模型默认用清单顶层的 `model`，单个用例可以用自己的 `model` 覆盖，两侧都按该模型的同一 provider/model 跑。`reproduction` 是**按模型分开的记录列表**：一个用例在 `qoder/dfmodel` 上没复现，不代表在 `openai-codex/gpt-6.1-sol` 上也不会复现，反过来也一样，所以每个模型一条记录，各自带 `reproduced` / `flaky-candidate` / `not-reproduced` 与样本数。
 
-`--baseline` 可省略：先 `loop freeze <ref>` 一次，之后 gate 用最近一次冻结的产品并打印其 SHA。`--candidate` 默认当前仓库的 `rotom/`；两侧必须是不同的绝对产品目录（同一目录是 A/A 对照，不是 gate）。结果写到 `~/.rotom/loop/gate-<时间>/`。判定只看 candidate：全部重复通过为 `held`，否则 `regressed`；可评分配对不足为 `unknown`。退出码 0/1/2 对应 held/regressed/unknown；vitest 自身退出码不作判定。baseline 通过率只用于观察区分度。`--repeats N` 可在 1–5 之间覆盖清单重复数。
+`--baseline` 可省略：先 `loop freeze <ref>` 一次，之后 gate 用最近一次冻结的产品并打印其 SHA。`--candidate` 默认当前仓库的 `rotom/`；两侧必须是不同的绝对产品目录（同一目录是 A/A 对照，不是 gate）。结果写到 `~/.rotom/loop/gate-<时间>/`。判定：candidate 全部重复通过为 `held`；可评分配对不足为 `unknown`；candidate 有失败时，爬坡用例一律 `regressed`，保持用例只有在 candidate 的失败数**多于**同一批配对里冻结基线的失败数时才是 `regressed`，不多于时是 `noisy`（2026-12-07 起）。`noisy` 的意思是这道题露出了自己的底噪，没有测出两个版本的差别：它不是回归，也不是干净通过，要对这道题加样本，并重新确认它还符合保持集的入选条件（基线稳定通过）。整轮判定的优先级是 regressed > unknown > noisy > held，退出码 0/1/2/3 对应 held/regressed/unknown/noisy；vitest 自身退出码不作判定。`--repeats N` 可在 1–5 之间覆盖清单重复数。
 
 ### 正式运行前先 smoke
 
@@ -92,7 +92,7 @@ npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z
 npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z --case behavior-status-is-not-authorization
 ```
 
-`gate-pool` 按 candidate commit + baseline 路径 + 模型 + case 分组，把 `--since` 之后的所有运行的 pass 与 fail 数相加后再判定：candidate 有任一失败就是 `regressed`（哪怕后面几轮全过）；没有可评分样本是 `unknown`；否则 `held`。无法评分的运行只在 `unknownRuns` 里报数，不加分也不减分。样本数不够时继续加轮次，而不是重跑到“好看”为止。
+`gate-pool` 按 candidate commit + baseline 路径 + 模型 + case 分组，把 `--since` 之后的所有运行的 pass 与 fail 数相加后再判定：candidate 有任一失败就是 `regressed`（哪怕后面几轮全过），保持用例例外：合并后 candidate 的失败数不多于基线的失败数时是 `noisy`；没有可评分样本是 `unknown`；否则 `held`。无法评分的运行只在 `unknownRuns` 里报数，不加分也不减分。样本数不够时继续加轮次，而不是重跑到“好看”为止。
 
 **何时必须跑**：改 `coding-policy`、工具描述/行为、Goal 续跑、上下文/压缩、Subagent 默认策略。
 

@@ -5,7 +5,7 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { GateCase, GateCaseResult, GateCaseVerdict, GateManifest } from "./gate.ts";
+import { verdictFromCounts, type GateCase, type GateCaseResult, type GateCaseVerdict, type GateManifest } from "./gate.ts";
 import { servedModelKey } from "./gate-smoke.ts";
 
 /**
@@ -171,7 +171,7 @@ export function poolGateHistory(records: readonly GateHistoryRecord[], options: 
 	return [...groups.values()]
 		.map((group) => ({
 			...group,
-			verdict: (group.candidatePass < group.pairs ? "regressed" : group.pairs === 0 ? "unknown" : "held") as GateCaseVerdict,
+			verdict: (group.pairs === 0 ? "unknown" : verdictFromCounts(group.split === "holdout" ? undefined : group.role, group.pairs, group.baselinePass, group.candidatePass)) as GateCaseVerdict,
 		}))
 		.sort((left, right) => left.caseId.localeCompare(right.caseId));
 }

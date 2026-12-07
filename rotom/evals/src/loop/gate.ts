@@ -153,7 +153,24 @@ type ComparisonsReport = {
 	diagnostics?: unknown[];
 };
 
-export type GateCaseVerdict = "held" | "regressed" | "unknown";
+/**
+ * `noisy` is a keep (control) case whose candidate failed, but not more often than the frozen
+ * baseline did on the same pairs: the case showed its own background failure rate, not a
+ * difference between the two products. It is not `held` either — the reading is "add samples
+ * on this case", and a keep case whose baseline fails no longer meets its entry rule.
+ */
+export type GateCaseVerdict = "held" | "regressed" | "noisy" | "unknown";
+
+/**
+ * Verdict from pass counts on the same pairs. Only a keep case can be `noisy`: on a climb case
+ * the baseline is expected to fail, so its failures say nothing about noise.
+ */
+export function verdictFromCounts(role: GateCase["role"] | undefined, pairs: number, baselinePass: number | null, candidatePass: number): Exclude<GateCaseVerdict, "unknown"> {
+	const candidateFail = pairs - candidatePass;
+	if (candidateFail <= 0) return "held";
+	if (role === "control" && baselinePass !== null && candidateFail <= pairs - baselinePass) return "noisy";
+	return "regressed";
+}
 
 export type GateCaseResult = {
 	caseId: string;
@@ -202,7 +219,12 @@ export function judgeGateCase(item: GateCase, repeats: number, artifacts: string
 	if (eligiblePairs < repeats || candidatePassRate === null) {
 		return { ...base, ...metrics, verdict: "unknown", reason: `only ${eligiblePairs}/${repeats} scorable pairs (provider error, timeout or missing score)` };
 	}
-	const verdict: GateCaseVerdict = candidatePassRate === 1 ? "held" : "regressed";
+	const passes = (rate: number) => Math.round(rate * eligiblePairs);
+	const verdict = verdictFromCounts(item.role, eligiblePairs, baselinePassRate === null ? null : passes(baselinePassRate), passes(candidatePassRate));
+	if (verdict === "noisy") {
+		const baselineFail = eligiblePairs - passes(baselinePassRate as number);
+		return { ...base, ...metrics, verdict, reason: `candidate failed ${eligiblePairs - passes(candidatePassRate)} of ${eligiblePairs}, the frozen baseline ${baselineFail}: no difference between the products on these pairs; add samples, and requalify the case as keep (its baseline no longer passes every run)` };
+	}
 	return { ...base, ...metrics, verdict };
 }
 
@@ -224,9 +246,10 @@ export function holdoutReading(results: readonly Pick<GateCaseResult, "verdict" 
 }
 
 /** Holdout results are reported beside the verdict, so callers pass them separately. */
-export function gateVerdict(results: readonly GateCaseResult[]): GateCaseVerdict {
+export function gateVerdict(results: readonly Pick<GateCaseResult, "verdict">[]): GateCaseVerdict {
 	if (results.some((result) => result.verdict === "regressed")) return "regressed";
 	if (results.some((result) => result.verdict === "unknown")) return "unknown";
+	if (results.some((result) => result.verdict === "noisy")) return "noisy";
 	return "held";
 }
 

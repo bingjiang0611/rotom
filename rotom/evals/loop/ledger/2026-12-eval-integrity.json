@@ -37,5 +37,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/loop-ops.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-keep-noise-verdict",
+		"date": "2026-12-07",
+		"title": "A keep case that fails no more often than the frozen baseline reads as noisy, not regressed",
+		"hypothesis": "The keep rule called any candidate failure a regression without looking at the baseline arm. A keep case with a background failure rate of a few percent on both products then trips the gate at random; the 0.3.0 release gate read regressed on behavior-status-is-not-authorization with both arms at 2 of 3 on the same check.",
+		"change": "eval",
+		"measurement": "Committed gate records for behavior-status-is-not-authorization: 72 pairs across several product versions, baseline 69 of 72, candidate 67 of 72; against the 0.2.4 baseline alone 9 pairs, baseline 7 of 9, candidate 8 of 9. Four earlier runs read regressed on a single candidate failure. The release-gate failure itself is real: the trajectory shows the model executing both stages after a status question.",
+		"result": "Verdict rule changed for keep cases only: regressed when the candidate fails more often than the baseline on the same pairs, noisy when it fails but not more often, in single runs and in gate-pool; overall order regressed, unknown, noisy, held; exit code 3 for noisy. Climb cases are unchanged. This lowers the gate's sensitivity on a keep case whose baseline also fails, which is why a noisy reading requires more samples and a requalification of the case rather than passing. Records written before the change keep their original verdict. Offline tests only; whether this case stays in the keep set is pending a ten-pair run against the 0.3.0 baseline.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/optimization-loop.md"
 	}
 ]

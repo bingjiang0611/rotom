@@ -8,7 +8,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { freezeBaseline, latestFrozen, type Run } from "./freeze.ts";
-import { holdoutReading, parseGateManifest, runGate } from "./gate.ts";
+import { gateVerdict, holdoutReading, parseGateManifest, runGate, type GateCaseVerdict } from "./gate.ts";
+
+/** Exit codes: 0 held, 1 regressed, 2 unknown, 3 noisy (not a regression, not a clean pass). */
+const GATE_EXIT: Record<GateCaseVerdict, number> = { held: 0, regressed: 1, unknown: 2, noisy: 3 };
 import { appendGateHistory, gateHistoryRecords, parseGateHistory, poolGateHistory } from "./gate-history.ts";
 import { baselineSentinel } from "./baseline-sentinel.ts";
 import { defaultLoopDir } from "./harvest-run.ts";
@@ -188,7 +191,8 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 		if (result.holdoutReading) console.log(`holdout: ${result.holdoutReading} (candidate against baseline on the restated cases; not part of the verdict)`);
 		console.log(`history: ${historyPath} (+${records.length} samples)`);
 		console.log(`record: ${writeGateRecord(deps.evalsRoot, shared)} — commit it so other machines pool this run`);
-		return result.verdict === "held" ? 0 : result.verdict === "regressed" ? 1 : 2;
+		if (result.verdict === "noisy") console.log("noisy: a keep case failed on the candidate no more often than on the frozen baseline. Not a regression and not a clean pass: add samples on that case (gate --case <id> --repeats 5) and requalify it as keep.");
+		return GATE_EXIT[result.verdict];
 	}
 	if (command === "baseline-sentinel") {
 		// The frozen baseline runs as the baseline arm of every gate, so a move in its keep-case pass
@@ -247,7 +251,7 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 		}
 		// Holdout groups are printed above but do not decide the exit code, as in a single run.
 		const tuned = pooled.filter((group) => group.split !== "holdout");
-		return tuned.some((group) => group.verdict === "regressed") ? 1 : tuned.some((group) => group.verdict === "unknown") ? 2 : 0;
+		return GATE_EXIT[gateVerdict(tuned)];
 	}
 	return 64;
 }
