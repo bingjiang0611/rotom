@@ -6,8 +6,8 @@ import type { JobsUi } from "./render.ts";
 
 /** Registers the job viewer command and returns the function that opens it. */
 export function registerJobViewer(pi: ExtensionAPI, jobs: Map<string, Job>, running: () => Job[], ui: JobsUi) {
-	// "/bg 2" works as well as "/bg bg2"
-	const normalizeJobId = (raw: string) => raw.trim().toLowerCase().replace(/^(\d+)$/, "bg$1");
+	// "/jobs 2" works as well as "/jobs job2"
+	const normalizeJobId = (raw: string) => raw.trim().toLowerCase().replace(/^(\d+)$/, "job$1");
 
 	// Shows a job's output in place of the input until esc, refreshed every second while it runs
 	const showJob = async (args: string, ctx: ExtensionContext) => {
@@ -16,7 +16,7 @@ export function registerJobViewer(pi: ExtensionAPI, jobs: Map<string, Job>, runn
 		const killMatch = /^kill(?:\s+(.+))?$/i.exec(trimmed);
 		if (killMatch) {
 			const idArg = killMatch[1]?.trim();
-			if (!idArg) return ctx.ui.notify("Usage: /bg kill <id>", "info");
+			if (!idArg) return ctx.ui.notify("Usage: /jobs kill <id>", "info");
 			const target = jobs.get(normalizeJobId(idArg));
 			if (!target) return ctx.ui.notify(`No background job ${idArg}; there's ${[...jobs.keys()].join(", ") || "none"}`, "warning");
 			if (target.status !== "running") return ctx.ui.notify(`${target.id} already ${target.status}`, "info");
@@ -150,7 +150,7 @@ export function registerJobViewer(pi: ExtensionAPI, jobs: Map<string, Job>, runn
 			ui.redraw();
 		}
 	};
-	pi.registerCommand("bg", {
+	pi.registerCommand("jobs", {
 		description: "Show or stop a background job",
 		getArgumentCompletions: (prefix) => {
 			const lower = prefix.trimStart().toLowerCase();
@@ -168,9 +168,9 @@ export function registerJobViewer(pi: ExtensionAPI, jobs: Map<string, Job>, runn
 		},
 		handler: showJob,
 	});
-	// "/bg3" without the space isn't a command, so pi would send it to the model as a message; open the job instead
+	// "/job3" without the space isn't a command, so pi would send it to the model as a message; open the job instead
 	pi.on("input", async (event, ctx) => {
-		const id = event.text.trim().match(/^\/(bg\d+)$/i)?.[1];
+		const id = event.text.trim().match(/^\/(job\d+)$/i)?.[1];
 		if (!id || !jobs.has(id.toLowerCase())) return { action: "continue" };
 		await showJob(id, ctx);
 		return { action: "handled" };

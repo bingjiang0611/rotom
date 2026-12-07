@@ -1,0 +1,15 @@
+[
+ {
+  "schema": "rotom-loop-ledger/v1",
+  "id": "L-2026-12-07-pi-background-jobs",
+  "date": "2026-12-07",
+  "title": "Internalize pi-background as rotom Background jobs (job_start/job_status/job_stop, /jobs)",
+  "hypothesis": "Long shell commands (installs, builds, full test suites, servers) either block a turn until they finish or are killed at their timeout. If bash hands a command still running after 120 s, or after its own shorter timeout, to the background and the agent is woken with the exit code and log tail when it exits, the agent can keep working instead of waiting, polling with sleep or restarting a killed command.",
+  "change": "mechanism",
+  "measurement": "No model calls. pi-background 0.4.8 (MIT) imported as packages/rotom-background 0.4.8-rotom.0: split for the staged-file budget, renamed off the retired bg_* tools and /bg command, logs moved to a per-user 0700 directory with O_EXCL|O_NOFOLLOW 0600 files and refused rather than repaired when unsafe. Package suite against the product Pi with a faux model and real bash: private logs and refusals, job_start wake-up, a bash hand-off at its timeout finishing in the background, job_stop killing the process group without another turn, and shutdown killing a running job; restoring the upstream log code fails the privacy assertion. Product: archive byte identity, composition root (job_* model-only, wrapped bash stays ordinary, ROTOM_BACKGROUND=0 removes the component) and the runtime smoke. Context footprint on the default and ROTOM_DEFERRED_TOOLS=0 surfaces, against ROTOM_BACKGROUND=0 on the same checkout: +3 tools, +1,237 normalized schema bytes, +2,783 guideline bytes (static bytes, not provider tokens).",
+  "result": "Default surface and both opt-outs pass the exact footprint gate. Not measured: how often or how well a real model uses background jobs, TUI behaviour (jobs line, /jobs viewer, ctrl+b), Windows, and the owned-process-groups-v2 scoped surface, whose contract takes the same delta. Not yet built into any installed release, so no session can attribute an effect to it.",
+  "evidence": "unmeasured",
+  "decision": "open",
+  "source": "packages/rotom-background/UPSTREAM.md"
+ }
+]

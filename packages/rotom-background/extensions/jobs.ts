@@ -11,7 +11,7 @@ export const MAX_WAKES = 10;
 export const MAX_SHOWN_JOBS = 3;
 // A running job silent this long shows how long it has been quiet, since it may be stuck
 export const SILENT_AFTER_MS = 10 * 60_000;
-// Finished jobs listed by /bg; older ones stay reachable as /bg <id>
+// Finished jobs listed by /jobs; older ones stay reachable as /jobs <id>
 export const MAX_LISTED_FINISHED = 10;
 // How long a bash command runs before the jobs line offers ctrl+b, so quick commands don't flash it
 export const HINT_AFTER_MS = 3000;
