@@ -60,6 +60,13 @@ export const USAGE = `Usage: npm run loop -- <command>
       by product fingerprint (the product tree without evals), model and case, then judge
       the pooled pass and fail counts. --local reads this machine's private history instead.
 
+  baseline-sentinel [--since ISO] [--case ID] [--min-pairs N] [--local | --history PATH]
+      The frozen baseline runs as the baseline arm of every gate, so a move in its pass rate
+      over time is the model or service moving, not rotom. Per case and case version, prints
+      the baseline pass rate by ISO week with a 95% Wilson band and flags a week whose band
+      leaves the pooled band. Exits 3 when a rate shifted. qoder reports only 'auto' for
+      dfmodel, so this is the available signal that the backend changed.
+
   harvest --classify asks qoder/dfmodel, once per message and classifier version, whether each
       user message after a finished reply corrects it (message head and reply tail only). Verdicts
       are cached privately; confident ones become user_correction_model incidents, kept out of the

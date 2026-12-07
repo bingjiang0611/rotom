@@ -13,7 +13,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CaseStructure } from "./catalog-structure.ts";
 import { effectiveModel, type GateManifest } from "./gate.ts";
-import type { GateRecord } from "./records.ts";
+import { recordSamples, type GateRecord } from "./records.ts";
+import { baselineSentinel, type SentinelGroup } from "./baseline-sentinel.ts";
 import type { LedgerEntry } from "./ledger.ts";
 
 export const CATALOG_SCHEMA = "rotom-loop-catalog/v1";
@@ -190,6 +191,8 @@ export type CatalogReport = {
 	families: { family: string; name: string; about: string; cases: number; baselineTested: number; inGate: number; discriminating: number }[];
 	suites: { suite: string; family: string; cases: number; loop: boolean; note: string | null }[];
 	runs: { machine: string; runId: string; date: string; caseId: string; verdict: string; pairs: number; baselinePass: number; candidatePass: number }[];
+	/** Frozen-baseline pass rate over time per keep case: a shift there is the model/service, not rotom. */
+	baselineSentinel: SentinelGroup[];
 	level: {
 		cases: number;
 		modelTested: number;
@@ -258,6 +261,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 	const ledgerText = ledger.map((entry) => `${entry.title}\n${entry.measurement}\n${entry.result}`);
 	const mentions = (id: string) => ledgerText.filter((text) => new RegExp(`(?<![\\w-])${id}(?![\\w-])`, "u").test(text)).length;
 	const samples = records.flatMap((record) => record.cases.filter((item) => item.model === model).map((item) => ({ record, item })));
+	const sentinel = baselineSentinel(recordSamples(records));
 
 	const gateStage = (caseId: string): { stage: Stage; evidence: string | null; discriminating: boolean } => {
 		const item = gate.get(caseId)!;
@@ -342,6 +346,7 @@ export function buildCatalog(input: { catalog: Catalog; manifest: GateManifest; 
 			machines: [...new Set(gateSamples.map(({ record }) => record.machine))].sort(),
 			lastGate: gateSamples.map(({ record }) => record.recordedAt.slice(0, 10)).sort().at(-1) ?? null,
 		},
+		baselineSentinel: sentinel,
 	};
 }
 
@@ -368,6 +373,12 @@ export function renderCatalog(report: CatalogReport): string {
 		"",
 		"Cases",
 		...report.rows.map((row) => `  ${row.stage.padEnd(16)} ${row.key}${row.runs ? `  (${row.pairs} pairs, baseline failed ${row.baselineFail}; pass^3 baseline ${row.baselinePassHat3 ?? "N/A"} candidate ${row.candidatePassHat3 ?? "N/A"}; ${row.currentVersionPairs} pairs on today's case version)` : ""}`),
+		"",
+		"Baseline sentinel (frozen baseline pass rate over time; a shift is the model/service, not rotom)",
+		...(report.baselineSentinel.length === 0 ? ["  no frozen-baseline samples yet"] : report.baselineSentinel.map((group) => {
+			const weeks = group.weeks.map((week) => `${week.week} ${week.rate === null ? "N/A" : `${Math.round(week.rate * 100)}%`}${week.outOfBand === true ? "*" : ""}`).join(", ");
+			return `  ${group.caseId} (${group.servedModels.join("+") || "unrecorded"})${group.shifted ? " SHIFTED" : ""}: ${weeks}`;
+		})),
 		"",
 		"Process indicators only: how deep the case set is, not whether the agent got better.",
 	];

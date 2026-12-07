@@ -195,7 +195,7 @@ async function main(argv: string[]): Promise<number> {
 		console.log(`replay-gate${values["current-only"] ? " (current-only)" : ""}: ${results.some((item) => item.verdict === "regressed") ? "regressed" : results.some((item) => item.verdict === "unknown") ? "unknown" : "held"} · ${outDir}`);
 		return results.some((item) => item.verdict === "regressed") ? 1 : results.some((item) => item.verdict === "unknown") ? 2 : 0;
 	}
-	if (command === "gate" || command === "gate-pool" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
+	if (command === "gate" || command === "gate-pool" || command === "baseline-sentinel" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
 	if (command === "catalog") {
 		const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
 		const catalog = readCatalog(CATALOG);

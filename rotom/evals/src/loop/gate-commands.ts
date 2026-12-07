@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import { freezeBaseline, latestFrozen, type Run } from "./freeze.ts";
 import { holdoutReading, parseGateManifest, runGate } from "./gate.ts";
 import { appendGateHistory, gateHistoryRecords, parseGateHistory, poolGateHistory } from "./gate-history.ts";
+import { baselineSentinel } from "./baseline-sentinel.ts";
 import { defaultLoopDir } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
 import { gateRecord, importLocalHistory, latestWeeklyRecords, machineName, productIdentity, readGateRecords, recordSamples, setMachineName, writeGateRecord, type Git } from "./records.ts";
@@ -188,6 +189,37 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 		console.log(`history: ${historyPath} (+${records.length} samples)`);
 		console.log(`record: ${writeGateRecord(deps.evalsRoot, shared)} — commit it so other machines pool this run`);
 		return result.verdict === "held" ? 0 : result.verdict === "regressed" ? 1 : 2;
+	}
+	if (command === "baseline-sentinel") {
+		// The frozen baseline runs as the baseline arm of every gate, so a move in its keep-case pass
+		// rate over time is the model or service moving, not rotom. Reads committed records by default.
+		const { values } = parseArgs({ args: rest, options: { since: { type: "string" }, case: { type: "string" }, history: { type: "string" }, local: { type: "boolean" }, "min-pairs": { type: "string" } } });
+		const since = values.since ? new Date(values.since) : undefined;
+		if (values.since && Number.isNaN(since!.getTime())) throw new Error("--since must be an ISO timestamp");
+		let samples;
+		if (values.local || values.history) {
+			const historyPath = values.history ?? gateHistoryPath();
+			if (!existsSync(historyPath)) throw new Error(`no gate history at ${historyPath}`);
+			samples = parseGateHistory(readFileSync(historyPath, "utf8"));
+		} else samples = recordSamples(readGateRecords(deps.evalsRoot));
+		const minPairs = values["min-pairs"] ? Number(values["min-pairs"]) : undefined;
+		if (minPairs !== undefined && (!Number.isSafeInteger(minPairs) || minPairs < 1)) throw new Error("--min-pairs must be a positive integer");
+		const groups = baselineSentinel(samples, { since, caseId: values.case, minPairs });
+		if (groups.length === 0) { console.log("no frozen-baseline samples"); return 0; }
+		const pct = (rate: number | null) => (rate === null ? "N/A" : `${Math.round(rate * 1000) / 10}%`);
+		const band = (b: { low: number; high: number } | null) => (b ? `[${pct(b.low)}, ${pct(b.high)}]` : "N/A");
+		let shifted = false;
+		for (const group of groups) {
+			console.log(`${group.caseId} (case version ${group.caseVersion}, served by ${group.servedModels.join("+") || "unrecorded"})`);
+			console.log(`  pooled: runs=${group.runs} pairs=${group.pairs} pass=${pct(group.rate)} 95% ${band(group.band)}`);
+			for (const week of group.weeks) {
+				const mark = week.outOfBand === true ? " ← shifted" : week.outOfBand === null ? " (too thin to judge)" : "";
+				console.log(`  ${week.week}: ${week.pass}/${week.pairs} = ${pct(week.rate)} 95% ${band(week.band)}${mark}`);
+			}
+			if (group.shifted) shifted = true;
+		}
+		if (shifted) console.log("a baseline pass rate shifted: the model or service may have changed; do not read a week-over-week candidate change across that point as a rotom effect.");
+		return shifted ? 3 : 0;
 	}
 	if (command === "gate-pool") {
 		const { values } = parseArgs({ args: rest, options: { since: { type: "string" }, case: { type: "string" }, history: { type: "string" }, local: { type: "boolean" } } });
