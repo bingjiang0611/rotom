@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": true, "noEmit": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "noUnusedLocals": true,
+    "paths": {
+      "@earendil-works/pi-coding-agent": ["../../rotom/runtime/pi/node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts"],
+      "@earendil-works/pi-tui": ["../../rotom/runtime/pi/node_modules/@earendil-works/pi-tui/dist/index.d.ts"],
+      "typebox": ["../../rotom/runtime/pi/node_modules/typebox/build/index.d.mts"]
+    },
+    "typeRoots": ["../rotom-pi/node_modules/@types"]
+  },
+  "include": ["extensions/**/*.ts"]
+}
