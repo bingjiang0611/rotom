@@ -11,6 +11,7 @@ import { type CompactionObservation, analyzeCompactions, compactionMetrics } fro
 import { HARVEST_SCHEMA, type Incident, type SessionSummary, type TurnCandidate, analyzeSession, createHarvestShared } from "./harvest.ts";
 import { applyRoutineRepeats, markRoutineRepeats } from "./harvest-repeat.ts";
 import { renderReport, type SkipCounts, type SkipReason } from "./harvest-report.ts";
+import { type ToolUseObservation, analyzeToolUse, toolUseMetrics } from "./tool-use-harvest.ts";
 import { weeklyMetrics } from "./harvest-report.ts";
 
 export { isoWeek, renderReport, triageScore, weeklyMetrics, type SkipCounts, type SkipReason, type WeekMetric } from "./harvest-report.ts";
@@ -94,7 +95,7 @@ export type HarvestOptions = {
 	classify?: { complete: Complete; cachePath: string; limit?: number; only?: ReadonlySet<string> };
 };
 
-export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; skipped: SkipCounts; classify?: ClassifySummary }> {
+export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; toolUse: ToolUseObservation[]; skipped: SkipCounts; classify?: ClassifySummary }> {
 	const now = options.now ?? new Date();
 	const sessionsDir = resolve(options.sessionsDir);
 	const rootInfo = await lstat(sessionsDir).catch(() => undefined);
@@ -104,6 +105,8 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 	const incidents: Incident[] = [];
 	const compactions: CompactionObservation[] = [];
 	const seenCompactions = new Set<string>();
+	const toolUse: ToolUseObservation[] = [];
+	const seenToolEntries = new Set<string>();
 	const shared = createHarvestShared();
 	if (options.classify) shared.turnCandidates = [];
 	for (const file of files) {
@@ -130,6 +133,8 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 		sessions.push(result.session);
 		incidents.push(...result.incidents);
 		compactions.push(...analyzeCompactions(lines, result.incidents, seenCompactions));
+		const observed = analyzeToolUse(lines, seenToolEntries);
+		if (observed) toolUse.push(observed);
 	}
 
 	applyRoutineRepeats(sessions, markRoutineRepeats(shared));
@@ -150,9 +155,11 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 		await write("classify.json", `${JSON.stringify(classified.summary, null, 2)}\n`);
 	}
 	await write("compactions.jsonl", compactions.map((compaction) => JSON.stringify(compaction)).join("\n") + (compactions.length ? "\n" : ""));
+	// Tool names and counts per session; no arguments, paths or result text.
+	await write("tool-use.jsonl", toolUse.map((observation) => JSON.stringify(observation)).join("\n") + (toolUse.length ? "\n" : ""));
 	await write(
 		"summary.json",
-		`${JSON.stringify({ schema: HARVEST_SCHEMA, generatedAt: now.toISOString(), since, sessionsDir, excerpts: options.excerpts, sessions: sessions.length, incidents: incidents.length, skipped, weeks: weeklyMetrics(sessions), compactions: compactionMetrics(compactions) }, null, 2)}\n`,
+		`${JSON.stringify({ schema: HARVEST_SCHEMA, generatedAt: now.toISOString(), since, sessionsDir, excerpts: options.excerpts, sessions: sessions.length, incidents: incidents.length, skipped, weeks: weeklyMetrics(sessions), compactions: compactionMetrics(compactions), toolUse: toolUseMetrics(toolUse) }, null, 2)}\n`,
 	);
 	await write(
 		"report.md",
@@ -164,9 +171,10 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 			incidents,
 			skipped,
 			compactions,
+			toolUse,
 		}),
 	);
-	return { outDir, sessions, incidents, compactions, skipped, ...(classified ? { classify: classified.summary } : {}) };
+	return { outDir, sessions, incidents, compactions, toolUse, skipped, ...(classified ? { classify: classified.summary } : {}) };
 }
 
 /** Runs the classifier over the window's candidates and adds a model-judged incident per confident correction. */

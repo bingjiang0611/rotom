@@ -5,6 +5,7 @@
  */
 import { FAILURE_KINDS, INTERVENTION_KINDS, type Incident, type IncidentKind, type SessionSummary } from "./harvest.ts";
 import { type CompactionObservation, renderCompactionSection } from "./compaction-harvest.ts";
+import { type ToolUseObservation, renderToolUseSection } from "./tool-use-harvest.ts";
 import { summarizeProviderErrors } from "./harvest-provider.ts";
 import { dayBreakdown, dimensionRates, interruptTables, modelDimensionRates, modelShareWeeks, modelSwitchTables, modelTurnShare, northStarWeeks, poissonRateInterval, toolErrorTables, triageTable } from "./harvest-breakdown.ts";
 import { modelRatesWithoutLargestSession } from "./harvest-models.ts";
@@ -85,7 +86,7 @@ export function triageScore(session: SessionSummary): number {
 	return (Object.entries(session.incidentCounts) as [IncidentKind, number][]).reduce((sum, [kind, count]) => sum + TRIAGE_WEIGHT[kind] * count, 0);
 }
 
-export function renderReport(input: { generatedAt: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[] }): string {
+export function renderReport(input: { generatedAt: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[]; toolUse?: readonly ToolUseObservation[] }): string {
 	const weeks = weeklyMetrics(input.sessions);
 	const providerRows = summarizeProviderErrors(input.incidents.filter((incident) => incident.kind === "provider_error"));
 	const weekOf = (session: SessionSummary) => isoWeek(session.startedAt);
@@ -234,6 +235,7 @@ export function renderReport(input: { generatedAt: string; since: string; sessio
 		`Release: ${releases} of ${input.sessions.length} sessions embed a rotom release path, and only in stack traces, so a release split is biased toward failures and is not reported. The product-version table above uses the trace instead, which is not biased that way but only covers sessions that ran with observability enabled.`,
 		"",
 		...renderCompactionSection(input.compactions ?? [], input.sessions),
+		...renderToolUseSection(input.toolUse ?? [], input.sessions),
 		"## Triage queue (top sessions)",
 		"",
 		"| Score | Session | Started | Turns | Incidents | File |",

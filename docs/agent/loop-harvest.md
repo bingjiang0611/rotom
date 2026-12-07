@@ -36,3 +36,13 @@
 `user_interrupt` 另记 `activity`（`waiting-first-byte` / `streaming-text` / `streaming-thinking` / `streaming-tool-call` / `tool-executing` 及工具名）、`elapsedMs` 与 `nextUser`（下一条用户消息的类别），并在结构上区分来源：助手被中断后若第一个非控制 entry 是注入的 goal 合同、压缩标记或系统消息，记 `injected` / `compaction` / `system` 并从介入计数里排除（`interruptExcluded`），剩余算 `human`；中断后没有下一条 turn 记 `no-following-turn`。`tool_error_streak` 同时记工具名与错误类别（timeout / command-failed / not-found / ambiguous-match / stale / other），所以“哪个工具在什么错误上重复”可以直接读出来。模型占比按 turn 计，逐周列出领先的 provider/model。会话自身时间戳缺失或早于 2000 年时回退到会话文件 mtime，并在 Provenance 一节写明有多少条来自回退，不生成 1970 周。
 
 局限：`/skill:<name>` 展开的模板文本与 `/goal resume` 重新投递的 goal 合同都会被剥掉，只比较用户真正输入的部分（被剥掉的消息仍计为用户 turn）；其他经 `sendUserMessage` 注入的 user 消息仍无法与人工输入区分；关键词检测是候选排序，不是结论；单人数据有偏。同一段对话被 fork 到多个会话文件时，用户 turn 与事件按 entryId 只计一次。不把 harvest 数值写成产品质量结论，只比较同一来源的周趋势。
+
+## 工具使用与结果大小（`tool-use.jsonl`）
+
+回答事件检测器答不了的两个问题：常驻工具组在多少会话里真的被调用；超过源头上限的工具结果文本有多少、集中在哪个工具。每个会话一行，只有工具名与计数，不含参数、路径或结果正文；`summary.json` 的 `toolUse` 与报告的 “Tool use and result sizes” 节是汇总。来由与待定的后续实验见账本 `L-2026-12-07-harvest-tool-use`。
+
+- **按组使用**：组名沿用产品 footprint 分组（`runtime/context-footprint.mjs`，有测试锁定一致），另加 Goal、Recall 和两个按需组；不在任何组的工具列为 `other: <工具名>`。一个组在一个会话里被调用过就计一次，分母是至少调用过一次工具的会话。这里只看得到“被调用”，看不到“已加载”：加载了却没人调用的组不会出现在表里。
+- **超过上限的结果**：上限是 8 KiB，与 `bash({ compact: true })` 同一界限，是可解释的字节上限，不是 token 估算。按工具记录结果数、结果文本 UTF-8 字节（会话里存下来的、工具自身截断之后的文本）、超过上限的结果数与超出的字节。
+- **按重发次数加权**：一条结果在被压缩前会随之后每次请求重发，所以另给加权字节——结果之下、下一次压缩之前的每条助手消息算一次，分支上的请求都算。fork 文件里拷贝来的前缀不重复计数，但 fork 之后新增的请求计入。
+
+局限：压缩会保留最近一段原文，这里按压缩处截断（偏低）；Compaction Offload 换成指针后不再重发原文，这里仍按原文计（偏高）；缓存命中时重发字节的单价远低于新输入。数值是字节，不是 provider token 或成本，只用来判断先看哪个工具、是否值得开配对实验，不能写成节省量。

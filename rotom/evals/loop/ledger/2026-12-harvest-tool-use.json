@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-harvest-tool-use",
+		"date": "2026-12-07",
+		"title": "Harvest counts which tool groups a session calls and how much result text sits above a source cap",
+		"hypothesis": "HarnessTax (arXiv 2612.05657) reports that for a fixed model the harness moves cost far more than success, and names two sources that could apply to rotom: definitions of tools the model never calls are paid for on every request, and every tool output stays in the context and is billed again by each later call (capping outputs at 2,000 tokens cut cost 14-26% there with no detectable change in success). rotom keeps Browser and Computer Use loaded by default and has no source cap on codemode or read results. Whether either matters in real use depends on how often those groups are actually called and how much result text lies above a cap, and the harvest could answer neither.",
+		"change": "eval",
+		"measurement": "No model calls. Harvest now writes tool-use.jsonl (per session: calls, results, result-text bytes, results and bytes above 8 KiB, and the same bytes weighted by the later requests that re-send them up to the next compaction), a toolUse block in summary.json and a report section; tool names and counts only. Offline: test/loop-tool-use-harvest.test.ts, 7 tests (counts, compaction boundary, branches, fork dedupe, grouping, agreement with the product footprint groups, no message text in the output), plus one CLI run on a synthetic session. Static side, measured the same day on the default surface in a Linux container at 8bc3723 with report-context-footprint.mjs (contract PASS): 26 tools, system prompt 13,853 bytes, schemas 32,980, guidelines 10,324; schema plus guideline bytes are 12,508 for Browser and 12,675 for Computer Use, together 25,183 of the 43,304 tool bytes. The only usage figures on hand are a month old (experiments/session-review-20261107: 183 sessions on 0.1.27, 2026-10-31 to 2026-11-07): browser_inspect in 17 sessions and browser_interact in 10, observe_ui, search_ui and act_ui in 2 each, find_roots in 13, and results of 74.5 MB split bash 44%, read 31%, codemode 18.5% with a codemode median of 9.3 KB.",
+		"result": "Counters written and tested; not yet run on real sessions, which live on the maintainer's machines rather than in the container this was written in. No verdict and no product change. The first real harvest decides whether a paired experiment is worth opening for either a source cap on large results or loading Browser and Computer Use on demand; the default surface is a written contract, so that second experiment also needs the maintainer's decision. Bytes here are not provider tokens or cost.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/loop-harvest.md"
+	}
+]
