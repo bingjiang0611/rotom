@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-helper-permission-recovery",
+		"date": "2026-12-07",
+		"title": "Make macOS helper consent recoverable in one command instead of a silent, unfixable denial",
+		"hypothesis": "The helper is ad-hoc signed, so each helper upgrade is a new code identity and macOS keeps the old TCC rows. Those rows make every later request fail with 'Failed to match existing code requirement' while System Settings still shows the toggles as on. The user's only visible action — flipping the toggle again — cannot work, and nothing in the product deletes the stale rows.",
+		"change": "mechanism",
+		"measurement": "L1 plus one real-machine run. Unit: rotom/runtime/helper-permissions.test.mjs 10/10 (granted path writes nothing; a restart that reveals a grant never resets; reset covers only missing kinds and happens before register/openPane; a helper that refuses to exit errors without killing; --check is read-only; wire request rejects an error reply). rotom/runtime/update-helper.test.mjs 4/4 (launcher routes `helper setup --check` without starting Pi; non-macOS and unknown args declined). rotom/extensions/third-party/computer-use/setup.test.ts 4/4 (check vs repair, headless refusal, one-shot nudge). Regression: automatic-helper-startup + quality-boundaries + approval 17/17, release-checks 5/5, distribution 29/29, verify-extension-load on a stamped copy 6/6 extensions. Real machine: `node rotom/runtime/update-helper.mjs setup --check` on mac3 against the installed 0.5.1-rotom.16 helper printed 辅助功能：已授予；屏幕录制：已授予 and exited 0.",
+		"result": "Added rotom/runtime/helper-permissions.mjs (helper RPC, tccutil reset, guided prepare with polling), `rotom helper setup [--check]` dispatch in runtime/update-helper.mjs, `/computer-setup` plus a one-shot session-start nudge in extensions/third-party/computer-use/setup.ts, and a permission-recovery hint appended to Computer Use tool errors. The manual sequence that fixed mac3 (reset → register → open panes → toggle → verify) is now one command, and it no longer requires the user to guess that a toggle can read as on while being dead.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/local-execution.md"
+	}
+]

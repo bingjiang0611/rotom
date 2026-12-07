@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+	createHelperClient,
+	helperLocations,
+	helperRequest,
+	permissionSummary,
+	preparePermissions,
+	readPermissions,
+} from "./helper-permissions.mjs";
+
+const GRANTED = { accessibility: true, screenRecording: true };
+const MISSING_BOTH = { accessibility: false, screenRecording: false };
+
+/** Records every side effect so tests assert the sequence, not just the outcome. */
+function fakeClient({ statuses, failRestart = false, registerFails = false, bundleId = "com.injacency.fixture" } = {}) {
+	const calls = [];
+	const queue = [...statuses];
+	let current = statuses[0];
+	return {
+		calls,
+		socketPath: "/tmp/fixture.sock",
+		appPath: () => "/tmp/fixture.app",
+		async bundleId() { calls.push(["bundleId"]); return bundleId; },
+		async running() { calls.push(["running"]); return true; },
+		async launch() { calls.push(["launch"]); },
+		async status() {
+			calls.push(["status"]);
+			// Each call consumes the next scripted answer, then repeats the last one.
+			if (queue.length > 0) current = queue.shift();
+			return current;
+		},
+		async restart() {
+			calls.push(["restart"]);
+			if (failRestart) throw new Error("stale helper");
+		},
+		async register() {
+			calls.push(["register"]);
+			if (registerFails) throw new Error("register failed");
+		},
+		async openPane(kind) { calls.push(["openPane", kind]); },
+		async resetGrants(kinds) { calls.push(["resetGrants", [...kinds]]); return bundleId; },
+	};
+}
+
+test("already granted: no restart, no TCC write, no pane", async () => {
+	const client = fakeClient({ statuses: [GRANTED] });
+	const result = await preparePermissions(client);
+	assert.deepEqual(result, { ready: true, status: GRANTED, reset: false, waited: false });
+	assert.deepEqual(client.calls, [["running"], ["status"]]);
+});
+
+test("a restart can reveal a grant, so no row is removed", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, GRANTED] });
+	const result = await preparePermissions(client);
+	assert.equal(result.ready, true);
+	assert.equal(result.reset, false);
+	assert.deepEqual(client.calls, [["running"], ["status"], ["restart"], ["status"]]);
+});
+
+test("still missing after a fresh process: reset only the missing rows, then register before opening panes", async () => {
+	const client = fakeClient({
+		statuses: [{ accessibility: false, screenRecording: true }, { accessibility: false, screenRecording: true }],
+	});
+	const result = await preparePermissions(client, { timeoutMs: 0 });
+	assert.equal(result.ready, false);
+	assert.deepEqual(result.missing, ["accessibility"]);
+	assert.deepEqual(client.calls, [
+		["running"], ["status"], ["restart"], ["status"],
+		["resetGrants", ["accessibility"]], ["restart"], ["register"], ["openPane", "accessibility"],
+		["status"],
+	]);
+	assert.equal(result.reset, true);
+});
+
+test("waiting for the user succeeds once the toggles are on", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, { accessibility: true, screenRecording: false }, GRANTED] });
+	const reports = [];
+	const result = await preparePermissions(client, { timeoutMs: 5_000, pollMs: 1, sleep: async () => {}, report: (entry) => reports.push(entry) });
+	assert.equal(result.ready, true);
+	assert.equal(result.waited, true);
+	assert.deepEqual(reports.map((entry) => entry.phase), ["waiting"]);
+	assert.deepEqual(reports[0].missing, ["accessibility", "screenRecording"]);
+	assert.equal(reports[0].bundleId, "com.injacency.fixture");
+});
+
+test("a helper that never exits is reported, never killed and never resets a grant", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH], failRestart: true });
+	await assert.rejects(preparePermissions(client), /stale helper/);
+	assert.deepEqual(client.calls, [["running"], ["status"], ["restart"]]);
+});
+
+test("a register failure surfaces before any pane claims success", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH], registerFails: true });
+	await assert.rejects(preparePermissions(client), /register failed/);
+	assert.equal(client.calls.some(([name]) => name === "openPane"), false);
+});
+
+test("read-only status reports an absent helper without touching anything", async () => {
+	const client = { async status() { throw new Error("ENOENT"); }, socketPath: "/tmp/missing.sock" };
+	assert.deepEqual(await readPermissions(client), { installed: false, status: undefined, missing: ["accessibility", "screenRecording"] });
+	assert.equal(permissionSummary(undefined), "无法读取");
+	assert.equal(permissionSummary({ accessibility: true, screenRecording: false }), "辅助功能：已授予；屏幕录制：缺失");
+});
+
+test("helper locations honour the helper's own overrides", () => {
+	assert.deepEqual(
+		helperLocations({ HOME: "/Users/test", PI_CU_SOCKET_PATH: "/tmp/custom.sock", PI_COMPUTER_USE_HELPER_APP_PATH: "/tmp/Custom.app" }),
+		{ explicitAppPath: "/tmp/Custom.app", systemAppPath: "/Applications/pi-computer-use.app", userAppPath: "/Users/test/Applications/pi-computer-use.app", socketPath: "/tmp/custom.sock" },
+	);
+	assert.equal(helperLocations({ HOME: "/Users/test" }).socketPath, "/Users/test/Library/Caches/pi-computer-use/bridge.sock");
+});
+
+test("the wire request rejects an error reply and resolves a result", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "rotom-helper-rpc-"));
+	const socketPath = join(directory, "bridge.sock");
+	const server = createServer((socket) => {
+		socket.setEncoding("utf8");
+		socket.on("data", (chunk) => {
+			const request = JSON.parse(chunk.trim());
+			const reply = request.cmd === "checkPermissions"
+				? { id: request.id, ok: true, result: { accessibility: true, screenRecording: false, source: { pid: 4242 } } }
+				: { id: request.id, ok: false, error: { message: "no such command" } };
+			socket.end(`${JSON.stringify(reply)}\n`);
+		});
+	});
+	try {
+		await new Promise((resolve) => server.listen(socketPath, resolve));
+		const status = await helperRequest(socketPath, "checkPermissions");
+		assert.deepEqual(status, { accessibility: true, screenRecording: false, source: { pid: 4242 } });
+		await assert.rejects(helperRequest(socketPath, "shutdown"), /no such command/);
+		const client = createHelperClient({ locations: { socketPath, userAppPath: "/tmp/App.app", systemAppPath: "/tmp/System.app" }, exec: () => ({ stdout: "", stderr: "", status: 0 }) });
+		assert.deepEqual(await client.status(), { accessibility: true, screenRecording: false, pid: 4242 });
+	} finally {
+		await new Promise((resolve) => server.close(resolve));
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("tccutil receives one reset per missing kind and the installed bundle id", async () => {
+	const resets = [];
+	const client = createHelperClient({
+		locations: { socketPath: "/tmp/none.sock", userAppPath: "/tmp/App.app", systemAppPath: "/tmp/System.app" },
+		exec: (file, args) => {
+			if (file === "/usr/bin/tccutil") { resets.push(args); return { stdout: "", stderr: "", status: 0 }; }
+			if (file === "/usr/bin/plutil") return { stdout: "com.injacency.fixture\n", stderr: "", status: 0 };
+			return { stdout: "", stderr: "", status: 1 };
+		},
+	});
+	assert.equal(await client.resetGrants(["screenRecording"]), "com.injacency.fixture");
+	assert.deepEqual(resets, [["reset", "ScreenCapture", "com.injacency.fixture"]]);
+	await assert.rejects(client.resetGrants(["unknownKind"]), /未知的权限类型/);
+});

@@ -8,6 +8,7 @@ import { createSolPiExtension } from "./node_modules/sol-pi/src/sol-pi/index.ts"
 import { ASK_AUTO_CONTINUATION_MESSAGE, ASK_CONTINUATION_GUIDELINE, createAskContinuationController, selectedOptionsRequireContinuation, stripAskContinuationMetadata } from "./ask/continuation.ts";
 import { askContinuationParameters, UnsupportedAskSchemaError } from "./ask/schema.ts";
 import { computerUseRecoveryApi } from "./computer-use/recovery.ts";
+import { registerComputerSetupCommand, registerComputerSetupNudge } from "./computer-use/setup.ts";
 import { computerUseApprovalApi } from "./computer-use/approval.ts";
 import { isDeferredByDefault, registerDeferredTools } from "./deferred-tools/register.ts";
 import { loadRotomSolPiConfig } from "./sol-pi.ts";
@@ -79,6 +80,10 @@ export default function thirdPartyRuntime(pi: ExtensionAPI): void {
 	});
 	createCodemodeExtension()(controlApi);
 	computerUse(computerUseRecoveryApi(computerUseApprovalApi(controlApi)));
+	// macOS consent is a product-level repair path: the helper's grants die with its
+	// signature, so the session must be able to fix them without leaving the TUI.
+	registerComputerSetupCommand(pi);
+	registerComputerSetupNudge(pi);
 	subagents(subagentPolicyApi(controlApi), { surface: "ephemeral" });
 	goal(controlApi);
 	const askContinuation = createAskContinuationController();

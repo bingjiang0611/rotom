@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { updateHelper, synchronizeHelper } from "./update-helper.mjs";
+import { updateHelper, synchronizeHelper, setupHelper } from "./update-helper.mjs";
 
 test("public helper command routes without starting Pi and inherits the signing identity", async () => {
 	const root = await realpath(await mkdtemp(join(tmpdir(), "rotom-helper-routing-")));
@@ -66,4 +66,51 @@ test("helper update verifies the installed contract and dispatches only the expl
 			await writeFile(file, "// fixture, never executed\n");
 		}
 	} finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("helper setup routes from the public command without starting Pi", async () => {
+	const root = await realpath(await mkdtemp(join(tmpdir(), "rotom-helper-setup-route-")));
+	try {
+		await mkdir(join(root, "bin"));
+		await mkdir(join(root, "runtime"));
+		await copyFile(new URL("../bin/rotom-launcher", import.meta.url), join(root, "bin/rotom-launcher"));
+		await writeFile(join(root, "runtime/update-helper.mjs"), 'console.log(JSON.stringify({args:process.argv.slice(2)}));');
+		const result = spawnSync("/bin/sh", [join(root, "bin/rotom-launcher"), "helper", "setup", "--check"], {
+			encoding: "utf8", env: { ...process.env, ROTOM_NODE: process.execPath },
+		});
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(JSON.parse(result.stdout), { args: ["setup", "--check"] });
+	} finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("helper setup is macOS-only, read-only with --check, and never guesses an argument", async () => {
+	const lines = [];
+	const output = (line) => lines.push(line);
+	await assert.rejects(setupHelper(["setup"], { platform: "linux", client: {} , output }), /只在 macOS 上可用/);
+	await assert.rejects(setupHelper(["setup", "--force"], { platform: "darwin", client: {}, output }), /Usage:/);
+	await assert.rejects(setupHelper([], { platform: "darwin", client: {}, output }), /Usage:/);
+
+	let written = 0;
+	const granted = { async status() { return { accessibility: true, screenRecording: true }; }, socketPath: "/tmp/x.sock" };
+	assert.equal(await setupHelper(["setup", "--check"], { client: granted, output }), 0);
+	assert.match(lines.at(-1), /辅助功能：已授予；屏幕录制：已授予/);
+
+	const missing = {
+		calls: [],
+		socketPath: "/tmp/x.sock",
+		async status() { return { accessibility: true, screenRecording: false }; },
+		async running() { this.calls.push("running"); return true; },
+		async restart() { this.calls.push("restart"); },
+		async register() { this.calls.push("register"); written++; },
+		async openPane(kind) { this.calls.push(`pane:${kind}`); written++; },
+		async resetGrants(kinds) { this.calls.push(`reset:${kinds.join(",")}`); written++; return "com.injacency.fixture"; },
+		async bundleId() { return "com.injacency.fixture"; },
+	};
+	assert.equal(await setupHelper(["setup", "--check"], { client: missing, output }), 1);
+	assert.equal(written, 0, "--check must not write");
+	assert.match(lines.at(-1), /屏幕录制：缺失/);
+	assert.equal(await setupHelper(["setup"], { client: missing, output, timeoutMs: 0 }), 1);
+	assert.deepEqual(missing.calls, ["running", "restart", "reset:screenRecording", "restart", "register", "pane:screenRecording"]);
+	assert.equal(lines.some((line) => line.includes("隐私与安全性 → 屏幕录制")), true);
+	assert.match(lines.at(-1), /仍缺少授权：屏幕录制/);
 });

@@ -1,0 +1,265 @@
+// macOS consent for the Computer Use helper, driven from one place so the CLI
+// (`rotom helper setup`) and the session command (`/computer-setup`) cannot drift.
+//
+// Why this exists: the helper app is ad-hoc signed, and macOS binds its TCC rows
+// to that signature. Every helper replacement is therefore a new code identity;
+// the rows left behind then block every later request with "Failed to match
+// existing code requirement", so a toggle can read as on while every request is
+// denied. Those rows are not repairable from outside, so the only reliable
+// recovery is: prove no grant covers this binary, remove the rows, register the
+// current binary, and let the user flip toggles in panes that already list it.
+//
+// What this module never does: grant permission itself (only the user can), kill a
+// helper process, or reset a grant that could still be valid.
+import { spawnSync } from "node:child_process";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+/** The two TCC services the helper needs, in the order the panes are opened. */
+export const HELPER_PERMISSION_KINDS = Object.freeze(["accessibility", "screenRecording"]);
+
+const KIND_LABEL = Object.freeze({ accessibility: "辅助功能", screenRecording: "屏幕录制" });
+
+/** User-facing name of one permission kind; one spelling for CLI, command and notify. */
+export function permissionKindLabel(kind) {
+	return KIND_LABEL[kind] ?? kind;
+}
+/** `tccutil` service names, which differ from the helper's own status keys. */
+const TCC_SERVICE = Object.freeze({ accessibility: "Accessibility", screenRecording: "ScreenCapture" });
+
+// Mirrors @injaneity/pi-computer-use (src/platform/macos/helper-path.mjs). Kept as
+// literals so a missing or broken vendored tree degrades to a clear error instead of
+// breaking every rotom startup, which imports this module.
+const HELPER_APP_NAME = "pi-computer-use.app";
+
+export const helperPermissionCopy = {
+	unsupported: "Computer Use 权限设置只在 macOS 上可用。",
+	unreachable: (socketPath) => `Computer Use helper 没有响应（socket: ${socketPath}）。先运行 rotom helper update 安装或修复 helper，这里不会停止任何进程。`,
+	staleProcess: "旧的 Computer Use helper 收到退出请求后没有停下（旧版本不实现退出）。先退出正在使用它的会话或重启 Mac，再运行一次；这里不会强杀进程。",
+	stillMissing: (kinds) => `仍缺少授权：${kinds.map(permissionKindLabel).join("、")}。在已打开的系统设置页面里打开 pi-computer-use 的开关后，运行 rotom helper setup --check 核对。`,
+	granted: "Computer Use 权限已就绪。",
+	paneHint: (kind) => kind === "accessibility"
+		? "隐私与安全性 → 辅助功能：打开 pi-computer-use"
+		: "隐私与安全性 → 屏幕录制：打开 pi-computer-use",
+};
+
+/** One RPC round trip; the helper answers one JSON line per request. */
+export function helperRequest(socketPath, cmd, args = {}, { timeoutMs = 1_000, connectImpl = connect } = {}) {
+	return new Promise((resolve, reject) => {
+		const id = `rotom-${cmd}-${process.pid}-${Date.now().toString(36)}`;
+		const socket = connectImpl(socketPath);
+		let buffer = "";
+		let settled = false;
+		const finish = (error, result) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			socket.destroy();
+			if (error) reject(error);
+			else resolve(result);
+		};
+		const timer = setTimeout(() => finish(new Error(`Computer Use helper ${cmd} 超时（${timeoutMs}ms）`)), timeoutMs);
+		timer.unref?.();
+		socket.setEncoding("utf8");
+		socket.on("connect", () => socket.write(`${JSON.stringify({ id, cmd, ...args })}\n`));
+		socket.on("data", (chunk) => {
+			buffer += chunk;
+			const newline = buffer.indexOf("\n");
+			if (newline < 0) return;
+			let parsed;
+			try {
+				parsed = JSON.parse(buffer.slice(0, newline));
+			} catch {
+				finish(new Error(`Computer Use helper ${cmd} 返回了无效 JSON`));
+				return;
+			}
+			if (parsed?.ok !== true) {
+				finish(new Error(parsed?.error?.message ?? `Computer Use helper ${cmd} 失败`));
+				return;
+			}
+			finish(undefined, parsed.result);
+		});
+		socket.on("error", (error) => finish(error));
+		socket.on("close", () => finish(new Error(`Computer Use helper ${cmd} 连接被关闭`)));
+	});
+}
+
+/** The helper's own overrides and defaults, resolved once per call. */
+export function helperLocations(env = process.env) {
+	const home = env.HOME?.trim() || homedir();
+	const explicitApp = env.PI_COMPUTER_USE_HELPER_APP_PATH?.trim();
+	return {
+		explicitAppPath: explicitApp || undefined,
+		systemAppPath: join("/Applications", HELPER_APP_NAME),
+		userAppPath: join(home, "Applications", HELPER_APP_NAME),
+		socketPath: env.PI_CU_SOCKET_PATH?.trim() || join(home, "Library", "Caches", "pi-computer-use", "bridge.sock"),
+	};
+}
+
+function defaultExec(file, args) {
+	const result = spawnSync(file, args, { encoding: "utf8", timeout: 20_000 });
+	if (result.error) throw result.error;
+	return { stdout: String(result.stdout ?? ""), stderr: String(result.stderr ?? ""), status: result.status };
+}
+
+function missingKinds(status) {
+	return HELPER_PERMISSION_KINDS.filter((kind) => status?.[kind] !== true);
+}
+
+function allGranted(status) {
+	return missingKinds(status).length === 0;
+}
+
+/**
+ * Socket/process surface for one installed helper. Every side effect is a discrete
+ * method, so tests assert the exact sequence without touching a real machine.
+ */
+export function createHelperClient(options = {}) {
+	const locations = options.locations ?? helperLocations(options.env ?? process.env);
+	const exec = options.exec ?? defaultExec;
+	const sleep = options.sleep ?? delay;
+	const connectImpl = options.connectImpl ?? connect;
+	const socketPath = options.socketPath ?? locations.socketPath;
+	let installedAppPath;
+
+	const request = (cmd, args = {}, timeoutMs = 1_000) => helperRequest(socketPath, cmd, args, { timeoutMs, connectImpl });
+	const exists = (path) => {
+		try {
+			return exec("/bin/test", ["-d", path]).status === 0;
+		} catch {
+			return false;
+		}
+	};
+	// `open` must name the resolved bundle: a legacy system-wide copy with the same
+	// bundle id would otherwise win LaunchServices resolution.
+	const appPath = () => {
+		if (installedAppPath) return installedAppPath;
+		installedAppPath = options.appPath
+			?? locations.explicitAppPath
+			?? (exists(locations.systemAppPath) ? locations.systemAppPath : locations.userAppPath);
+		return installedAppPath;
+	};
+	const running = async () => {
+		try {
+			await request("diagnostics", {}, 500);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const launch = async () => {
+		exec("/usr/bin/open", ["-n", "-g", appPath(), "--args", "serve", "--socket", socketPath]);
+		for (let attempt = 0; attempt < 40; attempt += 1) {
+			if (await running()) return;
+			await sleep(100);
+		}
+		throw new Error(helperPermissionCopy.unreachable(socketPath));
+	};
+
+	return {
+		socketPath,
+		appPath,
+		request,
+		running,
+		launch,
+		async status() {
+			const result = await request("checkPermissions", {}, 5_000);
+			return {
+				accessibility: result?.accessibility === true,
+				screenRecording: result?.screenRecording === true,
+				pid: typeof result?.source?.pid === "number" ? result.source.pid : undefined,
+			};
+		},
+		/** A new process is the only way a stale "denied" answer is re-read. */
+		async restart() {
+			await request("shutdown", {}, 2_000).catch(() => undefined);
+			for (let attempt = 0; attempt < 25; attempt += 1) {
+				if (!(await running())) return launch();
+				await sleep(100);
+			}
+			throw new Error(helperPermissionCopy.staleProcess);
+		},
+		async register() {
+			await request("registerPermissions", {}, 15_000);
+		},
+		async openPane(kind) {
+			await request("openPermissionPane", { kind }, 5_000);
+		},
+		/** The bundle id macOS files grants under; read from the install, never guessed. */
+		async bundleId() {
+			const plist = join(appPath(), "Contents", "Info.plist");
+			const result = exec("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist]);
+			const value = String(result.stdout ?? "").trim();
+			if (result.status !== 0 || !value) throw new Error(`无法读取 helper 的 bundle id：${plist}`);
+			return value;
+		},
+		/** Remove TCC rows only after the caller proved no grant matches this binary. */
+		async resetGrants(kinds) {
+			const bundleId = await this.bundleId();
+			for (const kind of kinds) {
+				const service = TCC_SERVICE[kind];
+				if (!service) throw new Error(`未知的权限类型：${kind}`);
+				const result = exec("/usr/bin/tccutil", ["reset", service, bundleId]);
+				if (result.status !== 0) throw new Error(`tccutil reset ${service} 失败：${String(result.stderr ?? "").trim() || `exit ${result.status}`}`);
+			}
+			return bundleId;
+		},
+	};
+}
+
+/**
+ * Reach a state where the user only has to flip toggles that already list the
+ * current helper. `timeoutMs` 0 returns right after opening the panes (session
+ * use); a positive value waits for the user (CLI use).
+ */
+export async function preparePermissions(client, options = {}) {
+	const report = options.report ?? (() => {});
+	const timeoutMs = options.timeoutMs ?? 0;
+	const pollMs = options.pollMs ?? 2_000;
+	const sleep = options.sleep ?? delay;
+
+	if (!(await client.running())) await client.launch();
+	let status = await client.status();
+	if (allGranted(status)) return { ready: true, status, reset: false, waited: false };
+
+	// A grant can exist while this long-lived process still answers "denied", so a
+	// restart comes first: a valid grant must never be thrown away.
+	await client.restart();
+	status = await client.status();
+	if (allGranted(status)) return { ready: true, status, reset: false, waited: false };
+
+	// A fresh process still reports missing, so no row matches this binary. Any row
+	// left in the database belongs to an older signature and would keep denying.
+	const missing = missingKinds(status);
+	const bundleId = await client.resetGrants(missing);
+	await client.restart();
+	await client.register();
+	for (const kind of missing) await client.openPane(kind);
+	report({ phase: "waiting", status, missing, bundleId });
+
+	const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
+	while (deadline > 0 && Date.now() < deadline) {
+		await sleep(pollMs);
+		status = await client.status();
+		if (allGranted(status)) return { ready: true, status, reset: true, waited: true, bundleId };
+	}
+	const final = await client.status();
+	return { ready: allGranted(final), status: final, reset: true, waited: deadline > 0, missing: missingKinds(final), bundleId };
+}
+
+/** Read-only status: never launches, registers, resets, or opens a pane. */
+export async function readPermissions(client) {
+	try {
+		const status = await client.status();
+		return { installed: true, status, missing: missingKinds(status) };
+	} catch {
+		return { installed: false, status: undefined, missing: [...HELPER_PERMISSION_KINDS] };
+	}
+}
+
+export function permissionSummary(status) {
+	if (!status) return "无法读取";
+	return HELPER_PERMISSION_KINDS.map((kind) => `${permissionKindLabel(kind)}：${status[kind] === true ? "已授予" : "缺失"}`).join("；");
+}

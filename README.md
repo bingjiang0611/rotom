@@ -82,6 +82,18 @@ package 可包含 extension、skill、prompt template 和 theme；使用 `rotom 
 
 **只需首次加载一次**：固定目录跨 rotom 发行版本不变。之后升级时执行 `/browser install`：若浏览器组件内容有变化，它会原子更新固定目录并提示你到 `chrome://extensions` 点扩展卡片的**刷新（↻）**一次即可，无需 Remove 或重选目录；内容无变则 Chrome 端零操作。只有 Node 路径变化需重新注册 native host。详见[升级边界](docs/usage.md#浏览器命令)。
 
+## 配置桌面（Computer Use）
+
+桌面操作依赖 helper 应用 `pi-computer-use`。rotom 会自动安装和升级它，但 macOS 的两项授权（辅助功能、屏幕录制）只能由你打开。在会话内执行：
+
+```
+/computer-setup
+```
+
+它会先只读核对；缺授权时清掉绑定旧 helper 签名的失效记录，打开两个系统设置页面，并在你打开开关后自动复核，不需要你记住顺序或自己找条目。只看状态用 `/computer-setup --check`；终端等价命令是 `rotom helper setup`（`--check` 只读，不改授权）。
+
+为什么需要这一步：helper 每次升级都会重新签名，旧的授权记录随之失效，而系统设置里的开关可能仍显示为开。此时任何“再打开一次开关”的操作都不会生效，必须先清掉旧记录——这正是 `/computer-setup` 自动做的事。
+
 ## 有哪些能力
 
 | 能力 | 可以做什么 |
