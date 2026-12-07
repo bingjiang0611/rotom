@@ -90,7 +90,7 @@ rotom 内置维护导入版 [pi-background](https://github.com/pringled/pi-exten
 - 作业随会话结束：退出 rotom 时杀掉作业的整个进程组。`-p` 与 `--mode json` 退出前最多等待运行中的作业 30 分钟（`settings.json` 的 `background.exitWait`，单位分钟）。
 - 日志保存原始命令输出，写在当前用户私有的 `<tmp>/pi-background-<uid>/`（目录 0700、文件 0600）；目录权限不对时不修复，只提示并让 `bash` 保持前台运行。日志不会自动清理，也不做脱敏。
 
-旧的 `bg_*` 工具和 `/bg` 命令已退出产品面，不会恢复；这里是新组件的新名字。TUI 作业行、`/jobs` 查看器、`ctrl+b` 手动转后台和 Windows 尚未验证。
+旧的 `bg_*` 工具和 `/bg` 命令已退出产品面，不会恢复；这里是新组件的新名字。2026-12-07 在一台 macOS 上用真实 rotom 进程和 Qoder dfmodel 验证过：超时转后台、`wake_on` 唤醒、`job_stop`、退出时清理进程组、日志权限、目录不安全时拒绝、`-p` 等待、`ROTOM_BACKGROUND=0`、Codemode 边界，以及 TUI 作业行、`/jobs`、`/job1`、`ctrl+b`。TUI 是在 pty 中按真实按键操作、读屏幕文本验证的，没在桌面终端里看过实际渲染。Windows 尚未验证。
 
 ## 内置上下文扩展：`/context` 与 SoL-Pi
 
