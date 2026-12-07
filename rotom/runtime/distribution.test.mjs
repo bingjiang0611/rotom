@@ -63,7 +63,7 @@ test("archives are build-only inputs; installed-code identity is not a file chec
 	await resolveInstalledPi(root); // Explicitly document the narrowed promise.
 	await assert.rejects(verifyDistributionContract(root, { verifyArchives: true }), /ENOENT/u);
 	const archives = await stageBuildArchives(SOURCE, root);
-	assert.equal(archives.length, 12);
+	assert.equal(archives.length, 13);
 	await verifyDistributionContract(root, { verifyArchives: true });
 	put(join(root, archives.find((path) => path.startsWith(PI_RUNTIME))), "corrupt");
 	await assert.rejects(verifyDistributionContract(root, { verifyArchives: true }), /archive integrity/u);

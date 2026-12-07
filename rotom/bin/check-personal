@@ -139,6 +139,7 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 	rotom/extensions/third-party/deferred-tools/register.test.ts \
 	rotom/extensions/third-party/subagent/skill.test.ts \
 	rotom/extensions/third-party/index.test.ts \
+	rotom/extensions/third-party/background.test.ts \
 	rotom/extensions/third-party/computer-use/approval.test.ts \
 	rotom/extensions/third-party/computer-use/setup.test.ts \
 	rotom/extensions/third-party/computer-use/recovery.test.ts \
@@ -158,5 +159,9 @@ PI_SUBAGENTS_EXECUTION_SCOPE= PI_SUBAGENTS_TEMP_ROOT= ROTOM_PI="$pi_command" ROT
 # Goal source runs against this product's exact installed Pi, including the
 # deterministic SDK continuation/reviewer and mixed-batch regressions.
 (cd "$repository_dir/packages/rotom-goal" && "$node_command" --import ./test/register.mjs --experimental-strip-types --test --test-concurrency=1 test/*.test.ts)
+
+# Background source runs against the same Pi with a faux model and real bash:
+# private logs, job_* surface, hand-off, job_stop and shutdown cleanup.
+(cd "$repository_dir/packages/rotom-background" && "$node_command" --import ./test/register.mjs --experimental-strip-types --test --test-concurrency=1 test/*.test.ts)
 
 "$node_command" rotom/runtime/report-context-footprint.mjs "$pi_command" "$agent_dir"

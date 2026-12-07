@@ -2,6 +2,7 @@ import { createCodemodeExtension, type ExtensionAPI } from "@earendil-works/pi-c
 import computerUse from "./node_modules/@injaneity/pi-computer-use/extensions/computer-use.ts";
 import askUserQuestion from "./node_modules/@juicesharp/rpiv-ask-user-question/index.ts";
 import goal from "./node_modules/@narumitw/pi-goal/src/index.ts";
+import background from "./node_modules/pi-background/extensions/background.ts";
 import subagents from "./node_modules/pi-subagents/index.ts";
 import contextView from "./node_modules/pi-context-view/src/index.ts";
 import { createSolPiExtension } from "./node_modules/sol-pi/src/sol-pi/index.ts";
@@ -86,6 +87,18 @@ export default function thirdPartyRuntime(pi: ExtensionAPI): void {
 	registerComputerSetupNudge(pi);
 	subagents(subagentPolicyApi(controlApi), { surface: "ephemeral" });
 	goal(controlApi);
+	// Background wraps Pi's own bash at session_start, and bash must stay an ordinary
+	// tool Codemode can call; only its job_* lifecycle tools take the model boundary.
+	if (process.env.ROTOM_BACKGROUND !== "0") {
+		background(new Proxy(pi, {
+			get(target, property, receiver) {
+				if (property === "registerTool") return (definition: Parameters<ExtensionAPI["registerTool"]>[0]) =>
+					(definition.name.startsWith("job_") ? controlApi : target).registerTool(definition);
+				const value = Reflect.get(target, property, receiver);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		}));
+	}
 	const askContinuation = createAskContinuationController();
 	const sequentialAskCompat = sequentialAskCompatApi(controlApi, askContinuation);
 	askUserQuestion(sequentialAskCompat);
