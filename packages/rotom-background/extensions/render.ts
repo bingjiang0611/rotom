@@ -42,13 +42,13 @@ export const row = (theme: any, text: string, context: any, full = text) => ({
 });
 export const note = (theme: any, result: any, expanded: boolean) => {
 	const text = result.content?.map((c: any) => c.text ?? "").join("\n") ?? "";
-	// Collapsed: first sentence only ("Started bg1"), without the log path
+	// Collapsed: first sentence only ("Started job1"), without the log path
 	const short = text.split("\n")[0].split(";")[0];
 	return branch(theme, expanded ? text : short);
 };
 
 export const jobsWidget = ({ ui, running, jobsLine, moveKey, hinted, showJob }: JobsWidgetDeps, theme: any, ctx: ExtensionContext) => {
-	// Maps each rendered job row index to a job id (or "" for the collapsed summary line) so clicks open /bg
+	// Maps each rendered job row index to a job id (or "" for the collapsed summary line) so clicks open /jobs
 	let rowTargets: string[] = [];
 	return {
 		invalidate() {},
@@ -77,7 +77,7 @@ export const jobsWidget = ({ ui, running, jobsLine, moveKey, hinted, showJob }: 
 				});
 			} else {
 				// Past a few jobs, a line each crowds the input, so they share one with just the count, and a warning when
-				// some have gone quiet, since they may be stuck; /bg has the rest
+				// some have gone quiet, since they may be stuck; /jobs has the rest
 				rowTargets = [""];
 				const silent = live.filter((job) => silentFor(job) >= SILENT_AFTER_MS).length;
 				const warning = silent ? theme.fg("warning", ` · ${silent} silent for ${SILENT_AFTER_MS / 60_000}m+`) : "";

@@ -1,6 +1,4 @@
-import { createWriteStream, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createWriteStream } from "node:fs";
 import {
 	type BashOperations,
 	createBashToolDefinition,
@@ -29,6 +27,7 @@ import { branch, jobsWidget, type JobsUi } from "./render.ts";
 import { MovedToBackground } from "./through-bash.ts";
 import { registerJobTools } from "./tools.ts";
 import { registerJobViewer } from "./viewer.ts";
+import { jobLogDirectory, openJobLog } from "./log-file.ts";
 
 export default function (pi: ExtensionAPI) {
 	const jobs = new Map<string, Job>();
@@ -57,7 +56,7 @@ export default function (pi: ExtensionAPI) {
 		[...jobs.values()].filter((other) => other !== job && other.group === job.group && other.status === "running" && !other.watched);
 	const report = (job: Job, content: string, details: { headline: string; last: string; error: boolean }) => {
 		const others = job.watched ? [] : runningInGroup(job);
-		// Only Pi stops jobs, with bg_kill, so it already knows; the message is added without waking it again
+		// Only Pi stops jobs, with job_stop, so it already knows; the message is added without waking it again
 		if (job.status === "killed") {
 			if (others.length === 0) {
 				clearTimeout(holds.get(job.group));
@@ -96,7 +95,7 @@ export default function (pi: ExtensionAPI) {
 			// Once the job has ended, its final message carries the log tail instead
 			if (job.status !== "running") return;
 			wakes++;
-			const capped = wakes === MAX_WAKES ? `\n(Reached ${MAX_WAKES} wake-ups; further matches are ignored, use bg_status to check.)` : "";
+			const capped = wakes === MAX_WAKES ? `\n(Reached ${MAX_WAKES} wake-ups; further matches are ignored, use job_status to check.)` : "";
 			wake(`Background job ${job.id} output matched /${pattern.source}/ (still running):\n${pending.slice(-TAIL_LINES).join("\n")}${capped}`, {
 				headline: `${job.id} matched /${pattern.source}/`,
 				last: pending[pending.length - 1] ?? "",
@@ -176,11 +175,10 @@ export default function (pi: ExtensionAPI) {
 		run: (onData: (d: Buffer) => void) => Promise<{ exitCode: number | null }>,
 		earlier?: { started: number; output: Buffer; lastOutput?: number },
 	) => {
-		const id = `bg${next++}`;
-		const dir = join(tmpdir(), "pi-bg");
-		mkdirSync(dir, { recursive: true });
-		const log = join(dir, `${process.pid}-${id}.log`);
-		const out = createWriteStream(log);
+		const id = `job${next++}`;
+		// rotom: a private, freshly created log (see log-file.ts); throws before any job state exists
+		const { path: log, fd } = openJobLog(id);
+		const out = createWriteStream(log, { fd });
 		const job: Job = { id, command, log, started: earlier?.started ?? Date.now(), controller, status: "running", group: turn, watched: Boolean(pattern) };
 		jobs.set(id, job);
 
@@ -204,7 +202,7 @@ export default function (pi: ExtensionAPI) {
 			})
 			.catch((err: Error) => {
 				job.status = controller.signal.aborted ? "killed" : "failed";
-				out.write(`\n[bg] ${err.message}\n`);
+				out.write(`\n[job] ${err.message}\n`);
 			})
 			.finally(() => {
 				job.ended = Date.now();
@@ -263,12 +261,22 @@ export default function (pi: ExtensionAPI) {
 					if (hinted.delete(toolCallId)) ui.redraw();
 				};
 				const move = () => {
-					settle();
 					const output = earlier;
-					const job = startJob(command, undefined, controller, (onData) => {
-						sink = onData;
-						return running;
-					}, { started, output, lastOutput });
+					let job: Job;
+					try {
+						job = startJob(command, undefined, controller, (onData) => {
+							sink = onData;
+							return running;
+						}, { started, output, lastOutput });
+					} catch {
+						// rotom: without a private log the job can't be tracked, so the command stays in the foreground
+						// exactly as Pi's own bash would run it; session_start already reported an unusable log directory
+						clearTimeout(timer);
+						clearTimeout(hint);
+						if (hinted.delete(toolCallId)) ui.redraw();
+						return;
+					}
+					settle();
 					reject(new MovedToBackground(job, output.toString("utf8")));
 				};
 				timer = setTimeout(move, after * 1000);
@@ -284,10 +292,19 @@ export default function (pi: ExtensionAPI) {
 	// Only Pi's own bash is wrapped; one that another extension replaced, such as a sandbox's, is left alone. By
 	// session_start every extension has registered its tools, whichever order they loaded in.
 	let wrapped = false;
-	// bg_run then runs its jobs through that bash, so they stay inside such a sandbox
+	// job_start then runs its jobs through that bash, so they stay inside such a sandbox
 	let foreignBash = false;
-	pi.on("session_start", async () => {
+	pi.on("session_start", async (_event, ctx) => {
 		if (wrapped) return;
+		// rotom: commands only move to the background when their output can be kept privately
+		try {
+			jobLogDirectory();
+		} catch (error) {
+			const warning = `Background jobs are unavailable, bash keeps running in the foreground: ${(error as Error).message}`;
+			if (ctx.hasUI) ctx.ui.notify(warning, "warning");
+			else process.emitWarning(warning, { code: "ROTOM_BACKGROUND_LOG" });
+			return;
+		}
 		foreignBash = !pi.getAllTools().find((tool) => tool.name === "bash")?.sourceInfo.path.startsWith("builtin:");
 		if (foreignBash) return;
 		wrapped = true;
@@ -296,7 +313,7 @@ export default function (pi: ExtensionAPI) {
 			...pisBash,
 			promptGuidelines: [
 				...(pisBash.promptGuidelines ?? []),
-				`A bash command still running after ${AUTO_BACKGROUND_SECS} seconds, or after its timeout if that is shorter, moves to the background on its own, as if started with bg_run, and you get its job id instead of its output; it is not stopped. Still start a command you expect to take that long with bg_run, so you choose wake_on and the turn isn't held up first.`,
+				`A bash command still running after ${AUTO_BACKGROUND_SECS} seconds, or after its timeout if that is shorter, moves to the background on its own, as if started with job_start, and you get its job id instead of its output; it is not stopped. Still start a command you expect to take that long with job_start, so you choose wake_on and the turn isn't held up first.`,
 			],
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				// Built per call from the same settings Pi builds its own bash from
@@ -308,7 +325,7 @@ export default function (pi: ExtensionAPI) {
 					if (!(err instanceof MovedToBackground)) throw err;
 					const { id, log, started } = err.job;
 					const soFar = err.output.trimEnd().split("\n").slice(-TAIL_LINES).join("\n") || "(no output)";
-					const text = `Still running after ${duration(Date.now() - started)}, so it moved to the background as ${id}. You will be notified when it exits; check it with bg_status, or stop it with bg_kill if it shouldn't take this long.\nOutput so far:\n${soFar}\nlog: ${log}`;
+					const text = `Still running after ${duration(Date.now() - started)}, so it moved to the background as ${id}. You will be notified when it exits; check it with job_status, or stop it with job_stop if it shouldn't take this long.\nOutput so far:\n${soFar}\nlog: ${log}`;
 					return { content: [{ type: "text", text }], details: undefined };
 				}
 			},
@@ -333,10 +350,10 @@ export default function (pi: ExtensionAPI) {
 				return { consume: true };
 			});
 		}
-		// After /reload or a resume, carry on after the ids already in the conversation so "bg3" keeps meaning one job
+		// After /reload or a resume, carry on after the ids already in the conversation so "job3" keeps meaning one job
 		for (const entry of ctx.sessionManager.getBranch()) {
 			const msg = entry.type === "message" ? (entry.message as any) : undefined;
-			const n = Number(/^bg(\d+)$/.exec(msg?.role === "toolResult" && msg.toolName === "bg_run" ? String(msg.details?.id) : "")?.[1]);
+			const n = Number(/^job(\d+)$/.exec(msg?.role === "toolResult" && msg.toolName === "job_start" ? String(msg.details?.id) : "")?.[1]);
 			if (n >= next) next = n + 1;
 		}
 	});

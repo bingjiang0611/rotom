@@ -7,14 +7,12 @@ Lets [Pi](https://pi.dev) run long commands in the background instead of waiting
   <img src="https://raw.githubusercontent.com/Pringled/pi-extensions/main/assets/images/pi-background-light.gif" alt="pi-background demo">
 </picture>
 
-```bash
-pi install npm:pi-background
-```
+> **rotom fork `0.4.8-rotom.0`.** Built into rotom; there is nothing to install. The tools are `job_start`, `job_status` and `job_stop` and the command is `/jobs` (upstream: `bg_run`, `bg_status`, `bg_kill`, `/bg`), and job logs are private to your user. `ROTOM_BACKGROUND=0` turns it off. Changes and limits are in [UPSTREAM.md](UPSTREAM.md).
 
 ## Features
 
 - Long commands like downloads, builds, test suites and training runs run in the background, and Pi gets the exit code and the end of the output when they finish.
-- Running jobs show above the input, for example `⏵ bg1 python3 train.py · 4m12s · epoch 3/10 loss 0.41`. Click one or run `/bg` to see and scroll its live output (double-tap `x` or run `/bg kill <id>` to stop a running job, `←` to go back to the job list). A job that has been silent for 10 minutes is flagged, so a stuck one stands out.
+- Running jobs show above the input, for example `⏵ job1 python3 train.py · 4m12s · epoch 3/10 loss 0.41`. Click one or run `/jobs` to see and scroll its live output (double-tap `x` or run `/jobs kill <id>` to stop a running job, `←` to go back to the job list). A job that has been silent for 10 minutes is flagged, so a stuck one stands out.
 - Pi can wait for a specific line, such as a dev server's `listening on`, without checking again and again.
 - Jobs started together are reported together, so Pi answers once when the last one finishes instead of after each.
 - A shell command still running after 2 minutes moves to the background by itself, so it never holds up the turn. `ctrl+b` moves one sooner.
@@ -28,8 +26,8 @@ The running jobs line has three levels. Set one in `~/.pi/agent/settings.json`, 
 
 | `jobs` | What it shows |
 | --- | --- |
-| `full` (default) | `⏵ bg1 python3 train.py · 4m12s · epoch 3/10 loss 0.41` |
-| `compact` | `⏵ bg1 python3 train.py · 4m12s` |
+| `full` (default) | `⏵ job1 python3 train.py · 4m12s · epoch 3/10 loss 0.41` |
+| `compact` | `⏵ job1 python3 train.py · 4m12s` |
 | `off` | Nothing |
 
 In `pi -p` and `--mode json`, Pi waits up to 30 minutes for running jobs. Change it with `"background": { "exitWait": 120 }` (in minutes), or `0` for no limit.
@@ -38,7 +36,7 @@ The shortcut that moves a running command to the background is `ctrl+b`. Change 
 
 ## Tools
 
-Pi gets three tools for this: `bg_run` starts a job, `bg_status` shows how it's doing and its latest output, and `bg_kill` stops it. Jobs run with the same environment and sandbox as Pi's own shell commands, and stop when you close Pi.
+Pi gets three tools for this: `job_start` starts a job, `job_status` shows how it's doing and its latest output, and `job_stop` stops it. Jobs run with the same environment and sandbox as Pi's own shell commands, and stop when you close Pi.
 
 ## License
 

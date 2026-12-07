@@ -53,7 +53,12 @@ export async function throughBash(ctx: ExtensionToolContext, command: string, si
 
 /** Thrown by the bash operations below when a command moves to the background, carrying the job and its output so far. */
 export class MovedToBackground extends Error {
-	constructor(readonly job: { id: string; log: string; started: number }, readonly output: string) {
+	// rotom: plain fields instead of parameter properties, so Node's type stripping can run the tests
+	readonly job: { id: string; log: string; started: number };
+	readonly output: string;
+	constructor(job: { id: string; log: string; started: number }, output: string) {
 		super(`moved to background as ${job.id}`);
+		this.job = job;
+		this.output = output;
 	}
 }
