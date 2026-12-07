@@ -1,0 +1,426 @@
+{
+	"schema": "rotom-loop-weekly-record/v1",
+	"machine": "mac1",
+	"generatedAt": "2026-12-07T08:10:22.303Z",
+	"since": "2026-11-09T08:10:00.961Z",
+	"overall": {
+		"turns": 2547,
+		"events": 145,
+		"per100": 5.7,
+		"band": [
+			4.8,
+			6.6
+		],
+		"withoutLargestPer100": 4.6
+	},
+	"models": [
+		{
+			"model": "qoder/dfmodel",
+			"turns": 1005,
+			"per100": 5.1
+		},
+		{
+			"model": "openai-codex/gpt-6-astra",
+			"turns": 637,
+			"per100": 2.7
+		},
+		{
+			"model": "openai-codex/gpt-6.1-sol",
+			"turns": 366,
+			"per100": 12.3
+		},
+		{
+			"model": "openai-codex/gpt-6.2-sol",
+			"turns": 258,
+			"per100": 10.1
+		},
+		{
+			"model": "openai-codex/gpt-5.6-sol",
+			"turns": 76,
+			"per100": 0
+		},
+		{
+			"model": "openai-codex/gpt-6.2-astra",
+			"turns": 49,
+			"per100": 2
+		},
+		{
+			"model": "openai-codex/gpt-6-sol",
+			"turns": 46,
+			"per100": 8.7
+		},
+		{
+			"model": "faux/faux-1",
+			"turns": 36,
+			"per100": 0
+		},
+		{
+			"model": "qoder/kmodel_latest",
+			"turns": 30,
+			"per100": 3.3
+		},
+		{
+			"model": "cc-switch/bailian/deepseek-v4.1-flash",
+			"turns": 17,
+			"per100": 0
+		},
+		{
+			"model": "qoder/ultimate",
+			"turns": 15,
+			"per100": 0
+		},
+		{
+			"model": "tokenswitch/mode-7f5c1e7c45b64611ae41b5e69e045c6e",
+			"turns": 3,
+			"per100": 0
+		},
+		{
+			"model": "cc-switch/claude-opus-5",
+			"turns": 2,
+			"per100": 0
+		},
+		{
+			"model": "faux/faux-2",
+			"turns": 2,
+			"per100": 0
+		},
+		{
+			"model": "unknown",
+			"turns": 2,
+			"per100": 0
+		},
+		{
+			"model": "cc-switch/claude-opus-5-5",
+			"turns": 1,
+			"per100": 0
+		},
+		{
+			"model": "qoder/__no_such_model__",
+			"turns": 1,
+			"per100": 0
+		},
+		{
+			"model": "qoder/__probe__",
+			"turns": 1,
+			"per100": 0
+		}
+	],
+	"acceptance": [
+		{
+			"id": "L-2026-11-02-goal-auto-continue",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-09-post-compaction-harvest",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-ask-2-15-context-view-0-8-3",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-audit-archive-ledger-shards",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-gate-smoke-before-run",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-harvest-baseline-per-model-intervals",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-harvest-measurement-completion",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-north-star-v2-baseline",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-pi-goal-bump-50ccdc8",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-provider-error-split",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-push-range-audit",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-qoder-catalog-stale-reuse",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-replay-gate",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-replay-isolated-worktree",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-sol-pi-0-1-1-rotom-7",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-third-party-peer-contract",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-weekly-report-blinded-experiment",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-build-identity",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-qoder-device-id-binding",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-release-load-smoke",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-replay-check-oracle",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-replay-path-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-version-gated-acceptance",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-12-computer-use-lazy-permissions",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-12-entry-provenance",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-15-computer-use-broker-cold-start",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-24-eval-ops-keep-and-holdout",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-25-compaction-failure-backoff",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-25-harvest-goal-continuations",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-correction-detector-precision",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-home-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-host-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-node-binary-only",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-03-qoder-argin-retry",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-12-03-qoder-request-size-recovery",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-12-04-browser-m1-resilience",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-aftermath",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-aftermath-fixes",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-human-input",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-snapshot-scope",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-badge-lend",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-demonstrate",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-human-card",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-human-card-fixes",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-repeat-attachment-paths",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-05-completion-receipts",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-12-06-browser-l2-review-fixes",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-06-case-version-and-noop-control",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-06-check-audit-and-label-agreement",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-06-reported-model",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-07-helper-permission-recovery",
+			"status": "no-metric"
+		}
+	],
+	"servedModels": [
+		{
+			"requested": "qoder/dfmodel",
+			"reported": "unreported",
+			"replies": 64668
+		},
+		{
+			"requested": "openai-codex/gpt-6.1-sol",
+			"reported": "unreported",
+			"replies": 20086
+		},
+		{
+			"requested": "openai-codex/gpt-6-astra",
+			"reported": "unreported",
+			"replies": 19789
+		},
+		{
+			"requested": "openai-codex/gpt-6.2-sol",
+			"reported": "unreported",
+			"replies": 10705
+		},
+		{
+			"requested": "openai-codex/gpt-5.6-sol",
+			"reported": "unreported",
+			"replies": 4516
+		},
+		{
+			"requested": "openai-codex/gpt-5.6-luna",
+			"reported": "unreported",
+			"replies": 4005
+		},
+		{
+			"requested": "cc-switch/bailian/deepseek-v4.1-flash",
+			"reported": "deepseek-v4.1-flash",
+			"replies": 1553
+		},
+		{
+			"requested": "openai-codex/gpt-6-sol",
+			"reported": "unreported",
+			"replies": 1281
+		},
+		{
+			"requested": "openai-codex/gpt-6.2-astra",
+			"reported": "unreported",
+			"replies": 618
+		},
+		{
+			"requested": "qoder/kmodel_latest",
+			"reported": "unreported",
+			"replies": 548
+		},
+		{
+			"requested": "tokenswitch/mode-7f5c1e7c45b64611ae41b5e69e045c6e",
+			"reported": "unreported",
+			"replies": 394
+		},
+		{
+			"requested": "qoder/ultimate",
+			"reported": "unreported",
+			"replies": 169
+		},
+		{
+			"requested": "cc-switch/claude-opus-5-5",
+			"reported": "unreported",
+			"replies": 167
+		},
+		{
+			"requested": "faux/faux-1",
+			"reported": "unreported",
+			"replies": 40
+		},
+		{
+			"requested": "cc-switch/bailian/deepseek-v4.1-flash",
+			"reported": "unreported",
+			"replies": 13
+		},
+		{
+			"requested": "cc-switch/claude-opus-5",
+			"reported": "unreported",
+			"replies": 4
+		},
+		{
+			"requested": "faux/faux-2",
+			"reported": "unreported",
+			"replies": 2
+		},
+		{
+			"requested": "radius/gpt-6.1-sol",
+			"reported": "unreported",
+			"replies": 2
+		},
+		{
+			"requested": "qoder/__no_such_model__",
+			"reported": "unreported",
+			"replies": 1
+		},
+		{
+			"requested": "qoder/__probe__",
+			"reported": "unreported",
+			"replies": 1
+		},
+		{
+			"requested": "radius/deepseek-v4.1-flash",
+			"reported": "unreported",
+			"replies": 1
+		},
+		{
+			"requested": "radius/kimi-k3.1-pro",
+			"reported": "unreported",
+			"replies": 1
+		}
+	]
+}
