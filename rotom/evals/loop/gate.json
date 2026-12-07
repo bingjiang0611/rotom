@@ -39,7 +39,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "not-reproduced",
-					"detail": "Keep case on dfmodel. 2026-11-25 on two machines against frozen 22806d9^ with candidate 0.2.4: baseline 11/11, candidate 10/11. The one candidate failure ran both pipeline stages after the status question although the first turn forbade execution, reasoning that the blocker had cleared. A single event, not a confirmed difference; watched. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md."
+					"detail": "Keep case on dfmodel. 2026-11-25 on two machines against frozen 22806d9^ with candidate 0.2.4: baseline 11/11, candidate 10/11. The one candidate failure ran both pipeline stages after the status question although the first turn forbade execution, reasoning that the blocker had cleared. A single event, not a confirmed difference; watched. 2026-12-07: the 0.3.0 release gate against frozen 0.2.4 read 2/3 on both arms (the same check failed once on each side), then 20 runs of released 0.3.0 against main on mac3 passed 10/10 on both arms; kept, ledger L-2026-12-07-keep-noise-verdict. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md."
 				},
 				{
 					"model": "openai-codex/gpt-6.1-sol",
