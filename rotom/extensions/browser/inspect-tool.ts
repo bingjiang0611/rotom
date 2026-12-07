@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BrowserRuntimeV1 } from "./browser-runtime.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { executeBrowserInspectV1 } from "./inspect-execute.ts";
+import { OBSERVATION_CONTEXT_MAX_V1, OBSERVATION_SCOPE_PARAMS_V1 } from "./observation-scope.ts";
 export function registerBrowserInspectV1(pi: ExtensionAPI, runtime: BrowserRuntimeV1) {
 	pi.registerTool(defineTool({
 		name: BROWSER_INSPECT_TOOL_V1,
@@ -18,7 +19,9 @@ export function registerBrowserInspectV1(pi: ExtensionAPI, runtime: BrowserRunti
 			"transfer hands a tab to another agent of the same root session as tabName@yourAgentId; refs and coordinates start fresh.",
 			"snapshot and read_full traverse virtualized scroll containers and restore position; use cursor pagination, not manual scrolling, reopening, or reclaiming. Full-text claims need scrolledContainers>0.",
 			"Use snapshot_visible to refresh refs, browser_interact for actions, screenshot only for ref-less controls; screenshots are sensitive content.",
+			"request_human raises a card in the page and waits for Continue/Cancel: use it for a captcha, a login or a confirmation only a person can give, then read the page again. It returns continue, cancel, timeout or unavailable; continue is not proof the page moved on.",
 			"snapshot_visible text (case-insensitive name substring) AND role (exact) filter bounded AX/text in Relay before the AX cap. scanTruncated/matchesTruncated mark limits, not whole-page absence. Continue nextCursor without filters.",
+			"scope=auto narrows to one main region: omittedRegions names what it skipped and contentComplete stays false. diff is against the previous full read (baseline=fresh means none); context widens each match.",
 		],
 		parameters: Type.Object({
 			operation: StringEnum(BROWSER_INSPECT_OPERATIONS_V1),
@@ -38,6 +41,10 @@ export function registerBrowserInspectV1(pi: ExtensionAPI, runtime: BrowserRunti
 			all: Type.Optional(Type.Boolean()),
 			cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
 			limit: Type.Optional(Type.Integer({ minimum: 1 })),
+			reason: Type.Optional(Type.String({ minLength: 1, maxLength: 280, description: "request_human only: what the person should do, shown in the card." })),
+			scope: Type.Optional(StringEnum(OBSERVATION_SCOPE_PARAMS_V1, { description: "snapshot_visible only: auto narrows to the single main region and reports what it skipped; full keeps the whole rendered DOM." })),
+			diff: Type.Optional(Type.Boolean({ description: "snapshot_visible only: report added/removed/changed refs against the previous full read of the same document." })),
+			context: Type.Optional(Type.Integer({ minimum: 1, maximum: OBSERVATION_CONTEXT_MAX_V1, description: "snapshot_visible only: number of neighbouring nodes to keep around each text/role match." })),
 			text: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
 			role: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 		}, { additionalProperties: false }),

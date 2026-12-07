@@ -2,7 +2,7 @@
 // consequences are page-adjacent data, and a malformed one must not become a weaker claim.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize.ts";
+import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
 
 test("aftermath 只保留可验证的字段，未观察到的状态不写成 0", () => {
 	assert.equal(sanitizeBrowserAftermathV1(undefined), undefined);
@@ -40,6 +40,22 @@ test("弹窗条目区分 adopted 与 needs-approval，非法名字与非法状�
 		{ tabId: 6, status: "adopted" },
 	]);
 	assert.equal(sanitizeBrowserAftermathV1({ navigated: true, newTabs: [] })?.newTabs, undefined, "空列表不占用结果空间");
+	// 拒绝与失败必须带得出原因和 origin，否则调用方无法申请或少写一个判断
+	const refused = sanitizeBrowserAftermathV1({
+		navigated: true,
+		newTabs: [
+			{ tabId: 1, status: "needs-approval", reason: "lease", url: "https://a.test/x" },
+			{ tabId: 2, status: "adoption-failed", reason: "attach-failed", url: "https://a.test/y" },
+			{ tabId: 3, status: "needs-approval", reason: "bogus", url: "https://a.test/z" },
+			{ tabId: 4, status: "adopted", reason: "quota", tabName: "popup-1" },
+		],
+	});
+	assert.deepEqual(refused?.newTabs, [
+		{ tabId: 1, status: "needs-approval", reason: "lease", url: "https://a.test/x" },
+		{ tabId: 2, status: "adoption-failed", reason: "attach-failed", url: "https://a.test/y" },
+		{ tabId: 3, status: "needs-approval", url: "https://a.test/z" },
+		{ tabId: 4, status: "adopted", tabName: "popup-1" },
+	]);
 });
 
 test("challenge 与 dialog 走各自的校验，坏形状直接拒绝", () => {

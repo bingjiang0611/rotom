@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-browser-m3-human-card-fixes",
+		"date": "2026-12-04",
+		"title": "Make the human card survive real pages: a long decision budget, tamper detection that ignores unrelated DOM churn, tab-scoped navigation and inline-only styles",
+		"hypothesis": "The first card implementation passed its own text contracts and would still fail on a real page in five specific ways: the decision evaluate inherited the 4 s framing budget, so anyone slower than four seconds was cancelled; the MutationObserver counted every page mutation as tampering, so a modern page killed the card within a second; navigation was not tab-scoped and a timeout could be reported as a navigation; a `<style>` node is dropped by a strict `style-src`, leaving buttons under the hit-test minimum; and two installations cannot cover a login/OAuth/2FA hop sequence.",
+		"change": "mechanism",
+		"measurement": "L1 only: browser suite 393/393 (`--test-concurrency=1`), including new `human-card-dom.test.mjs` (3: inline `!important` styles with no `<style>` node and >=24 px buttons, 200 unrelated mutations without a cancel plus removal/style-tamper remount and the cancel cap, timeout cleanup) and 4 new `human-wait.test.mjs` cases (a 4.5 s decision still returns continue, another tab's and a sub-frame navigation do not re-install, 8 installations across repeated navigations, listener removed after the race); `pack-chrome-extension.test.mjs` 5/5; `rotom/bin/check-personal` exit 0 (deterministicGate PASS); `evals` `check:quality` and `typecheck` clean; `git diff --check` clean. No L2/L3: no real page, no real click and no real CSP environment was involved.",
+		"result": "The decision evaluate now uses the human's remaining budget (plus a 250 ms margin so the backstop wins the race and a slow human reads as `timeout`, never `cancelled`), while framing commands keep the 4 s bound. The observer reacts only to the host being disconnected or its own inline style signature changing, and disconnects before its own writes so it cannot re-enter itself; 200 unrelated mutations in one burst now change nothing. Navigation is filtered on `source.tabId === tabId` and on the main frame, the listener is removed in a `finally`, and an idle wait no longer resolves as a navigation. Styles are inline `setProperty(..., \"important\")` declarations, so a strict `style-src` cannot make the buttons smaller than the 24 px hit-test minimum. The installation cap moved to 8 with a bounded readiness poll (1.5 s, 100 ms steps) after each navigation, and cleanup has its own 500 ms budget so a page that never answers cannot stretch the wait. Not verified: real CSP behaviour, real click timing, and whether 8 installations cover every OAuth provider redirect chain.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]

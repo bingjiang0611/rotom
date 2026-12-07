@@ -4,7 +4,8 @@ import { resetTransferredItemV1 } from "./agent-transfer.js";
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
 import { createOperationGuard } from "./operation-guard.js";
 import { relayOperationDeadlineMs, runWithRelayDeadline } from "./relay-deadline.js";
-import { isSessionScopedOperationV1, tabLockKeyV1 } from "./request-locks.js";
+import { isLockFreeOperationV1, isSessionScopedOperationV1, tabLockKeyV1 } from "./request-locks.js";
+import { handleActionClickV1, markBadgeOperationStartV1, setBadgeLinkedV1 } from "./relay-badge.js";
 import { responseFramesV1 } from "./response-chunks.js";
 import { sessionCleanupPlanV1 } from "./session-cleanup.js";
 import { DEFAULT_AGENT_ID } from "./session-principal.js";
@@ -78,6 +79,9 @@ async function retireDisconnectedSession(state) {
 }
 async function detachAllOwnedPreservingState(state) { await detachItemsPreservingState([...state.tabsByName.values()]); }
 async function resetAfterOperationTimeout(state, operation, targetItem) {
+	// A human wait that ran out is not a broken tab: tear nothing down, the card is gone and
+	// the next call re-attaches on demand.
+	if (operation === "request_human") return;
 	if ((operation === "interact" || operation === "recover") && targetItem) {
 		await detachItemsPreservingState([targetItem]);
 		return;
@@ -120,13 +124,21 @@ async function handleRequest(message, state, scopeKey) {
 	}
 }
 function runRelayRequest(state, message) {
-	if (isSessionScopedOperationV1(message.operation)) return state.lock.write(() => handleRequest(message, state, "session")).catch(() => undefined);
+	// The badge answers "is it working" before any tool result reaches the model.
+	const finish = markBadgeOperationStartV1();
+	if (isSessionScopedOperationV1(message.operation)) return state.lock.write(() => handleRequest(message, state, "session")).catch(() => undefined).finally(finish);
+	// A human wait may last minutes: it takes its own tab's lock but never the session lock,
+	// so the rest of the session keeps working while somebody walks back to the keyboard.
+	if (isLockFreeOperationV1(message.operation, message.payload)) {
+		const scopeKey = `tab:${tabLockKeyV1(message.payload, state.currentTabName)}`;
+		return state.tabLocks.run(scopeKey, () => handleRequest(message, state, scopeKey)).catch(() => undefined).finally(finish);
+	}
 	return state.lock.read(() => {
 		// The lock scope doubles as the operation revision scope: concurrent reads of
 		// different tabs must not retire each other.
 		const scopeKey = `tab:${tabLockKeyV1(message.payload, state.currentTabName)}`;
 		return state.tabLocks.run(scopeKey, () => handleRequest(message, state, scopeKey));
-	}).catch(() => undefined);
+	}).catch(() => undefined).finally(finish);
 }
 function queueRelayRequest(message) {
 	if (!record(message) || message.schemaVersion !== 1 || message.kind !== "request" || typeof message.id !== "string" || typeof message.sessionId !== "string" || typeof message.generation !== "string" || typeof message.operation !== "string") return;
@@ -166,9 +178,11 @@ function connectNative() {
 		}
 		queueRelayRequest(message);
 	});
+	setBadgeLinkedV1(true);
 	nativePort.onDisconnect.addListener(() => {
 		void chrome.runtime.lastError;
 		nativePort = undefined;
+		setBadgeLinkedV1(false);
 		queueAllRelaySessionCleanup();
 		scheduleReconnect();
 	});
@@ -266,7 +280,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 });
 chrome.runtime.onStartup.addListener(connectNative);
 chrome.runtime.onInstalled.addListener(connectNative);
-chrome.action.onClicked.addListener(connectNative);
+chrome.action.onClicked.addListener(() => { void handleActionClickV1({ connect: connectNative }); });
 
 async function startRelay() {
 	try { await restoreState(); }

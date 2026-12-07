@@ -13,6 +13,8 @@ import { dialogBlockingV1 } from "./browser-relay-sanitize.ts";
 import { sensitiveAutoApprovedV1, SENSITIVE_CONFIRM_ENV_V1 } from "./sensitive-actions.ts";
 import { randomUUID } from "node:crypto";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
+import { BROWSER_DEMONSTRATION_CAPABILITY_V1, sanitizeBrowserDemonstrationV1 } from "./demonstration.ts";
+import { demonstrationWaitMsV1 } from "./chrome-extension/demonstrate.js";
 import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import { composeGifV1 } from "./gif-encoder.ts";
@@ -43,6 +45,8 @@ export function registerBrowserDevtoolsV1(pi: ExtensionAPI, runtime: BrowserRunt
 				tabName: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 				expression: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_DEVTOOLS_EXPRESSION_CHARS_V1 })),
 				world: Type.Optional(StringEnum(DEVTOOLS_WORLDS_V1)),
+				waitMs: Type.Optional(Type.Integer({ minimum: 5_000, maximum: 600_000, description: "demonstrate only: how long the person has to perform the steps." })),
+				reason: Type.Optional(Type.String({ minLength: 1, maxLength: 280, description: "demonstrate only: what to demonstrate, shown in the card." })),
 				awaitPromise: Type.Optional(Type.Boolean()),
 				path: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
 				fullPage: Type.Optional(Type.Boolean()),
@@ -114,6 +118,24 @@ export function registerBrowserDevtoolsV1(pi: ExtensionAPI, runtime: BrowserRunt
 					if (!resolved.ok)
 						throw new Error(resolved.reason);
 					exportTarget = resolved.target;
+				}
+				if (operation === "demonstrate") {
+					// The recorded steps are what the person did; an older relay cannot record at all,
+					// so refuse before the model waits two minutes for nothing.
+					relayClient.requireCapability(BROWSER_DEMONSTRATION_CAPABILITY_V1, "browser relay 不支持操作示范录制；请在 chrome://extensions 重载 Rotom Browser Relay");
+					const waited = params.waitMs === undefined ? undefined : demonstrationWaitMsV1(params.waitMs);
+					const demonstrated = sanitizeBrowserDemonstrationV1(await relayClient.request("devtools", {
+						devtools: "demonstrate",
+						tabName: tab.name,
+						...(params.reason === undefined ? {} : { reason: safeString(params.reason, "reason", 280) }),
+						...(waited === undefined ? {} : { waitMs: waited }),
+						allowedOrigins: [...policyAuthorizedOrigins],
+					}, { signal, timeoutMs: relayClientTimeoutMs("devtools", { devtools: "demonstrate", waitMs: waited }) }));
+					if (demonstrated === undefined)
+						throw new Error("browser relay 返回的操作示范结果无效");
+					// Nothing was dispatched here, so this is a report of what the person did, not a write.
+					pi.appendEntry(BROWSER_INTERACTION_AUDIT_ENTRY, { schemaVersion: 1, kind: "rotom-browser-interaction-terminal", actionId: `pi1_browser_devtools_${randomUUID()}`, status: "ok", actionAcknowledged: true, businessOutcome: "devtools:demonstrate", timestamp: new Date().toISOString() });
+					return browserResult({ kind: "browser-demonstration", tabName: tab.name, ...demonstrated });
 				}
 				const actionId = `pi1_browser_devtools_${randomUUID()}`;
 				pi.appendEntry(BROWSER_INTERACTION_AUDIT_ENTRY, { schemaVersion: 1, kind: "rotom-browser-interaction-intent", actionId, sessionId: ctx.sessionManager.getSessionId(), branchLeafId: ctx.sessionManager.getLeafId() ?? null, toolCallId, action: `devtools:${operation}`, ...(codeDigest === undefined ? {} : { actionDigest: codeDigest }), targetDigest: browserActionDigestV1({ tabName: tab.name, tabId: tab.tabId, documentGeneration: tab.documentGeneration }), originDigest: browserActionDigestV1(browserOriginV1(tab.url)), timestamp: new Date().toISOString() });

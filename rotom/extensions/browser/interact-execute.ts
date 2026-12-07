@@ -10,6 +10,7 @@ import { preflightSensitiveReasonV1, sanitizeSensitiveConfirmationV1 } from "./s
 import { BROWSER_INTERACTION_AUDIT_ENTRY, MAX_SNAPSHOT_CURSORS } from "./tool-contract.ts";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
 import { compactInteractionReadback, observationTextBaseline } from "./chrome-extension/interaction-observation.js";
+import { humanInputRequestedV1 } from "./chrome-extension/human-input.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BrowserRuntimeV1 } from "./browser-runtime.ts";
 export async function executeBrowserInteractionV1(pi: ExtensionAPI, runtime: BrowserRuntimeV1, toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, ctx: any) {
@@ -28,6 +29,11 @@ export async function executeBrowserInteractionV1(pi: ExtensionAPI, runtime: Bro
 	if (params.force !== undefined && params.force !== true && params.force !== false)
 		throw new Error("force 必须是布尔值");
 	const force = params.force === true;
+	if (params.humanInput !== undefined && params.humanInput !== true && params.humanInput !== false)
+		throw new Error("humanInput 必须是布尔值");
+	// Resolve opt-in on the host side because the Chrome SW cannot read process.env;
+	// explicit `humanInput: false` overrides `ROTOM_BROWSER_HUMAN_INPUT=1`.
+	const humanInput = humanInputRequestedV1({ humanInput: params.humanInput }, process.env);
 	const coordinateClick = action === "click" && coordinateFieldsPresent;
 	// 期望判定靠目标自身的状态，所以它要求一个确定的 ref 目标：坐标点击和整页滚动
 	// 没有可跟踪的元素，在那两条路上返回的任何「已满足」都是编的。
@@ -193,7 +199,7 @@ export async function executeBrowserInteractionV1(pi: ExtensionAPI, runtime: Bro
 	assertOwner();
 	pi.appendEntry(BROWSER_INTERACTION_AUDIT_ENTRY, { schemaVersion: 1, kind: "rotom-browser-interaction-intent", actionId, sessionId: ctx.sessionManager.getSessionId(), branchLeafId: ctx.sessionManager.getLeafId() ?? null, toolCallId, action, actionDigest, targetDigest: browserActionDigestV1({ tabName: tab.name, tabId: tab.tabId, documentGeneration: tab.documentGeneration, ...(targetRef ? { targetRef } : {}), ...(coordinateClick ? { x, y, observationEpoch } : {}) }), originDigest: browserActionDigestV1(browserOriginV1(tab.url)), timestamp: new Date().toISOString() });
 	try {
-		const payload = { actionId, tabName: tab.name, action, allowDownload: await leaseAllowsDownload(relayClient), ...(confirmation === undefined ? {} : { confirmed: true }), ...(action === "scroll" ? {} : { allowedOrigins: [...policyAuthorizedOrigins] }), ...(dialogAccept === undefined ? {} : { accept: dialogAccept }), ...(dialogPromptText === undefined ? {} : { promptText: dialogPromptText }), ...(key ? { key } : {}), ...(modifiers && modifiers.length > 0 ? { modifiers } : {}), ...(targetRef ? { targetRef } : {}), ...(dropRef ? { dropRef } : {}), ...(uploadPaths ? { paths: uploadPaths } : {}), ...(coordinateClick ? { x, y, observationEpoch, documentGeneration: tab.documentGeneration } : {}), ...(text ? { text, replace: params.replace === true } : {}), ...(option ? { option } : {}), ...(expectation ? { expect: expectation } : {}), ...(direction ? { direction, amount } : {}), ...(force ? { force: true } : {}) };
+		const payload = { actionId, tabName: tab.name, action, allowDownload: await leaseAllowsDownload(relayClient), ...(confirmation === undefined ? {} : { confirmed: true }), ...(action === "scroll" ? {} : { allowedOrigins: [...policyAuthorizedOrigins] }), ...(dialogAccept === undefined ? {} : { accept: dialogAccept }), ...(dialogPromptText === undefined ? {} : { promptText: dialogPromptText }), ...(key ? { key } : {}), ...(modifiers && modifiers.length > 0 ? { modifiers } : {}), ...(targetRef ? { targetRef } : {}), ...(dropRef ? { dropRef } : {}), ...(uploadPaths ? { paths: uploadPaths } : {}), ...(coordinateClick ? { x, y, observationEpoch, documentGeneration: tab.documentGeneration } : {}), ...(text ? { text, replace: params.replace === true } : {}), ...(option ? { option } : {}), ...(expectation ? { expect: expectation } : {}), ...(direction ? { direction, amount } : {}), ...(force ? { force: true } : {}), ...(humanInput ? { humanInput: true } : {}) };
 		let raw = await relayClient.request("interact", payload, { signal, timeoutMs: relayClientTimeoutMs("interact", {}) });
 		// The relay refused before dispatching. Full-access approval is not a replay:
 		// nothing ran, and only one confirmed request may dispatch.

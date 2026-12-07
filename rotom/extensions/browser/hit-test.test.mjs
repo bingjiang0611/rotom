@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HIT_TEST_ACTIONS_V1, HIT_TEST_MAX_ATTEMPTS_V1, hitTestNodeFactsV1, hitTestRefusalForTargetStateV1, hitTestRequiredV1, occlusionRefusalV1, occlusionVerdictV1 } from "./chrome-extension/hit-test.js";
+import { hitTestPointV1 } from "./chrome-extension/relay-dispatch.js";
+import { recordConsoleEvent, recordNetworkEvent, consoleCapture } from "./chrome-extension/relay-capture.js";
 
 test("hit-test 覆盖点按类动作，且只有显式 force 才跳过", () => {
 	for (const action of ["click", "dblclick", "right_click", "hover", "type"]) assert.equal(hitTestRequiredV1(action, undefined), true, action);
@@ -52,4 +54,66 @@ test("禁用目标在派发前被拒绝，未知状态不算禁用", () => {
 	assert.equal(hitTestRefusalForTargetStateV1({ disabled: false }), undefined);
 	assert.equal(hitTestRefusalForTargetStateV1({}), undefined, "读不到 disabled 是未知，不是禁用");
 	assert.equal(hitTestRefusalForTargetStateV1(undefined), undefined);
+});
+
+test("hitTestPointV1 关闭 UA shadow DOM，并在 describeNode 无 parentId 时用 DOM 关系识别子元素与真遮挡", async (t) => {
+	const locationParams = [];
+	const button = { parentNode: null };
+	const span = { parentNode: button };
+	const overlay = { parentNode: null };
+	let hitNode = span;
+	let hitBackendId = 601;
+	globalThis.chrome = {
+		tabs: {},
+		windows: {},
+		tabGroups: {},
+		downloads: {},
+		debugger: {
+			async sendCommand(_target, method, params) {
+				if (method === "DOM.getNodeForLocation") { locationParams.push(params); return { backendNodeId: hitBackendId }; }
+				if (method === "DOM.describeNode") return { node: { backendNodeId: params.backendNodeId, nodeName: hitNode === span ? "SPAN" : "DIV" } };
+				if (method === "DOM.resolveNode") return { object: { objectId: params.backendNodeId === 500 ? "target-obj" : "hit-obj" } };
+				if (method === "Runtime.callFunctionOn") {
+					const fn = Function(`return (${params.functionDeclaration})`)();
+					return { result: { value: fn.call(button, hitNode) } };
+				}
+				return {};
+			},
+		},
+	};
+	t.after(() => { delete globalThis.chrome; });
+	const inner = await hitTestPointV1({ tabId: 1 }, { x: 10, y: 20 }, 500, () => {});
+	assert.equal(locationParams[0].includeUserAgentShadowDOM, false, "必须关闭 UA shadow DOM，避免 <input> 命中内部编辑 div");
+	assert.deepEqual(inner, { occluded: false, relation: "descendant" }, "describeNode 无 parentId 时仍能识别 <button><span> 为后代");
+	hitNode = overlay;
+	hitBackendId = 900;
+	const blocked = await hitTestPointV1({ tabId: 1 }, { x: 10, y: 20 }, 500, () => {});
+	assert.equal(blocked.occluded, true, "无关覆盖层仍被准确判成遮挡");
+});
+
+test("console/network 事件处理器对空 URL、data: URL 和超长 URL 不抛异常", () => {
+	const tabId = 987654;
+	recordConsoleEvent(tabId, "Runtime.consoleAPICalled", {
+		type: "log",
+		args: [{ type: "string", value: "eval-ping" }],
+		stackTrace: { callFrames: [{ functionName: "", url: "", lineNumber: 0 }] },
+	});
+	recordConsoleEvent(tabId, "Runtime.consoleAPICalled", {
+		type: "log",
+		args: [{ type: "string", value: "ext-ping" }],
+		stackTrace: { callFrames: [{ functionName: "fn", url: "chrome-extension://abc/x.js", lineNumber: 1 }] },
+	});
+	recordNetworkEvent(tabId, "Network.requestWillBeSent", {
+		requestId: "r-data",
+		request: { url: "data:image/png;base64,AAAA", method: "GET" },
+		type: "Image",
+	});
+	recordNetworkEvent(tabId, "Network.requestWillBeSent", {
+		requestId: "r-long",
+		request: { url: `https://example.test/?q=${"a".repeat(5000)}`, method: "GET" },
+		type: "Fetch",
+	});
+	const read = consoleCapture.read(tabId, { limit: 10 });
+	assert.equal(read.entries.some((entry) => entry.text === "eval-ping"), true, "匿名 eval 产生的 console.log 必须正常入缓冲");
+	consoleCapture.reset(tabId);
 });

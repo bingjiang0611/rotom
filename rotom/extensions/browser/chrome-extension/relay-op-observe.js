@@ -166,10 +166,3 @@ export async function onDeterminingFilenameV1(item, suggest) {
 		answer({ filename, conflictAction: "uniquify" });
 	} catch { /* never block a download because our own bookkeeping failed */ answer(); }
 }
-
-chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-	if (!item || item.byExtensionId === chrome.runtime.id) return false;
-	// Must answer synchronously; the async work below resolves before Chrome gives up.
-	void onDeterminingFilenameV1(item, suggest);
-	return true;
-});

@@ -65,6 +65,7 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 			direction: Type.Optional(StringEnum(["up", "down"] as const)),
 			amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 100000 })),
 			force: Type.Optional(Type.Boolean({ description: "Skip the pre-dispatch occlusion check. A covered target refuses cleanly (nothing dispatched) instead of clicking whatever is on top." })),
+			humanInput: Type.Optional(Type.Boolean({ description: "Opt-in human-like motion for this call: curved approach, press dwell, typing cadence and eased wheel. Off by default; also enabled by ROTOM_BROWSER_HUMAN_INPUT=1." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(toolCallId, rawParams, signal, _onUpdate, ctx) {
@@ -81,10 +82,11 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 			} = {};
 			let stopReason: string | undefined;
 			let stoppedAt: number | undefined;
+			const callHumanInput = (rawParams as Record<string, unknown>).humanInput;
 			for (const [index, step] of batch.steps.entries()) {
 				let details: Record<string, unknown>;
 				try {
-					const result = await executeBrowserInteractionV1(pi, runtime, `${toolCallId}:${index + 1}`, { operation: "execute", ...(batch.tabName === undefined ? {} : { tabName: batch.tabName }), ...step }, signal, ctx);
+					const result = await executeBrowserInteractionV1(pi, runtime, `${toolCallId}:${index + 1}`, { operation: "execute", ...(batch.tabName === undefined ? {} : { tabName: batch.tabName }), ...(callHumanInput === undefined ? {} : { humanInput: callHumanInput }), ...step }, signal, ctx);
 					details = result.details as Record<string, unknown>;
 				}
 				catch (error) {

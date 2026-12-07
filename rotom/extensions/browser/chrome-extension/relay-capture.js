@@ -22,20 +22,27 @@ export function consoleTextFromRemoteObjects(args) {
 		return argument.type === "undefined" ? "undefined" : "";
 	}).filter((part) => part.length > 0).join(" ");
 }
+function safeEventUrl(value) {
+	if (typeof value !== "string" || value.length === 0) return undefined;
+	try { return safeUrl(value); }
+	catch { return undefined; }
+}
 export function consoleStackFrames(stackTrace) {
 	const frames = Array.isArray(stackTrace?.callFrames) ? stackTrace.callFrames : [];
 	return frames.slice(0, 10).map((frame) => {
 		const fn = typeof frame?.functionName === "string" && frame.functionName.length > 0 ? frame.functionName : "(anonymous)";
-		const where = typeof frame?.url === "string" && frame.url.length > 0 ? `${safeUrl(frame.url)}:${Number.isInteger(frame.lineNumber) ? frame.lineNumber + 1 : 0}` : "<anonymous>";
+		const normalizedUrl = safeEventUrl(frame?.url);
+		const where = normalizedUrl !== undefined ? `${normalizedUrl}:${Number.isInteger(frame.lineNumber) ? frame.lineNumber + 1 : 0}` : "<anonymous>";
 		return `${fn} @ ${where}`;
 	});
 }
 export function recordConsoleEvent(tabId, method, params) {
 	if (method === "Runtime.consoleAPICalled") {
+		const url = safeEventUrl(params?.stackTrace?.callFrames?.[0]?.url);
 		consoleCapture.append(tabId, {
 			level: consoleLevelFromTypeV1(params?.type),
 			text: consoleTextFromRemoteObjects(params?.args),
-			...(typeof params?.stackTrace?.callFrames?.[0]?.url === "string" ? { url: safeUrl(params.stackTrace.callFrames[0].url) } : {}),
+			...(url !== undefined ? { url } : {}),
 			...(Number.isInteger(params?.stackTrace?.callFrames?.[0]?.lineNumber) ? { lineNumber: params.stackTrace.callFrames[0].lineNumber + 1 } : {}),
 			at: Number.isFinite(params?.timestamp) ? params.timestamp : Date.now(),
 			source: "console",
@@ -46,10 +53,11 @@ export function recordConsoleEvent(tabId, method, params) {
 	if (method === "Runtime.exceptionThrown") {
 		const details = params?.exceptionDetails;
 		const description = typeof details?.exception?.description === "string" ? details.exception.description : typeof details?.text === "string" ? details.text : "";
+		const url = safeEventUrl(details?.url);
 		consoleCapture.append(tabId, {
 			level: "error",
 			text: description,
-			...(typeof details?.url === "string" && details.url.length > 0 ? { url: safeUrl(details.url) } : {}),
+			...(url !== undefined ? { url } : {}),
 			...(Number.isInteger(details?.lineNumber) ? { lineNumber: details.lineNumber + 1 } : {}),
 			at: Number.isFinite(details?.timestamp) ? details.timestamp : Date.now(),
 			source: "exception",
@@ -59,10 +67,11 @@ export function recordConsoleEvent(tabId, method, params) {
 	}
 	if (method === "Log.entryAdded") {
 		const entry = params?.entry;
+		const url = safeEventUrl(entry?.url);
 		consoleCapture.append(tabId, {
 			level: consoleLevelFromTypeV1(entry?.level),
 			text: typeof entry?.text === "string" ? entry.text : "",
-			...(typeof entry?.url === "string" && entry.url.length > 0 ? { url: safeUrl(entry.url) } : {}),
+			...(url !== undefined ? { url } : {}),
 			...(Number.isInteger(entry?.lineNumber) ? { lineNumber: entry.lineNumber + 1 } : {}),
 			at: Number.isFinite(entry?.timestamp) ? entry.timestamp : Date.now(),
 			source: typeof entry?.source === "string" ? entry.source : "log",
@@ -88,7 +97,7 @@ export function recordNetworkEvent(tabId, method, params) {
 		if (typeof params?.requestId === "string" && Number.isFinite(params?.timestamp)) networkStartTimestamps.set(params.requestId, params.timestamp);
 		const entry = networkCapture.started(tabId, {
 			requestId: params?.requestId,
-			url: typeof params?.request?.url === "string" ? safeUrl(params.request.url) : "",
+			url: safeEventUrl(params?.request?.url) ?? "",
 			method: params?.request?.method,
 			resourceType: params?.type,
 			at: Date.now(),

@@ -32,7 +32,12 @@ test("browser relay：prompt/schema 合同与预算保持稳定", async () => {
 		// not a second open operation, so it is one clause in the existing open line.
 		// +149 bytes for the pre-dispatch hit-test rule: a refusal the model cannot explain
 		// would read as a broken click, and `force` is the only way past it.
-		assert.ok(browserGuidelineBytes <= 3_990, `Browser guideline budget regressed: ${browserGuidelineBytes}`);
+		// +259 bytes (2026-12-04) for `request_human`: without it the model cannot tell that
+		// `continue` is a decision rather than proof the page moved on, and would treat the
+		// card as a click it performed itself. +204 bytes (2026-12-04) for the three
+		// `snapshot_visible` extras: a narrowed read that hides its omissions, or a delta
+		// reported without a baseline, would each be read as a complete page.
+		assert.ok(browserGuidelineBytes <= 4_455, `Browser guideline budget regressed: ${browserGuidelineBytes}`);
 		// The `placement` enum adds 71 schema bytes (T6) without a second parameter.
 		// `navigate` (T12) adds one operation value plus `history: back|forward|reload`,
 		// and widens the `url` line to say it also serves navigate: +138 bytes, still far
@@ -50,7 +55,15 @@ test("browser relay：prompt/schema 合同与预算保持稳定", async () => {
 		// `force` adds one boolean to the single call and to the repeated batch step schema
 		// (+235 bytes): the escape hatch from the hit-test must be documented where it is
 		// accepted, not in prose.
-		assert.ok(browserSchemaBytes <= 7_200, `Browser schema budget regressed: ${browserSchemaBytes}`);
+		// `request_human` adds one operation value plus `reason`: +140 bytes (2026-12-04),
+		// measured 7 340. The reason line is what makes the card explainable; without it the
+		// model can only say "please confirm", which is useless on a payment page.
+		// `scope`/`diff`/`context` (2026-12-04) add three optional parameters with their
+		// own descriptions: +482 bytes, measured 7 842. They are three questions a large
+		// page raises, and each one changes what the answer means. `humanInput` (2026-12-04)
+		// adds one optional boolean: +211 bytes, measured 8 053. Without it the model cannot
+		// know that its own clicks can be made to look like a person's, or that it costs time.
+		assert.ok(browserSchemaBytes <= 8_053, `Browser schema budget regressed: ${browserSchemaBytes}`);
 		// `action` is no longer schema-required because `actions` can replace it; the local
 		// check rejects a call that carries neither (covered below).
 		assert.equal(interact.parameters.properties.action.type, "string");

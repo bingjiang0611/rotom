@@ -15,6 +15,26 @@ test("missing local Relay socket is typed pre-dispatch unavailability", async ()
 	});
 });
 
+test("connect without explicit socketPath resolves platform default path instead of throwing ReferenceError", async () => {
+	const previousHome = process.env.HOME;
+	const previousXdg = process.env.XDG_RUNTIME_DIR;
+	const isolated = `/tmp/r-${process.pid}`;
+	process.env.HOME = isolated;
+	process.env.XDG_RUNTIME_DIR = isolated;
+	try {
+		await assert.rejects(BrowserRelayClientV1.connect({ sessionId: "default-path" }), (error: Error) => {
+			assert.ok(error instanceof BrowserRelayUnavailableErrorV1, `expected BrowserRelayUnavailableErrorV1, got ${error?.name}: ${error?.message}`);
+			assert.equal((error.cause as NodeJS.ErrnoException).code, "ENOENT");
+			return true;
+		});
+	} finally {
+		if (previousHome === undefined) delete process.env.HOME;
+		else process.env.HOME = previousHome;
+		if (previousXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
+		else process.env.XDG_RUNTIME_DIR = previousXdg;
+	}
+});
+
 test("unavailability diagnostics only expose allowlisted connection metadata", () => {
 	const cause = Object.assign(new Error("private socket path and arbitrary error body"), { code: "ECONNREFUSED" });
 	const error = new BrowserRelayUnavailableErrorV1(cause);
@@ -38,7 +58,7 @@ test("relay client 绑定 session/generation 并拒绝错误 response", async (t
 					socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: false, error: `password=fixture\u0000${"x".repeat(2_000)}` })}\n`);
 					continue;
 				}
-				const result = request.operation === "hello" ? { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] } : { operation: request.operation };
+				const result = request.operation === "hello" ? { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 26, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] } : { operation: request.operation };
 				socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true, result })}\n`);
 			}
 		});
@@ -76,7 +96,7 @@ test("relay client hello 携带 browser principal，并从环境变量解析子 
 				const request = JSON.parse(line);
 				if (request.operation === "hello") hellos.push(request.payload);
 				// `echoFields: false` models an extension that predates principals.
-				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23,
+				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 26,
 					nonce: request.payload.nonce,
 					...(echoFields ? { agentId: reportedPrincipal?.agentId ?? request.payload.agentId, rootSessionId: reportedPrincipal?.rootSessionId ?? request.payload.rootSessionId } : {}),
 					capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] };
@@ -152,7 +172,7 @@ test("client 只对 transfer 要求 cross-agent-transfer 能力，旧扩展仍�
 				const newline = buffer.indexOf("\n"); if (newline < 0) break;
 				const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1); if (!line) continue;
 				const request = JSON.parse(line);
-				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", ...extraCapabilities] };
+				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 26, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", ...extraCapabilities] };
 				socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true, result })}\n`);
 			}
 		});
@@ -189,7 +209,7 @@ test("relay client 遇到 protocol 14 busy 时明确要求重载而不等待接�
 					socket.end(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: false, error: "browser relay busy; another operation is active" })}\n`);
 					continue;
 				}
-				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 23, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] };
+				const result = { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 26, nonce: request.payload.nonce, capabilities: ["virtualized-frame-scroll", "multi-client-multiplex", "coordinate-click", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query"] };
 				socket.write(`${JSON.stringify({ schemaVersion: 1, kind: "response", id: request.id, sessionId: request.sessionId, generation: request.generation, ok: true, result })}\n`);
 			}
 		});

@@ -14,9 +14,10 @@ export async function worker(t, pendingMethod) {
 		debugger: { onEvent: event(), onDetach: event(), async getTargets() { return [{ tabId: 1, id: "target", type: "page", attached: false, url: "https://example.test" }]; }, async attach() {}, async detach() { calls.push("detach"); }, async sendCommand(_target, method) { calls.push(method); if (method === pendingMethod) { entered.resolve(); return release.promise; } return {}; } },
 		tabs: { onRemoved: event(), onUpdated: event(), onCreated: event(), onActivated: event(), async get() { return { id: 1, status: "complete" }; }, async remove() { calls.push("remove"); } },
 		windows: { onFocusChanged: event() }, tabGroups: {}, storage: { session: { async set() {} } },
-		// T22 wires a top-level downloads listener; the fake needs the API to exist.
-		downloads: { onDeterminingFilename: event(), async search() { return []; }, async cancel() {} },
-		alarms: { onAlarm: event() }, runtime: { onStartup: event(), onInstalled: event() }, action: { onClicked: event() },
+		// T22 wires a top-level downloads listener; Chrome MV3 enforces maxListeners=1 on
+		// onDeterminingFilename and throws synchronously if registered twice (Status code: 15).
+		downloads: { onDeterminingFilename: (() => { let count = 0; return { addListener() { count += 1; if (count > 1) throw new Error("Too many listeners for downloads.onDeterminingFilename"); }, removeListener() { count = Math.max(0, count - 1); } }; })(), async search() { return []; }, async cancel() {} },
+		alarms: { onAlarm: event() }, runtime: { onStartup: event(), onInstalled: event() }, action: { onClicked: event(), setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
 	};
 	globalThis.chrome = api;
 	t.after(() => { delete globalThis.chrome; });

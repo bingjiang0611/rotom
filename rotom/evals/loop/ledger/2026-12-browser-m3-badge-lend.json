@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-browser-m3-badge-lend",
+		"date": "2026-12-04",
+		"title": "Say on the toolbar what the relay is doing, and lend or reclaim a tab in one click",
+		"hypothesis": "A borrowed tab has to be visibly borrowed. Without an icon that says whether the relay is connected, busy or waiting for a person, the only signal is a tool result inside the chat, and a second person looking at the browser has none. The same click should also be the way in and the way out, so lending a tab never needs a chat round trip.",
+		"change": "mechanism",
+		"measurement": "L1 only: browser suite 428/428 (`--test-concurrency=1`), including new `action-badge.test.mjs` (8: badge precedence WAIT > RUN > ON with no badge when unlinked, the lendable-URL matrix including chrome/extension/devtools/about/file/data/view-source and both Web Store forms, the click-outcome titles that explain a refusal, a click while unlinked connecting without touching any tab, a full lend-then-reclaim cycle on the real worker graph that detaches the debugger and ungroups the tab, a reclaim that cancels a pending human wait, and the three badge writes with an empty badge when unlinked); `pack-chrome-extension.test.mjs` 5/5; `rotom/bin/check-personal` exit 0 (99/99, deterministicGate PASS; one unrelated macOS TCC witness timed out once and passed standalone 9/9); `evals` `check:quality` 40/40 and `typecheck` clean; `git diff --check` clean. No L2/L3: no icon was ever clicked in a real Chrome, so whether Chrome repaints the badge while the worker sleeps is unverified.",
+		"result": "The toolbar now shows exactly one state: `WAIT` while a human wait or a recording is pending, `RUN` while any relay request is in flight, `ON` when the native host is connected, and nothing when it is not, with a title that says what a click will do. A click connects when unlinked; when linked it lends the active tab to the active main session through the existing adoption path (same quota, group placement and rollback, no second claim path) or, if that session already holds the tab, reclaims it — which first cancels any pending wait on that tab (the waiter reports `cancelled`), then detaches the debugger, restores discard protection and moves the tab out of the agent's group. Internal pages and the Web Store are refused with a reason in the title. The wait registry is a neutral module so the badge and the reclaim path never import each other's cycles. Manifest 0.18.0; the relay protocol revision is unchanged because nothing new crosses the host boundary. Known limitations: the badge is refreshed on state change only, so a service worker that sleeps mid-wait may show a stale icon until Chrome wakes it; lending a tab with an unsaved form or a live dialog is not refused (the person chose the tab); and the click cannot be undone from the icon once the session has started writing to that tab.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]

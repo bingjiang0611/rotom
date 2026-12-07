@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-browser-m3-demonstrate",
+		"date": "2026-12-04",
+		"title": "Record what a person does in the tab and return it as reusable steps",
+		"hypothesis": "When a page only works after a person clicks through it, an agent that watches the result learns the target but not the procedure: it sees the destination, not the route. Recording the person's own clicks, typing and selects turns 'do what I just did' into replayable steps with a stable way to find each element. The recording must never carry a password or a one-time code, and it must end when the person says it ends.",
+		"change": "mechanism",
+		"measurement": "L1 only: browser suite 407/407 (`--test-concurrency=1`), including new `demonstrate.test.mjs` (8: wait clamps, typing merged into one step, cross-frame ordering, the sensitive-field pattern against password/OTP/2FA/PIN and against ordinary fields like `email` and `pinata`, a real capture-phase recording of a password field and a button with the plaintext proven absent from the JSON, checkbox/select/change handling, listeners fully removed after the dump, self-contained injected expression) and `demonstrate-relay.test.mjs` (6: steps returned with card and recorder cleaned up, cancel returns no steps, navigation re-installs and records the navigation itself, non-http(s) refusal before any CDP command, page-supplied step validation including a redacted step that smuggled a value, truncation flag at the step cap); `pack-chrome-extension.test.mjs` 5/5; `rotom/bin/check-personal` exit 0 (deterministicGate PASS); `evals` `check:quality` 40/40 and `typecheck` clean; `git diff --check` clean. No L2/L3: no recorder ever ran in a real Chrome, and no real person pressed the card.",
+		"result": "`browser_devtools` gains `demonstrate` (`waitMs` 5 s–600 s, `reason` ≤280). It reuses the human intervention card as start/stop control, injects a capture-phase recorder into each frame's isolated world, and returns steps in DOM order with role/name/selector plus the value for inputs. Typing is merged per element; click carries no value; navigate carries only an http(s) URL; `type=\"password\"` and OTP/2FA/PIN-like fields emit `{redacted: true}` with no value at all. Cancel and timeout return no steps, the client re-validates every step (action allowlist, length bounds, redaction wins over a value), and `truncated` is computed client-side so a list clipped at 100 steps cannot read as a complete procedure. The wait takes its own deadline (waitMs + 6 s) instead of the 30 s devtools bound, and the card's own budget is the remaining time. Relay hello revision 25 + `demonstration-recording`; manifest 0.16.0. Known limitation: a navigation destroys the document holding the recorder's buffer, so steps recorded before a navigation are lost; the navigation itself is still reported and recording continues on the new document. Frame-level recording of sub-frames is untested on a real page, and the sensitive-field pattern is a name heuristic, not a proof.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]

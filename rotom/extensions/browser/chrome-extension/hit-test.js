@@ -102,3 +102,26 @@ export function hitTestRefusalForTargetStateV1(state) {
 	if (state?.disabled !== true) return undefined;
 	return "interaction target is disabled; nothing was dispatched. Remove the disabled condition or pass force: true to dispatch anyway.";
 }
+
+/**
+ * Page-side containment probe (`this` is the target element, `hit` is the node at the click
+ * point). Walks `parentNode` and shadow hosts (`getRootNode().host`), so `<button><span>`
+ * and shadow children work without relying on CDP's optional `parentId`.
+ */
+export function domRelationToHitV1(hit) {
+	if (!this || !hit) return "unrelated";
+	if (this === hit) return "self";
+	const containsCrossShadow = (ancestor, candidate) => {
+		let current = candidate;
+		for (let depth = 0; depth < 64 && current; depth += 1) {
+			if (current === ancestor) return true;
+			if (current.parentNode) { current = current.parentNode; continue; }
+			const root = typeof current.getRootNode === "function" ? current.getRootNode() : null;
+			current = root && root.host ? root.host : null;
+		}
+		return false;
+	};
+	if (containsCrossShadow(this, hit)) return "descendant";
+	if (containsCrossShadow(hit, this)) return "ancestor";
+	return "unrelated";
+}

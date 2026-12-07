@@ -1,6 +1,7 @@
 // // Accessibility/rendered-text observation and the bounded interaction readback.
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
 import { layoutRectsFromSnapshotV1, rankObservationCandidatesV1, viewportFromLayoutMetricsV1 } from "./observation-ranking.js";
+import { OBSERVATION_CONTEXT_MAX_V1, OBSERVATION_SCOPES_V1, OBSERVATION_SCOPE_SELECTOR_V1, contextWindowV1, mainScopePlanV1, observationDiffV1, scopedObservationCoverageV1 } from "./observation-scope.js";
 import { operationChrome } from "./operation-chrome.js";
 import { MAX_PAGE_ALERTS, collectPageAlerts, pageAlertNodes } from "./page-alerts.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
@@ -25,7 +26,7 @@ export function axStates(node) {
 	}
 	return result;
 }
-export function observationValue(name, item, tab, nodes, truncated, coverage = {}, visibilityState, ranking) {
+export function observationValue(name, item, tab, nodes, truncated, coverage = {}, visibilityState, ranking, diff) {
 	const observationEpoch = invalidateCoordinateObservation(item);
 	return {
 		schemaVersion: 1,
@@ -45,6 +46,7 @@ export function observationValue(name, item, tab, nodes, truncated, coverage = {
 		...(visibilityState === undefined ? {} : { visibilityState }),
 		...(Number.isSafeInteger(coverage.scanSteps) ? { scanSteps: coverage.scanSteps } : {}),
 		...(Number.isSafeInteger(coverage.scannedContainers) ? { scannedContainers: coverage.scannedContainers } : {}),
+		...(diff === undefined ? {} : { diff }),
 		...(Number.isSafeInteger(coverage.scrolledContainers) ? { scrolledContainers: coverage.scrolledContainers } : {}),
 	};
 }
@@ -66,8 +68,9 @@ export async function scopedEvaluations(item, expression, deadlineMs, assertOper
 	assertOperation();
 	return results.filter((entry) => entry !== undefined);
 }
-export async function renderedTextSources(item, assertOperation) {
-	const evaluated = await scopedEvaluations(item, `(${collectRenderedText.toString()})()`, 2_500, assertOperation);
+export async function renderedTextSources(item, assertOperation, scopeSelector) {
+	const call = scopeSelector === undefined ? `(${collectRenderedText.toString()})()` : `(${collectRenderedText.toString()})(window, ${JSON.stringify(scopeSelector)})`;
+	const evaluated = await scopedEvaluations(item, call, 2_500, assertOperation);
 	return {
 		sources: evaluated.filter((entry) => typeof entry.value === "string" && entry.value).map((entry) => ({ scopeId: entry.scopeId, text: entry.value })),
 		incomplete: evaluated.length !== 1 + childSessionEntries(item.tabId).length || evaluated.some((entry) => typeof entry.value !== "string"),
@@ -109,6 +112,11 @@ export async function observation(name, item, assertOperation, payload = {}) {
 		query[key] = payload[key];
 	}
 	const filtered = query.text !== undefined || query.role !== undefined;
+	const scope = OBSERVATION_SCOPES_V1.includes(payload.scope) ? payload.scope : undefined;
+	if (payload.scope !== undefined && scope === undefined) throw new Error("snapshot scope invalid");
+	const context = Number.isSafeInteger(payload.context) && payload.context >= 1 && payload.context <= OBSERVATION_CONTEXT_MAX_V1 ? payload.context : undefined;
+	if (payload.context !== undefined && context === undefined) throw new Error("snapshot context invalid");
+	if (payload.diff !== undefined && typeof payload.diff !== "boolean") throw new Error("snapshot diff invalid");
 	const needle = query.text?.toLowerCase();
 	const matches = (role, name) => (query.role === undefined || query.role === role) && (needle === undefined || name.toLowerCase().includes(needle));
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
@@ -130,16 +138,23 @@ export async function observation(name, item, assertOperation, payload = {}) {
 		return tree.ok ? { scopeId: entry.scopeId, nodes: Array.isArray(tree.value?.nodes) ? tree.value.nodes : [], incomplete: !Array.isArray(tree.value?.nodes) } : undefined;
 	}));
 	const includeText = !filtered || query.role === undefined || query.role === "document-text";
+	// A narrowed read decides its region from the AX tree (the `main` role, not a CSS guess),
+	// and the text half uses the same selector so both halves cover one region.
+	const scopePlanPromise = scope === "auto" ? rootTreePromise.then((tree) => (tree.ok && Array.isArray(tree.value?.nodes) ? mainScopePlanV1(tree.value.nodes) : { applied: "none", reason: "unreadable-tree", omittedRegions: [] })) : undefined;
 	// Geometry overlaps the AX/text reads instead of following them: on a page big enough to hit
 	// the node budget, one extra round trip would otherwise be paid in full. It is speculative —
 	// the result is discarded when nothing is dropped — and every read stays bounded.
 	const geometryPromise = filtered ? undefined : observationGeometry(item, assertOperation).catch(() => undefined);
 	const [rootTree, childTrees, textSources, visibilityState] = await Promise.all([rootTreePromise, childTreesPromise,
-		includeText ? renderedTextSources(item, assertOperation) : { sources: [], incomplete: false },
+		includeText ? (scopePlanPromise === undefined ? renderedTextSources(item, assertOperation)
+			: scopePlanPromise.then((plan) => renderedTextSources(item, assertOperation, plan.applied === "main" ? OBSERVATION_SCOPE_SELECTOR_V1 : undefined)))
+			: { sources: [], incomplete: false },
 		readVisibilityState(item, assertOperation)]);
 	assertOperation();
 	const rawNodes = (rootTree.ok && Array.isArray(rootTree.value?.nodes) ? rootTree.value.nodes : []).map((node) => ({ node, scopeId: "r" }));
 	for (const child of childTrees) if (child) for (const node of child.nodes) rawNodes.push({ node, scopeId: child.scopeId });
+	const scopePlan = scopePlanPromise === undefined ? undefined : await scopePlanPromise;
+	assertOperation();
 	const nodes = [];
 	const selection = filtered ? { ...query, sourceNodes: 0, scannedAxNodes: Math.min(rawNodes.length, MAX_QUERY_AX_NODES),
 		scanTruncated: rawNodes.length > MAX_QUERY_AX_NODES || !rootTree.ok || !Array.isArray(rootTree.value?.nodes) || childTrees.some((child) => !child || child.incomplete), matchesTruncated: false } : undefined;
@@ -159,26 +174,41 @@ export async function observation(name, item, assertOperation, payload = {}) {
 		seenBackendNodeIds.add(scopedBackendNodeId);
 		accepted.push({ node, scopeId, role, name: nameValue });
 	}
+	// Narrowing drops nodes before ranking, so a busy header cannot push the main content out
+	// of the budget. Only the root document declares the region; child frames stay unscoped.
+	const inScope = scopePlan?.applied === "main" ? accepted.filter((record) => record.scopeId !== "r" || scopePlan.subtree.has(record.node.nodeId)) : accepted;
 	let ranking;
 	if (selection) {
-		for (const record of accepted) {
-			selection.sourceNodes += 1;
-			if (!matches(record.role, record.name)) continue;
-			if (nodes.length >= MAX_AX_NODES) { selection.matchesTruncated = true; continue; }
-			nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node) });
+		const matchIndexes = [];
+		for (const [index, record] of inScope.entries()) if (matches(record.role, record.name)) matchIndexes.push(index);
+		// `context` widens each match by its neighbours in AX order: a bare "Save" button tells
+		// the model nothing about the form it belongs to.
+		const window = context === undefined ? undefined : contextWindowV1(matchIndexes, inScope.length, context);
+		const emit = window === undefined ? undefined : new Set(window.indexes);
+		const matched = new Set(matchIndexes);
+		// Source count is what was searched, not what survived: the query's honesty rides on it.
+		selection.sourceNodes += inScope.length;
+		for (const [index, record] of inScope.entries()) {
+			if (window === undefined ? !matched.has(index) : !emit.has(index)) continue;
+			const isContext = window !== undefined && !matched.has(index);
+			if (!isContext) {
+				if (nodes.length >= MAX_AX_NODES) { selection.matchesTruncated = true; continue; }
+			} else if (nodes.length >= MAX_AX_NODES) { selection.contextTruncated = true; continue; }
+			nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node), ...(isContext ? { context: true } : {}) });
 		}
+		if (window !== undefined) selection.context = { requested: context, emitted: window.expanded, ...(window.truncated || selection.contextTruncated === true ? { truncated: true } : {}) };
 	} else {
 		// Rank before limiting: same 600-node budget, but the viewport and the active surface
 		// are emitted first instead of whatever happens to come first in AX order. Geometry
 		// runs speculatively in parallel above and is only applied when the budget drops nodes.
-		if (accepted.length <= MAX_AX_NODES) {
-			for (const record of accepted) {
+		if (inScope.length <= MAX_AX_NODES) {
+			for (const record of inScope) {
 				nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node) });
 			}
 		} else {
 			const geometry = await geometryPromise;
 			assertOperation();
-			const ranked = rankObservationCandidatesV1(accepted, geometry);
+			const ranked = rankObservationCandidatesV1(inScope, geometry);
 			for (const { record } of ranked.candidates.slice(0, MAX_AX_NODES)) {
 				nodes.push({ ref: formatScopedAxRef(item.documentGeneration, record.scopeId, record.node.backendDOMNodeId), role: record.role, name: record.name, states: axStates(record.node) });
 			}
@@ -188,12 +218,41 @@ export async function observation(name, item, assertOperation, payload = {}) {
 	const text = renderedTextNodes(item, textSources.sources, MAX_TEXT_NODES);
 	nodes.push(...(filtered ? text.nodes.filter((node) => matches(node.role, node.name)) : text.nodes));
 	item.lastObservationNodes = nodes;
+	const diff = observationDelta(item, nodes, payload);
 	if (selection) {
 		selection.sourceNodes += text.nodes.length;
 		selection.scanTruncated ||= text.truncated || textSources.incomplete;
-		return { ...observationValue(name, item, tab, nodes, selection.scanTruncated || selection.matchesTruncated), selection };
+		if (scopePlan?.applied === "main") selection.scope = { requested: "auto", applied: "main", omittedRegions: scopePlan.omittedRegions };
+		else if (scope === "auto") selection.scope = { requested: "auto", applied: "none", reason: scopePlan?.reason ?? "unreadable-tree" };
+		return { ...observationValue(name, item, tab, nodes, selection.scanTruncated || selection.matchesTruncated, {}, undefined, ranking, diff), selection };
 	}
-	return observationValue(name, item, tab, nodes, (rawNodes.length > MAX_AX_NODES) || text.truncated || !rootTree.ok, {}, visibilityState, ranking);
+	const coverage = scopePlan === undefined ? {} : scopedObservationCoverageV1(scopePlan, {});
+	const observation = observationValue(name, item, tab, nodes, (rawNodes.length > MAX_AX_NODES) || text.truncated || !rootTree.ok, coverage, visibilityState, ranking, diff);
+	if (scopePlan !== undefined) {
+		const applied = scopePlan.applied === "main" ? { requested: "auto", applied: "main", omittedRegions: scopePlan.omittedRegions } : { requested: "auto", applied: "none", reason: scopePlan.reason ?? "unreadable-tree" };
+		return { ...observation, scope: applied };
+	}
+	return observation;
+}
+
+/**
+ * Delta against the previous full read of this document, and the new baseline.
+ *
+ * The baseline is only replaced by an unfiltered read: a narrowed query is not what the model
+ * would compare against, and letting it overwrite the baseline would make the next delta report
+ * a whole page as "added". A changed `documentGeneration` means the old baseline describes a
+ * document that no longer exists, so it is discarded instead of reported as removal.
+ */
+function observationDelta(item, nodes, payload) {
+	const unfiltered = payload.text === undefined && payload.role === undefined;
+	const baseline = item.observationBaseline;
+	const sameDocument = baseline !== undefined && baseline.documentGeneration === item.documentGeneration;
+	const diff = payload.diff !== true ? undefined
+		: sameDocument ? { baseline: "previous", ...observationDiffV1(baseline.nodes, nodes) }
+		: { baseline: "fresh", added: [], removed: [], changed: [], truncated: false };
+	// A filtered read is not the view the next delta should compare against.
+	if (unfiltered) item.observationBaseline = { documentGeneration: item.documentGeneration, nodes };
+	return diff;
 }
 export async function interactionReadback(name, item, assertOperation) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);

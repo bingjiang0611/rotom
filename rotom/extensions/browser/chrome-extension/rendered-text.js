@@ -1,4 +1,4 @@
-export function collectRenderedText(rootWindow = window) {
+export function collectRenderedText(rootWindow = window, scopeSelector) {
 	const documents = new Set();
 	const parts = [];
 	const visit = (candidate) => {
@@ -6,7 +6,13 @@ export function collectRenderedText(rootWindow = window) {
 		try { document = candidate.document; } catch { return; }
 		if (!document || documents.has(document)) return;
 		documents.add(document);
-		const text = typeof document.body?.innerText === "string" ? document.body.innerText.trim() : "";
+		// A narrowed read must take its text from the same region as its nodes, otherwise the
+		// omitted header/footer copy comes back through the text half of the observation.
+		let root = document.body;
+		if (typeof scopeSelector === "string") {
+			try { root = document.querySelector(scopeSelector) ?? document.body; } catch { root = document.body; }
+		}
+		const text = typeof root?.innerText === "string" ? root.innerText.trim() : "";
 		if (text) parts.push(text);
 		let length = 0;
 		try { length = candidate.frames.length; } catch { return; }

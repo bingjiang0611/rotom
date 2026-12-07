@@ -18,11 +18,24 @@ export function relayOperationDeadlineMs(operation, payload) {
 	if (operation === "recover") return RECOVER_OPERATION_DEADLINE_MS;
 	if (operation === "read_full") return FULL_READ_OPERATION_DEADLINE_MS;
 	// evaluate: page enable + isolated world + a 12 s bound on the expression itself.
-	if (operation === "devtools") return 30_000;
+	if (operation === "devtools") {
+		// `demonstrate` waits for a person, so it carries the person's own budget instead of
+		// the 30 s an evaluate needs; every other devtools sub-operation keeps that bound.
+		if (payload?.devtools === "demonstrate") {
+			const requested = Number.isInteger(payload?.waitMs) && payload.waitMs >= 0 && payload.waitMs <= 600_000 ? payload.waitMs : 120_000;
+			return Math.min(Math.max(requested, 5_000), 600_000) + 6_000;
+		}
+		return 30_000;
+	}
 	if (operation === "navigate") {
 		// A navigation waits for `complete`, so it carries the same bound as `wait`.
 		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 300_000 ? payload.timeoutMs : 30_000;
 		return requested + 500;
+	}
+	if (operation === "request_human") {
+		// The human's own budget is the bulk of it; the margin covers card install and cleanup.
+		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 600_000 ? payload.timeoutMs : 120_000;
+		return Math.min(Math.max(requested, 1_000), 600_000) + 6_000;
 	}
 	if (operation === "wait") {
 		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 300_000 ? payload.timeoutMs : 30_000;

@@ -129,3 +129,47 @@ test("browser relay：交互、重试边界与坐标动作保持 observation-bou
 		await fixture.cleanup();
 	}
 });
+
+test("browser_interact：humanInput 与 ROTOM_BROWSER_HUMAN_INPUT 透传到 relay，且显式 false 优先", async () => {
+	const fixture = await createBrowserIntegrationFixture();
+	const { ctx, tool, interact, calls } = fixture;
+	const previousEnv = process.env.ROTOM_BROWSER_HUMAN_INPUT;
+	delete process.env.ROTOM_BROWSER_HUMAN_INPUT;
+	try {
+		await tool.execute("hi-open", { operation: "open", tabName: "docs", url: "https://example.test/form", limit: 10 }, undefined, undefined, ctx);
+		const lastInteract = () => calls.filter((call) => call.operation === "interact").at(-1)?.payload;
+
+		await interact.execute("hi-default", { operation: "execute", tabName: "docs", action: "click", targetRef: "ax_1_2" }, undefined, undefined, ctx);
+		assert.equal(lastInteract()?.humanInput, undefined, "默认关闭，不向 relay 发送 humanInput");
+
+		await interact.execute("hi-param-true", { operation: "execute", tabName: "docs", action: "click", targetRef: "ax_1_2", humanInput: true }, undefined, undefined, ctx);
+		assert.equal(lastInteract()?.humanInput, true, "显式 humanInput: true 必须透传到 relay payload");
+
+		process.env.ROTOM_BROWSER_HUMAN_INPUT = "1";
+		await interact.execute("hi-env-on", { operation: "execute", tabName: "docs", action: "click", targetRef: "ax_1_2" }, undefined, undefined, ctx);
+		assert.equal(lastInteract()?.humanInput, true, "ROTOM_BROWSER_HUMAN_INPUT=1 必须在宿主机侧解析并透传给 Chrome SW");
+
+		await interact.execute("hi-param-false", { operation: "execute", tabName: "docs", action: "click", targetRef: "ax_1_2", humanInput: false }, undefined, undefined, ctx);
+		assert.equal(lastInteract()?.humanInput, undefined, "显式 humanInput: false 必须覆盖环境变量");
+
+		delete process.env.ROTOM_BROWSER_HUMAN_INPUT;
+		const beforeBatch = calls.filter((call) => call.operation === "interact").length;
+		await interact.execute("hi-batch", {
+			operation: "execute",
+			tabName: "docs",
+			humanInput: true,
+			actions: [
+				{ action: "click", targetRef: "ax_1_2" },
+				{ action: "type", targetRef: "ax_1_1", text: "ok" },
+			],
+		}, undefined, undefined, ctx);
+		const batchPayloads = calls.filter((call) => call.operation === "interact").slice(beforeBatch).map((call) => call.payload.humanInput);
+		assert.deepEqual(batchPayloads, [true, true], "顶层 humanInput: true 必须透传到批量动作的每一步");
+
+		await assert.rejects(() => interact.execute("hi-bad", { operation: "execute", tabName: "docs", action: "click", targetRef: "ax_1_2", humanInput: "yes" as unknown as boolean }, undefined, undefined, ctx), /humanInput 必须是布尔值/u);
+	} finally {
+		if (previousEnv === undefined) delete process.env.ROTOM_BROWSER_HUMAN_INPUT;
+		else process.env.ROTOM_BROWSER_HUMAN_INPUT = previousEnv;
+		await fixture.cleanup();
+	}
+});

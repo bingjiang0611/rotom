@@ -1,9 +1,13 @@
 import { safeString, safeTabName, safeInteger, safeAgentId, browserResult, record, validateDiscoveredTabs, safeDisplayUrl, targetTab, publicTabs, validateTabs, screenshotResult } from "./tool-results.ts";
 import { BROWSER_INSPECT_OPERATIONS_V1, BROWSER_NETWORK_DEFAULT_LIMIT_V1, BROWSER_CONSOLE_DEFAULT_LIMIT_V1, BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_NAVIGATE_HISTORY_V1, canonicalBrowserUrlV1, BROWSER_OPEN_PLACEMENTS_V1, browserOriginV1, BROWSER_RELAY_TRANSFER_CAPABILITY_V1, browserChallengeWaitMsV1 } from "./browser-relay.ts";
-import { dialogBlockingV1, sanitizeBrowserAftermathV1, sanitizeBrowserObservationV1, sanitizeBrowserChallengeV1 } from "./browser-relay-sanitize.ts";
+import { dialogBlockingV1 } from "./browser-relay-sanitize.ts";
+import { makeSnapshotResultV1, readOutcomeV1 } from "./inspect-results.ts";
+import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
+import { requestHumanV1 } from "./inspect-human.ts";
 import { validateBrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
 import { leaseOriginV1 } from "./browser-lease.ts";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
+import { BROWSER_OBSERVATION_SCOPE_CAPABILITY_V1, observationQueryV1, snapshotExtrasV1 } from "./observation-scope.ts";
 import { policyOriginV1 } from "./browser-policy.ts";
 import { validateBrowserConsoleV1, validateBrowserNetworkV1, validateBrowserDownloadsV1 } from "./capture-results.ts";
 import type { BrowserRuntimeV1 } from "./browser-runtime.ts";
@@ -18,8 +22,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		throw new Error("browser_inspect operation 无效");
 	const tabName = params.tabName === undefined ? undefined : safeTabName(params.tabName);
 	const limit = params.limit === undefined ? Number.MAX_SAFE_INTEGER : safeInteger(params.limit, "limit", 1, Number.MAX_SAFE_INTEGER);
-	const text = params.text === undefined ? undefined : safeString(params.text, "text", 256);
-	const role = params.role === undefined ? undefined : safeString(params.role, "role", 128);
+	const { text, role, filtered } = observationQueryV1(params);
 	// console takes its own bounded filters; reject them locally so a bad value
 	// never becomes a dispatched request.
 	const consoleLevel = params.level === undefined ? undefined : safeString(params.level, "level", 16);
@@ -58,7 +61,7 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 	}
 	else if (consoleLevel !== undefined || consolePattern !== undefined || consoleSinceCursor !== undefined || params.failedOnly !== undefined || networkResourceType !== undefined)
 		throw new Error("level/pattern/sinceCursor/failedOnly/resourceType 仅允许 console 或 network");
-	const filtered = text !== undefined || role !== undefined;
+	// text/role only belong to a first `snapshot_visible`: a cursor already fixed the result set.
 	if (filtered && (operation !== "snapshot_visible" || params.cursor !== undefined))
 		throw new Error("text/role 仅允许首次 snapshot_visible；cursor 已固定查询结果，请勿重复过滤");
 	// Invalid local input must neither contact Relay nor grant fallback permission.
@@ -89,33 +92,8 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		return browserResult(blocked ?? value);
 	};
 	// Cursor mutation and result construction share one synchronous publication boundary.
-	const snapshotResult = (value: unknown, limit: number, cursor?: string, challenge?: ReturnType<typeof sanitizeBrowserChallengeV1>, aftermath?: ReturnType<typeof sanitizeBrowserAftermathV1>) => {
-		assertOwner();
-		const blocked = dialogBlockingV1(value);
-		if (blocked)
-			return browserResult(blocked);
-		// Explicit reads can be paginated; never assume their omitted pages
-		// reached the model. Start the next interaction with a full readback.
-		textBaselines.clear();
-		// `undefined` is the cursor continuation: no fresh observation by design.
-		const page = makeSnapshotPage(value === undefined ? undefined : sanitizeBrowserObservationV1(value), limit, cursor);
-		return browserResult({ ...page, ...(challenge === undefined ? {} : { challenge }), ...(aftermath === undefined ? {} : { aftermath }) });
-	};
-	// A suspended tab refuses before dispatching, so a refusal can arrive in place of
-	// any observation. Narrowing here keeps every caller honest: it either gets a
-	// validated observation or the structured refusal, never a schema error.
-	const readOutcome = (value: unknown) => {
-		const blocked = dialogBlockingV1(value);
-		if (blocked !== undefined)
-			return { blocked };
-		// A challenge report rides on the same response; it is a separate claim about the
-		// page and is validated on its own so a malformed one cannot hide the observation.
-		return {
-			observation: sanitizeBrowserObservationV1(value),
-			challenge: sanitizeBrowserChallengeV1(record(value) ? value.challenge : undefined),
-			aftermath: sanitizeBrowserAftermathV1(record(value) ? value.aftermath : undefined),
-		};
-	};
+	const snapshotResult = makeSnapshotResultV1({ assertOwner, clearBaselines: () => textBaselines.clear(), makeSnapshotPage });
+	const readOutcome = readOutcomeV1;
 	// The wait budget is a client concern (env), sent once per document-changing request.
 	const challengeWaitMs = browserChallengeWaitMsV1();
 	if (["recover", "close", "handoff"].includes(operation))
@@ -181,6 +159,8 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 			authorizedOrigins.add(leaseOriginV1(navigateUrl) ?? "");
 		return snapshotResult(moved.observation, limit, undefined, moved.challenge, moved.aftermath);
 	}
+	if (operation === "request_human")
+		return requestHumanV1({ relayClient, tabName, params, signal, boundedResult, clearTextBaselines: () => textBaselines.clear() });
 	if (operation === "discover") {
 		const discovered = validateDiscoveredTabs(await relayClient.request("discover", {}, { signal }));
 		return boundedResult({ kind: "discovered-tabs", tabs: discovered.tabs.map((tab) => ({ ...tab, url: safeDisplayUrl(tab.url), origin: browserOriginV1(tab.url) })) });
@@ -285,7 +265,12 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 	}
 	if (operation === "snapshot_visible") {
 		const query = { ...(text !== undefined ? { text } : {}), ...(role !== undefined ? { role } : {}) };
-		const outcome = readOutcome(await relayClient.request("snapshot", { tabName, ...query }, { signal }));
+		const extras = snapshotExtrasV1(params as Record<string, unknown>, filtered, operation);
+		if (extras.scope !== undefined || extras.diff !== undefined || extras.context !== undefined)
+			relayClient.requireCapability(BROWSER_OBSERVATION_SCOPE_CAPABILITY_V1, "browser relay 不支持 scope/diff/context；请在 chrome://extensions 重载 Rotom Browser Relay");
+		if (extras.context !== undefined && params.cursor !== undefined)
+			throw new Error("context 只用于首次 snapshot_visible；cursor 已固定这次查询的节点");
+		const outcome = readOutcome(await relayClient.request("snapshot", { tabName, ...query, ...extras }, { signal }));
 		if ("blocked" in outcome)
 			return boundedResult(outcome.blocked);
 		// Never silently fall back to filtering an already-truncated snapshot.

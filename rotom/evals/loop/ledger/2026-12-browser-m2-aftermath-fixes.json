@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-04-browser-m2-aftermath-fixes",
+		"date": "2026-12-04",
+		"title": "Fix aftermath status lookup, cross-URL redirect counting and popup adoption failure handling",
+		"hypothesis": "The first M2 aftermath commit made three mistakes that only show up against a real page: the document status probe switched to the popup tab when a popup was adopted (the popup's network buffer knows nothing about the opener's URL), redirects were counted after filtering by the final URL so every earlier hop was dropped, and popup adoption could still throw or leave half-registered state, which would turn a completed write into `unknown`. Adoption also ran under a session read lock, so two concurrent interactions could allocate the same popup name.",
+		"change": "mechanism",
+		"measurement": "L1 only: browser suite 371/371 (`--test-concurrency=1`), including new `popup-adoption.test.mjs` (7 cases against the real worker module graph with a fake Chrome: main-agent naming, lease refusal, quota refusal, group/attach rollback, cancellation, concurrent naming, network status from the acting tab) and 3 new cases in `aftermath.test.mjs` plus 1 in `aftermath-v1.test.ts`; `pack-chrome-extension.test.mjs` 5/5; `rotom/bin/check-personal` exit 0 (652/652 plus 99/99) — one earlier run failed `actual Pi SDK + faux: owner-loss` in the third-party subagent suite, which passes 20/20 standalone and is a timing flake unrelated to this change; `evals` `check:quality` 40/40 and `typecheck` clean; `git diff --check` clean.",
+		"result": "`documentStatusV1` always reads the acting tab's own buffer. Redirect counting moved to a pure `documentStatusFromEntriesV1` that groups Document entries by requestId and counts the `redirected` flag inside one chain, so A->B->C reports 2 instead of 0/1. Refusals now carry `reason` (`lease`, `quota`, `name-exhausted`, `group-failed`, `attach-failed`, `unexpected`) plus `origin`, and a new `adoption-failed` status separates never-adopted from needs-approval. Adoption reserves the tab id in `tabReservations`, protects it from discard and stores `restoreAutoDiscardable`, rolls back map/reservation/discard protection when grouping or attach fails, and never throws: a cancelled or failed adoption is reported and the interaction stays successful. All adoption work runs in one module-level chain, so concurrent interactions cannot pick the same `popup-N`. Not verified: real Chrome popup timing, real quota behaviour at the boundary, and whether rollback leaves the popup in a sane window state.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/browser.md"
+	}
+]
