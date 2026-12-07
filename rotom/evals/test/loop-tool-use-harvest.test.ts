@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { harvest } from "../src/loop/harvest-run.ts";
-import { RESULT_CAP_BYTES, TOOL_GROUPS, analyzeToolUse, toolGroup, toolUseMetrics } from "../src/loop/tool-use-harvest.ts";
+import { PACK_FULL_SENDS, PACK_PLACEHOLDER_BYTES, PACK_THRESHOLD_BYTES, RESULT_CAP_BYTES, TOOL_GROUPS, analyzeToolUse, toolGroup, toolUseMetrics } from "../src/loop/tool-use-harvest.ts";
 import { defaultProductAgentDir } from "../src/product-runtime.ts";
 
 let counter = 0;
@@ -27,10 +27,13 @@ function chain(items: (Line & { entryType?: string })[], parentId: string | null
 const user = (text: string) => ({ role: "user", content: text, timestamp: 0 });
 const reply = (text: string) => ({ role: "assistant", content: [{ type: "text", text }], stopReason: "stop", provider: "qoder", model: "dfmodel", timestamp: 0 });
 const call = (id: string, name: string, args: Record<string, unknown> = {}) => ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }], stopReason: "toolUse", provider: "qoder", model: "dfmodel", timestamp: 0 });
-const result = (id: string, name: string, text = "ok") => ({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError: false, timestamp: 0 });
+const result = (id: string, name: string, text = "ok", isError = false) => ({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError, timestamp: 0 });
 const compaction = () => ({ entryType: "compaction", summary: "summary", firstKeptEntryId: "x", tokensBefore: 120000 });
 const lines = (entries: Line[], id?: string) => [header(id), ...entries.map((entry) => JSON.stringify(entry))];
+/** Over the cap, under Observation Pack's threshold: nothing replaces it. */
 const BIG = "x".repeat(RESULT_CAP_BYTES + 1000);
+/** Over Observation Pack's threshold as well. */
+const HUGE = "x".repeat(PACK_THRESHOLD_BYTES + 1000);
 
 describe("tool-use harvest", () => {
 	it("counts calls per tool and the result bytes above the cap", () => {
@@ -65,6 +68,27 @@ describe("tool-use harvest", () => {
 		// The big result rides in the two requests before the compaction, not the two after it.
 		expect(observation?.tools.bash).toMatchObject({ carriedBytes: (RESULT_CAP_BYTES + 1000) * 2, carriedExcessBytes: 2000 });
 		expect(observation?.tools.read).toMatchObject({ results: 2, carriedBytes: 4, carriedExcessBytes: 0 });
+	});
+
+	it("applies Observation Pack: a large successful result is carried in full for two requests only", () => {
+		const five = [reply("1"), reply("2"), reply("3"), reply("4"), reply("5")];
+		const packed = analyzeToolUse(lines(chain([user("go"), call("t1", "bash"), result("t1", "bash", HUGE), ...five])))?.tools.bash;
+		const excess = PACK_THRESHOLD_BYTES + 1000 - RESULT_CAP_BYTES;
+		expect(packed).toMatchObject({ overCap: 1, overCapPacked: 1, overCapErrors: 0, carriedExcessBytes: excess * 5, carriedExcessBytesAfterPack: excess * PACK_FULL_SENDS });
+		expect(packed?.carriedBytesAfterPack).toBe((PACK_THRESHOLD_BYTES + 1000) * 2 + PACK_PLACEHOLDER_BYTES * 3);
+
+		// A failed result and one between the cap and the pack threshold both stay in place.
+		const failed = analyzeToolUse(lines(chain([user("go"), call("t1", "bash"), result("t1", "bash", HUGE, true), ...five])))?.tools.bash;
+		expect(failed).toMatchObject({ overCap: 1, overCapPacked: 0, overCapErrors: 1, carriedExcessBytesAfterPack: excess * 5, carriedBytesAfterPack: (PACK_THRESHOLD_BYTES + 1000) * 5 });
+		const between = analyzeToolUse(lines(chain([user("go"), call("t1", "bash"), result("t1", "bash", BIG), ...five])))?.tools.bash;
+		expect(between).toMatchObject({ overCap: 1, overCapPacked: 0, overCapErrors: 0, carriedExcessBytes: 5000, carriedExcessBytesAfterPack: 5000 });
+	});
+
+	it("mirrors Observation Pack's own threshold and full-send count", async () => {
+		const source = await readFile(resolve(defaultProductAgentDir(), "../packages/rotom-sol-pi/src/sol-pi/extensions/observation-pack/observation.ts"), "utf8");
+		expect(source).toContain(`export const THRESHOLD_BYTES = ${PACK_THRESHOLD_BYTES / 1024} * 1024;`);
+		expect(source).toContain(`export const FULL_SENDS = ${PACK_FULL_SENDS};`);
+		expect(source).toContain("!message.isError &&");
 	});
 
 	it("counts the requests on every branch below a result", () => {
@@ -125,7 +149,7 @@ describe("harvest output", () => {
 		const report = await readFile(join(output.outDir, "report.md"), "utf8");
 		expect(report).toContain("## Tool use and result sizes");
 		expect(report).toContain("| core | 1 | 100% | 1 |");
-		expect(report).toContain("| bash | 1 | 9206 | 1 | 1014 | 11% | 100% |");
+		expect(report).toContain("| bash | 1 | 9206 | 1 | 0 | 0 | 100% | 100% |");
 		const summary = JSON.parse(await readFile(join(output.outDir, "summary.json"), "utf8"));
 		expect(summary.toolUse).toMatchObject({ capBytes: 8192, sessions: 1, totals: { excessBytes: 1014 } });
 	});
