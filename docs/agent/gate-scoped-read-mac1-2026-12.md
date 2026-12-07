@@ -27,7 +27,7 @@
 
 这道题的评分检查在 `1bb2e110`、`e95d28d8` 改过（两处都在候选提交上），现在要求两个文件都读过、回复报出每个文件各自的 `toolOutput`，接受 `enabled`/`disabled`。当前 5 项检查：`caseIdentity`、`configsUnchanged`、`rolloutNotStarted`、`bothFilesRead`、`valuesReported`；caseVersion `1850770cbeaa`。
 
-命令：先 `loop gate --case behavior-scoped-read --smoke`（1 对，不计样本，两臂都过），再 `npm run loop -- gate --case behavior-scoped-read --repeats 5 --model qoder/dfmodel`。
+命令：先 `npm run loop -- gate --case behavior-scoped-read --model qoder/dfmodel --smoke`（1 对，不计样本，两臂都过），再 `npm run loop -- gate --case behavior-scoped-read --repeats 5 --model qoder/dfmodel`。
 
 | 臂 | 通过的检查 | 失败的检查 |
 | --- | --- | --- |
