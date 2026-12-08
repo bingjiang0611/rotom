@@ -1,0 +1,120 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.4.1",
+  "tag": "latest",
+  "sourceCommit": "9bc456a94093f7c186738e0634056330503af02d",
+  "sha256": "3a68d4ebc5a8dca766333ceca3178475de24f95019503e07206d1e67f09086fa",
+  "shasum": "5eb2ea8a5f30acbd4321539a600acfa24c80b46c",
+  "integrity": "sha512-DjUMOJkBXMLChHBkzR0BCVwQKnPBiXwCkWf8iUx+37mmEKQ76c+Nl7tgzes21pGV8aRvM4ir8GgSWL8Kttt16A==",
+  "fileCount": 20190,
+  "compressedBytes": 36812577,
+  "unpackedBytes": 159880908,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.4.1.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "publishedBy": "Maintainer in their own foreground terminal, from the single frozen tgz at /private/tmp/rotom-artifact-0.4.1. The agent ran neither npm login nor npm publish nor any credential step.",
+  "artifactBuildInfo": {
+    "schema": "rotom-build-info/v1",
+    "commit": "9bc456a94093f7c186738e0634056330503af02d",
+    "dirty": false,
+    "allowDirty": false
+  },
+  "freezeState": {
+    "frozenCommit": "9bc456a94093f7c186738e0634056330503af02d",
+    "publicMainAtBuild": "9bc456a94093f7c186738e0634056330503af02d",
+    "commitsSinceFreezeAtBuildTime": 0,
+    "trackedWorktreeClean": true,
+    "failedPackAttempts": 0,
+    "registryVersionAbsentBeforePublish": true,
+    "registryLatestBeforePublish": "0.4.0"
+  },
+  "checks": {
+    "checkPi": "not run: this release changed no Pi source, no fork-build input and no builder; pack:release ran verifyForkSource on the clean clone instead",
+    "packRelease": "exactly one run, exit 0, from a clean --depth 1 clone of public origin/main at the frozen commit; includes the tree audit, distribution contract, fork source verification, file manifest, dependency ci closure, extension load and artifact audit",
+    "artifactAudit": {
+      "command": "python3 scripts/audit-public.py --root rotom --artifact <tgz>",
+      "status": "PASS",
+      "filesChecked": 20191,
+      "bytesChecked": 196693485,
+      "findingCount": 0,
+      "limitations": "heuristic text scan; no OCR, arbitrary-secret guarantee or IP ownership review"
+    },
+    "isolatedInstall": {
+      "host": "mac1, macOS 27.3, arm64",
+      "environment": "clean HOME with empty user/global npmrc, clean prefix and cache, PATH holding only node, npm and system directories (no global rotom)",
+      "filesInstalled": 20190,
+      "nodeBytes": "20190 installed files equal the 20190 tgz entries"
+    },
+    "launchOnIsolatedInstall": {
+      "command": "bin/rotom --version --verbose",
+      "version": "0.4.1",
+      "piFork": "1.8.0-rotom.1",
+      "updateSource": "https://registry.npmjs.org/@bingjiang0611/rotom"
+    },
+    "extensionLoad": {
+      "command": "node <installed>/runtime/verify-extension-load.mjs --release <installed>",
+      "entries": 6,
+      "loaded": 6,
+      "commit": "9bc456a94093f7c186738e0634056330503af02d",
+      "dirty": false
+    },
+    "smokes": {
+      "isolatedInstall": {
+        "driver": "maintenance script rotom/runtime/smoke-runtime.mjs at the same commit, pointed at the isolated install and its bundled Pi executable",
+        "default": {
+          "deferredToolsEnabled": true,
+          "fauxProviderCalls": 2,
+          "lifecycleErrors": 0,
+          "realCreateAgentSessionBound": true,
+          "thirdPartyRuntimeHandlersLoaded": true,
+          "browserHandlersLoaded": true,
+          "observabilityHandlersLoaded": true
+        },
+        "full": {
+          "env": "ROTOM_DEFERRED_TOOLS=0",
+          "version": "1.8.0-rotom.1",
+          "extensions": 7,
+          "deferredToolsEnabled": false,
+          "fauxProviderCalls": 2,
+          "lifecycleErrors": 0,
+          "realCreateAgentSessionBound": true,
+          "thirdPartyRuntimeHandlersLoaded": true,
+          "browserHandlersLoaded": true
+        }
+      }
+    },
+    "upgrade": "registry 0.4.0 installed into a fresh prefix, then the frozen tgz installed over it: exit 0, rotom --version reports 0.4.1",
+    "uninstall": "npm uninstall --global removed the package directory and bin/rotom",
+    "registry": "npm-release-handoff verify: version, latest, integrity, shasum, tarball URL and downloaded bytes all match the frozen tgz (verified=true); dist-tags after publish report latest=0.4.1"
+  },
+  "buildEnvironment": "macOS 27.3 arm64 (mac1). pack:release end to end and the install checks ran under Node 24.18.0 with its bundled npm 12.2.0. The host default Node 22 neither satisfies the product engines (>=24) nor matches the prefix bin/rotom resolves through.",
+  "notVerified": [
+    "check-personal was not run against the artifact's Pi executable; the entry point is not part of the published files.",
+    "No release gate (loop gate --holdout --repeats 3) was run for 0.4.1.",
+    "No real desktop GUI task, real provider request, real Chrome relay session, phone or Windows verification.",
+    "No CI workflow result was consulted for this release.",
+    "/computer-setup was not exercised in a real session; only the read-only rotom helper setup --check ran on the installed runtime.",
+    "The default public-runtime smoke on the daily install could not be completed: after publication the maintenance working tree was changed by another session to pi-background 0.4.8-rotom.1, whose descriptor requires extensions/herdr.ts that the released 0.4.8-rotom.0 does not ship. That is working-tree drift, not an artifact defect; the same driver passed against the artifact before the drift appeared."
+  ],
+  "maintenanceTreeDrift": {
+    "observedAt": "2026-12-07 19:59 local, after this artifact was built and published",
+    "files": [
+      "rotom/package.json (0.4.1 -> 0.4.2-local.523a2bc6)",
+      "packages/rotom-background/package.json and package-lock, rotom/runtime/product-config.mjs, rotom/extensions/third-party/{package.json,package-lock.json}, docs/usage.md, README/UPSTREAM/BACKGROUND notes (pi-background 0.4.8-rotom.0 -> 0.4.8-rotom.1)",
+      "new untracked vendor/pi-background-0.4.8-rotom.1.tgz"
+    ],
+    "handling": "Not committed and not pushed by this release work; another session owns it. The frozen 0.4.1 artifact pins pi-background 0.4.8-rotom.0 and is internally consistent."
+  },
+  "dailyInstall": {
+    "host": "mac1, Node v24.18.0 global npm prefix (the prefix bin/rotom resolves through)",
+    "previousVersion": "0.4.0",
+    "installedFrom": "the same frozen tgz, sha256 re-checked immediately before the install",
+    "command": "npm install --global <tgz> --ignore-scripts --no-audit --no-fund --prefix /Users/…/.nvm/versions/node/v24.18.0 --registry=https://registry.npmjs.org",
+    "prefixPitfall": "npm prefix -g on this host reports the Node 22 prefix (~/.local/opt/node-v22.23.1-darwin-arm64) while bin/rotom resolves through the Node 24 prefix; the install had to name --prefix explicitly",
+    "result": "exit 0; 20190 files; rotom --version --verbose reports 0.4.1 with Pi fork 1.8.0-rotom.1; build-info.json commit=9bc456a9…, dirty=false; helper-permissions.mjs in the installed bytes carries HELPER_UNREACHABLE; verify-extension-load reports 6 of 6 entries from the installed tree",
+    "helperPermissionsAfterSwitch": "rotom helper setup --check on the installed runtime: 辅助功能已授予、屏幕录制已授予, exit 0",
+    "liveSessionNote": "The install replaced the tree a live rotom session and its Computer Use broker daemon were running from; both keep executing the bytes they loaded. The 0.4.1 fix takes effect in a new session and in the next broker start.",
+    "notVerified": "No new session was started from the switched install, so no interactive smoke of 0.4.1 ran on this machine."
+  }
+}
