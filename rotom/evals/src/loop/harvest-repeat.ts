@@ -11,6 +11,14 @@ import type { HarvestShared, SessionSummary } from "./harvest.ts";
  * and a failed answer does not. Sampling thirteen user_repeat events, the four this excludes were
  * all answered correctly the first time. It stays conservative (three occurrences, a completed
  * answer) so a genuine repeat is not silently dropped from the intervention count.
+ *
+ * "The same instruction" is counted on `repeatKey`, not on the raw sentence: a watcher that
+ * dispatches work by re-sending one template with only a new commit id or build number in it is
+ * one instruction, and without collapsing those fragments every dispatch looked like a person
+ * asking again. 2026-12-08: the five sessions at the top of that week's queue held 200 of the 248
+ * v2 events for exactly this reason, so the key now substitutes those fragments before counting
+ * (`repeatKey` in harvest-text.ts) while the 0.8 near-duplicate threshold, the occurrence floor
+ * and the completed-answer condition stay as they were.
  */
 export const ROUTINE_REPEAT_OCCURRENCES = 3;
 
