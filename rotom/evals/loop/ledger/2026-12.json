@@ -24,5 +24,18 @@
   "evidence": "unmeasured",
   "decision": "shipped",
   "source": "rotom/runtime/helper-permissions.mjs"
+ },
+ {
+  "schema": "rotom-loop-ledger/v1",
+  "id": "L-2026-12-07-background-herdr-label",
+  "date": "2026-12-07",
+  "title": "Background: a pane with running jobs shows them in the Herdr sidebar instead of idle",
+  "hypothesis": "Herdr marks an agent pane idle, working, blocked, done or unknown, and a pane whose agent is idle while a background job still runs reads as idle, so a long job looks finished. Herdr's states are a closed set and a sixth one would mean patching its binary, but a pane may publish display-only state labels. If the running jobs are reported as such a label, the sidebar says what the pane is still waiting on without changing waits, notifications or rollups.",
+  "change": "mechanism",
+  "measurement": "No model calls. Typecheck (`tsc -p packages/rotom-background/tsconfig.json`) and the package suite against the product Pi with a faux model (`npm test`, 13/13 pass, 4 new cases: label text for one and two running jobs, no reporter outside a Herdr pane, labels for idle/done/working with the TTL and one report per 30 s refresh window, clear on the last job ending and on shutdown). The exact report arguments were accepted by a running herdr 0.9.5 server for a real pane (`herdr pane report-metadata ... --state-label idle=... --ttl-ms 120000`, exit 0, then cleared with `--clear-state-labels`).",
+  "result": "Source change and its tests pass. Not verified: the rendered sidebar text (loading state labels is not exposed by `herdr agent list`/`pane get`, and this session does not run inside a Herdr pane), and no effect on real sessions until rotom repacks the pinned `0.4.8-rotom.0` vendor archive.",
+  "evidence": "unmeasured",
+  "decision": "open",
+  "source": "packages/rotom-background/extensions/herdr.ts"
  }
 ]

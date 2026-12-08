@@ -23,6 +23,7 @@ import {
 	tail,
 	WAKE_DEBOUNCE_MS,
 } from "./jobs.ts";
+import { herdrJobLabels } from "./herdr.ts";
 import { branch, jobsWidget, type JobsUi } from "./render.ts";
 import { MovedToBackground } from "./through-bash.ts";
 import { registerJobTools } from "./tools.ts";
@@ -134,17 +135,25 @@ export default function (pi: ExtensionAPI) {
 		return key as KeyId;
 	};
 	const ui: JobsUi = { viewing: undefined, viewerOpen: false, redraw: () => {} };
+	// Display-only sidebar status for a pane that is idle while jobs still run; absent outside Herdr
+	const herdr = herdrJobLabels();
 	// The widget is set once per session and redrawn in place: setting it again would move it below the widgets other
 	// extensions added since, while running jobs belong at the top, next to what Pi is doing now
 	let ticker: NodeJS.Timeout | undefined;
 	const showJobs = () => {
 		// A running job's elapsed time and latest output change every second
-		if (running().length > 0) ticker ??= setInterval(() => ui.redraw(), 1000);
+		if (running().length > 0)
+			ticker ??= setInterval(() => {
+				ui.redraw();
+				// The Herdr label shows elapsed time and expires, so it follows the same second
+				herdr?.sync(running());
+			}, 1000);
 		else {
 			clearInterval(ticker);
 			ticker = undefined;
 		}
 		ui.redraw();
+		herdr?.sync(running());
 	};
 	// Running bash commands that the move shortcut can push to the background now, by tool call id, once they have run for
 	// HINT_AFTER_MS. Shared so pi-polish can show the hint under the command's row instead of in the jobs line.
@@ -373,6 +382,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", async () => {
 		clearInterval(ticker);
+		herdr?.dispose();
 		for (const timer of holds.values()) clearTimeout(timer);
 		holds.clear();
 		for (const job of jobs.values()) {
