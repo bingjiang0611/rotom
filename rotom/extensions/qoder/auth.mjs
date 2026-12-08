@@ -5,7 +5,9 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
 export class QoderError extends Error {
-  constructor(code) { super(`Qoder: ${code}`); this.name = 'QoderError'; this.code = code; }
+  // `hint` is appended for errors a person reads directly (a failed /login); codes
+  // raised inside a provider request stay a bare `Qoder: <code>` for matching.
+  constructor(code, hint) { super(hint ? `Qoder: ${code} — ${hint}` : `Qoder: ${code}`); this.name = 'QoderError'; this.code = code; }
 }
 
 // Read-only compatibility with the CLI's local encrypted store. Never acquire its

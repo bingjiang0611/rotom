@@ -1,41 +1,54 @@
 [
- {
-  "schema": "rotom-loop-ledger/v1",
-  "id": "L-2026-12-07-pi-background-jobs",
-  "date": "2026-12-07",
-  "title": "Internalize pi-background as rotom Background jobs (job_start/job_status/job_stop, /jobs)",
-  "hypothesis": "Long shell commands (installs, builds, full test suites, servers) either block a turn until they finish or are killed at their timeout. If bash hands a command still running after 120 s, or after its own shorter timeout, to the background and the agent is woken with the exit code and log tail when it exits, the agent can keep working instead of waiting, polling with sleep or restarting a killed command.",
-  "change": "mechanism",
-  "measurement": "No model calls. pi-background 0.4.8 (MIT) imported as packages/rotom-background 0.4.8-rotom.0: split for the staged-file budget, renamed off the retired bg_* tools and /bg command, logs moved to a per-user 0700 directory with O_EXCL|O_NOFOLLOW 0600 files and refused rather than repaired when unsafe. Package suite against the product Pi with a faux model and real bash: private logs and refusals, job_start wake-up, a bash hand-off at its timeout finishing in the background, job_stop killing the process group without another turn, and shutdown killing a running job; restoring the upstream log code fails the privacy assertion. Product: archive byte identity, composition root (job_* model-only, wrapped bash stays ordinary, ROTOM_BACKGROUND=0 removes the component) and the runtime smoke. Context footprint on the default and ROTOM_DEFERRED_TOOLS=0 surfaces, against ROTOM_BACKGROUND=0 on the same checkout: +3 tools, +1,237 normalized schema bytes, +2,783 guideline bytes (static bytes, not provider tokens).",
-  "result": "Default surface and both opt-outs pass the exact footprint gate. Same day, macOS (one machine, Node 24, Qoder dfmodel, checkout at 0183c91): the package suite (8/8), the product surface test and both footprint gates pass, and nine real-process scenarios pass: bash timeout hand-off with wake-up, job_start wake_on on a server line, job_stop killing the server's process group without another turn, quitting the TUI killing a running job's process group, a 0700 log directory with 0600 logs, a 0755 directory refused with bash left in the foreground, -p waiting for a job before exiting, ROTOM_BACKGROUND=0 removing job tools and /jobs, and Codemode reaching bash but not job_start. The TUI jobs line, /jobs, /job1 and ctrl+b were driven with real keys in a pty and read as screen text; desktop-terminal rendering and screenshots were not possible over SSH. Not measured: Windows, the owned-process-groups-v2 scoped surface, and whether jobs change how often or how well a real model finishes long commands. Not yet built into any installed release.",
-  "evidence": "unmeasured",
-  "decision": "open",
-  "source": "packages/rotom-background/UPSTREAM.md"
- },
- {
-  "schema": "rotom-loop-ledger/v1",
-  "id": "L-2026-12-07-helper-unreachable",
-  "date": "2026-12-07",
-  "title": "Computer Use: a dead or blocked helper becomes one reported outcome, not a raw ECONNREFUSED",
-  "hypothesis": "`/computer-setup` and `rotom helper setup` re-read helper status after opening the System Settings panes. When the helper died in between, or its relaunch was blocked, that read threw the transport error itself (connect ECONNREFUSED /Users/.../pi-computer-use/bridge.sock) out of the extension command, so the user saw a red stack-level error with no next action while the socket file proved nothing was listening. Classifying socket-level failure once, at the RPC boundary, and allowing exactly one relaunch makes the same state a reported `{ ready: false, unreachable }` outcome in both entry points.",
-  "change": "mechanism",
-  "measurement": "No model calls. macOS (one machine, Node 24.18.0): node --experimental-strip-types --test rotom/runtime/helper-permissions.test.mjs rotom/runtime/update-helper.test.mjs rotom/extensions/third-party/computer-use/setup.test.ts => 23/23 pass. New cases cover: a helper that dies after the panes open is relaunched once and then reported; a helper that stays dead is reported after exactly one relaunch; a helper that cannot start reports the socket; a dead socket maps to helper_unreachable with the shared sentence; /computer-setup and rotom helper setup print that sentence and claim neither success nor 'still missing'. Real failure captured the same day: stale bridge.sock with no listener, ECONNREFUSED, helper relaunch blocked once by macOS (RunningBoard 'Launchd job spawn failed').",
-  "result": "Affected suites pass; the previously thrown raw error is now the shared 'helper 没有响应' outcome in the session command and the CLI. Under the ambient Node 22.23.1 the two launcher routing cases fail on the launcher's own >=24 gate, which is unrelated to this change; they pass under Node 24.",
-  "evidence": "unmeasured",
-  "decision": "shipped",
-  "source": "rotom/runtime/helper-permissions.mjs"
- },
- {
-  "schema": "rotom-loop-ledger/v1",
-  "id": "L-2026-12-07-background-herdr-label",
-  "date": "2026-12-07",
-  "title": "Background: a pane with running jobs shows them in the Herdr sidebar instead of idle",
-  "hypothesis": "Herdr marks an agent pane idle, working, blocked, done or unknown, and a pane whose agent is idle while a background job still runs reads as idle, so a long job looks finished. Herdr's states are a closed set and a sixth one would mean patching its binary, but a pane may publish display-only state labels. If the running jobs are reported as such a label, the sidebar says what the pane is still waiting on without changing waits, notifications or rollups.",
-  "change": "mechanism",
-  "measurement": "No model calls. Typecheck (`tsc -p packages/rotom-background/tsconfig.json`) and the package suite against the product Pi with a faux model (`npm test`, 13/13 pass, 4 new cases: label text for one and two running jobs, no reporter outside a Herdr pane, labels for idle/done/working with the TTL and one report per 30 s refresh window, clear on the last job ending and on shutdown). Against a running herdr 0.9.5 server, `herdr pane report-metadata` was driven by hand on a live pane and read back with `herdr pane get`: a report carrying `--applies-to-source herdr:pi` left `state_labels` unchanged, while the same report without that guard set them, because `herdr agent explain` shows those panes are classified by Herdr's own screen detection (`rule: none`, `fallback_reason: default_known_agent_idle_fallback`) and no `herdr:pi` source owns them. `--clear-state-labels` from a different source did not remove another source's labels, so `pi-background:herdr` cannot wipe the subagent labels.",
-  "result": "The source guard is removed (a unit test asserts the report carries no `--applies-to-source`) and the labels are stored by the pane. The wiring from a started job to the report is covered by a new `background-sdk` test: a real Pi AgentSession with a faux model and real bash, a stub `herdr` recording its argv, one `sleep 30` job started through `job_start`, then the report with `idle=● 1 job · job1 Ns` and, on session shutdown, `--clear-state-labels`. Not verified: the rendered sidebar text (not exposed by `herdr agent list`/`pane get`), and a real job in a real `rotom` turn - the attempt in a live Herdr pane hit Qoder `upstream_error_frame` retries instead of reaching a tool call.",
-  "evidence": "unmeasured",
-  "decision": "open",
-  "source": "packages/rotom-background/extensions/herdr.ts"
- }
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-pi-background-jobs",
+		"date": "2026-12-07",
+		"title": "Internalize pi-background as rotom Background jobs (job_start/job_status/job_stop, /jobs)",
+		"hypothesis": "Long shell commands (installs, builds, full test suites, servers) either block a turn until they finish or are killed at their timeout. If bash hands a command still running after 120 s, or after its own shorter timeout, to the background and the agent is woken with the exit code and log tail when it exits, the agent can keep working instead of waiting, polling with sleep or restarting a killed command.",
+		"change": "mechanism",
+		"measurement": "No model calls. pi-background 0.4.8 (MIT) imported as packages/rotom-background 0.4.8-rotom.0: split for the staged-file budget, renamed off the retired bg_* tools and /bg command, logs moved to a per-user 0700 directory with O_EXCL|O_NOFOLLOW 0600 files and refused rather than repaired when unsafe. Package suite against the product Pi with a faux model and real bash: private logs and refusals, job_start wake-up, a bash hand-off at its timeout finishing in the background, job_stop killing the process group without another turn, and shutdown killing a running job; restoring the upstream log code fails the privacy assertion. Product: archive byte identity, composition root (job_* model-only, wrapped bash stays ordinary, ROTOM_BACKGROUND=0 removes the component) and the runtime smoke. Context footprint on the default and ROTOM_DEFERRED_TOOLS=0 surfaces, against ROTOM_BACKGROUND=0 on the same checkout: +3 tools, +1,237 normalized schema bytes, +2,783 guideline bytes (static bytes, not provider tokens).",
+		"result": "Default surface and both opt-outs pass the exact footprint gate. Same day, macOS (one machine, Node 24, Qoder dfmodel, checkout at 0183c91): the package suite (8/8), the product surface test and both footprint gates pass, and nine real-process scenarios pass: bash timeout hand-off with wake-up, job_start wake_on on a server line, job_stop killing the server's process group without another turn, quitting the TUI killing a running job's process group, a 0700 log directory with 0600 logs, a 0755 directory refused with bash left in the foreground, -p waiting for a job before exiting, ROTOM_BACKGROUND=0 removing job tools and /jobs, and Codemode reaching bash but not job_start. The TUI jobs line, /jobs, /job1 and ctrl+b were driven with real keys in a pty and read as screen text; desktop-terminal rendering and screenshots were not possible over SSH. Not measured: Windows, the owned-process-groups-v2 scoped surface, and whether jobs change how often or how well a real model finishes long commands. Not yet built into any installed release.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "packages/rotom-background/UPSTREAM.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-helper-unreachable",
+		"date": "2026-12-07",
+		"title": "Computer Use: a dead or blocked helper becomes one reported outcome, not a raw ECONNREFUSED",
+		"hypothesis": "`/computer-setup` and `rotom helper setup` re-read helper status after opening the System Settings panes. When the helper died in between, or its relaunch was blocked, that read threw the transport error itself (connect ECONNREFUSED /Users/.../pi-computer-use/bridge.sock) out of the extension command, so the user saw a red stack-level error with no next action while the socket file proved nothing was listening. Classifying socket-level failure once, at the RPC boundary, and allowing exactly one relaunch makes the same state a reported `{ ready: false, unreachable }` outcome in both entry points.",
+		"change": "mechanism",
+		"measurement": "No model calls. macOS (one machine, Node 24.18.0): node --experimental-strip-types --test rotom/runtime/helper-permissions.test.mjs rotom/runtime/update-helper.test.mjs rotom/extensions/third-party/computer-use/setup.test.ts => 23/23 pass. New cases cover: a helper that dies after the panes open is relaunched once and then reported; a helper that stays dead is reported after exactly one relaunch; a helper that cannot start reports the socket; a dead socket maps to helper_unreachable with the shared sentence; /computer-setup and rotom helper setup print that sentence and claim neither success nor 'still missing'. Real failure captured the same day: stale bridge.sock with no listener, ECONNREFUSED, helper relaunch blocked once by macOS (RunningBoard 'Launchd job spawn failed').",
+		"result": "Affected suites pass; the previously thrown raw error is now the shared 'helper 没有响应' outcome in the session command and the CLI. Under the ambient Node 22.23.1 the two launcher routing cases fail on the launcher's own >=24 gate, which is unrelated to this change; they pass under Node 24.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "rotom/runtime/helper-permissions.mjs"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-07-background-herdr-label",
+		"date": "2026-12-07",
+		"title": "Background: a pane with running jobs shows them in the Herdr sidebar instead of idle",
+		"hypothesis": "Herdr marks an agent pane idle, working, blocked, done or unknown, and a pane whose agent is idle while a background job still runs reads as idle, so a long job looks finished. Herdr's states are a closed set and a sixth one would mean patching its binary, but a pane may publish display-only state labels. If the running jobs are reported as such a label, the sidebar says what the pane is still waiting on without changing waits, notifications or rollups.",
+		"change": "mechanism",
+		"measurement": "No model calls. Typecheck (`tsc -p packages/rotom-background/tsconfig.json`) and the package suite against the product Pi with a faux model (`npm test`, 13/13 pass, 4 new cases: label text for one and two running jobs, no reporter outside a Herdr pane, labels for idle/done/working with the TTL and one report per 30 s refresh window, clear on the last job ending and on shutdown). Against a running herdr 0.9.5 server, `herdr pane report-metadata` was driven by hand on a live pane and read back with `herdr pane get`: a report carrying `--applies-to-source herdr:pi` left `state_labels` unchanged, while the same report without that guard set them, because `herdr agent explain` shows those panes are classified by Herdr's own screen detection (`rule: none`, `fallback_reason: default_known_agent_idle_fallback`) and no `herdr:pi` source owns them. `--clear-state-labels` from a different source did not remove another source's labels, so `pi-background:herdr` cannot wipe the subagent labels.",
+		"result": "The source guard is removed (a unit test asserts the report carries no `--applies-to-source`) and the labels are stored by the pane. The wiring from a started job to the report is covered by a new `background-sdk` test: a real Pi AgentSession with a faux model and real bash, a stub `herdr` recording its argv, one `sleep 30` job started through `job_start`, then the report with `idle=● 1 job · job1 Ns` and, on session shutdown, `--clear-state-labels`. Not verified: the rendered sidebar text (not exposed by `herdr agent list`/`pane get`), and a real job in a real `rotom` turn - the attempt in a live Herdr pane hit Qoder `upstream_error_frame` retries instead of reaching a tool call.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "packages/rotom-background/extensions/herdr.ts"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-08-qoder-device-id-permissions",
+		"date": "2026-12-08",
+		"title": "Qoder login: tighten an inherited agent-directory mode instead of failing, and explain login errors",
+		"hypothesis": "A first Qoder browser login failed with the bare code oauth_device_id_unavailable on a machine where nothing was wrong with the user's own files: the extension demanded an agent directory no wider than 0700, while Pi creates ~/.pi/agent with the default mode (0755 under umask 022). If the extension tightens a directory or identity file it provably owns and then re-checks it, a first login succeeds on a fresh install; only a symlink, a foreign owner or a chmod that did not take still refuses. Login errors also reached the user as a machine code because the code-to-help table was wired only to provider message notices.",
+		"change": "mechanism",
+		"measurement": "No model calls. Deterministic node:test suites over extensions/qoder (286 tests, macOS, Node 24): the new device-id cases (a 0755 agent directory minting a 0600 identity and leaving the directory 0700; a 0644 identity file tightened and still read; the missing-directory, symlinked-file and symlinked-directory refusals kept) fail against the pre-fix device-id.mjs from HEAD and pass with the fix, which is the control. oauth.test.mjs adds one case asserting a failed login carries 'Qoder: oauth_device_id_unavailable — ' plus the qoder-device-id next step and still makes no request. The help table moved to extensions/qoder/help.mjs so the provider-notice path and the login path read one source; rotom/package.json and runtime/product-config.mjs list the new file.",
+		"result": "All 286 qoder tests pass, and runtime/distribution.test.mjs (29 tests, including the packed inventory and the local module graph) passes with help.mjs declared. Evidence is offline only: the reported failure came from another user's Mac whose agent-directory mode was never read, so the cause is inferred from the code, not observed there. The fix is not yet in any installed runtime or npm release.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "rotom/extensions/qoder/device-id.mjs"
+	}
 ]

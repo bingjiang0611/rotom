@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { chmod, lstat, open, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join, resolve } from 'node:path';
 import { QoderError } from './auth.mjs';
@@ -20,10 +20,27 @@ export function createQoderDeviceIdentity(agentDir) {
   const file = join(agentDir, 'qoder-device-id');
   let pending;
 
+  const ours = stat => !process.getuid || stat.uid === process.getuid();
+
+  // Pi and other tools create the agent directory with the default mode, so a
+  // fresh `~/.pi/agent` is 0755 and a first login would fail over a directory the
+  // user never chose to expose. Tighten a path that is provably ours and re-check
+  // it; a symlink, a foreign owner or a chmod that did not take still fails closed.
+  // This never widens anything and never mints a new identity.
+  const tighten = async (path, before, mode) => {
+    if (!(before.mode & 0o077)) return before;
+    if (!ours(before)) throw new QoderError('oauth_device_id_unavailable');
+    try { await chmod(path, mode); } catch { throw new QoderError('oauth_device_id_unavailable'); }
+    const after = await lstat(path);
+    if ((after.mode & 0o077) || !ours(after) || after.isSymbolicLink() ||
+        after.dev !== before.dev || after.ino !== before.ino) throw new QoderError('oauth_device_id_unavailable');
+    return after;
+  };
+
   const checkDir = async () => {
     const before = await lstat(agentDir);
-    if (!before.isDirectory() || before.isSymbolicLink() || (before.mode & 0o077) ||
-        (process.getuid && before.uid !== process.getuid()) || await realpath(agentDir) !== agentDir) throw new QoderError('oauth_device_id_unavailable');
+    if (!before.isDirectory() || before.isSymbolicLink() || !ours(before) || await realpath(agentDir) !== agentDir) throw new QoderError('oauth_device_id_unavailable');
+    await tighten(agentDir, before, 0o700);
   };
 
   const read = async () => {
@@ -33,8 +50,9 @@ export function createQoderDeviceIdentity(agentDir) {
       if (error.code === 'ENOENT') return undefined;
       throw new QoderError('oauth_device_id_unavailable');
     }
-    if (!before.isFile() || before.isSymbolicLink() || (before.mode & 0o077) || (process.getuid && before.uid !== process.getuid())) throw new QoderError('oauth_device_id_unavailable');
+    if (!before.isFile() || before.isSymbolicLink() || !ours(before)) throw new QoderError('oauth_device_id_unavailable');
     if (await realpath(file) !== file) throw new QoderError('oauth_device_id_unavailable');
+    before = await tighten(file, before, 0o600);
     try {
       handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
       const stat = await handle.stat();

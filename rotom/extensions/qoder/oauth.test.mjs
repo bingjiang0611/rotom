@@ -118,6 +118,18 @@ test('abort before login does not notify or dispatch; abort while polling stops 
   assert.equal(pending.calls.length, 1);
 });
 
+test('a failed login reports the actionable help for its code, not a bare code', async () => {
+  const h = harness({ getDeviceId: () => 'not-a-uuid' });
+  await assert.rejects(h.login(), error => {
+    assert.equal(error.code, 'oauth_device_id_unavailable');
+    // `/login` prints error.message itself, so the next step has to be in it.
+    assert.match(error.message, /^Qoder: oauth_device_id_unavailable — /);
+    assert.match(error.message, /qoder-device-id/);
+    return true;
+  });
+  assert.equal(h.calls.length, 0, 'no request is made without a usable installation identity');
+});
+
 test('refresh verifies same account and preserves fingerprint through token rotation', async () => {
   const c = await harness().login(); const claims = [];
   const h = harness({ claimRefresh: async token => claims.push(token), replies: [tokens({ token: undefined, device_token: 'fixture-new-access', refresh_token: 'fixture-new-refresh' }), user()] });

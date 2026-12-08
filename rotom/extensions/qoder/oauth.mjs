@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, createCipheriv, create
 import { setTimeout as delay } from 'node:timers/promises';
 import { QoderError } from './auth.mjs';
 import { abortable } from './transport.mjs';
+import { CODE_HELP } from './help.mjs';
 
 // Public CLI client identity used by the Qoder provider adapter.
 // This is not a rotom registration, client secret, or evidence of upstream support.
@@ -159,10 +160,14 @@ export function createBrowserOAuth({ fetchImpl = globalThis.fetch, now = Date.no
           await sleep(1000, undefined, { signal });
         }
       } catch (e) {
-        if (controller.signal.aborted) throw new QoderError('oauth_login_timeout');
-        if (signal.aborted) throw new QoderError('oauth_aborted');
-        if (e instanceof QoderError) throw e;
-        throw new QoderError('oauth_login_failed');
+        // `/login` prints error.message verbatim, so a bare code leaves the user with
+        // nothing to act on. Carry the same explanation the provider notices use; the
+        // code stays first so diagnostics still match `Qoder: <code>`.
+        const fail = code => new QoderError(code, CODE_HELP[code]);
+        if (controller.signal.aborted) throw fail('oauth_login_timeout');
+        if (signal.aborted) throw fail('oauth_aborted');
+        if (e instanceof QoderError) throw fail(e.code);
+        throw fail('oauth_login_failed');
       } finally { clearTimeout(timer); }
     },
     async refresh(c, signal) {

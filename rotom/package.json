@@ -177,6 +177,7 @@
     "extensions/qoder/credits.mjs",
     "extensions/qoder/device-id.mjs",
     "extensions/qoder/diagnostics.mjs",
+    "extensions/qoder/help.mjs",
     "extensions/qoder/legacy.mjs",
     "extensions/qoder/oauth.mjs",
     "extensions/qoder/refresh-guard.mjs",

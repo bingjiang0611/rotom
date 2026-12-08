@@ -51,12 +51,28 @@ test('ignores an unusable candidate id without creating an identity', async t =>
   await assert.rejects(readFile(file(dir), 'utf8'), { code: 'ENOENT' });
 });
 
-test('fails closed on a non-private, non-canonical or invalid identity file', async t => {
+test('tightens a permissive agent directory instead of failing a first login', async t => {
   const dir = await temp(t);
-  await writeFile(file(dir), '1c7f0d68-2b4d-4a24-9f31-1b7b1c2d3e4f\n', { mode: 0o600 });
+  // Pi creates the agent directory with the default mode; a first Qoder login must
+  // not fail over permissions the user never chose.
+  await chmod(dir, 0o755);
+  const id = await createQoderDeviceIdentity(dir).get();
+  assert.match(id, UUID);
+  assert.equal((await stat(dir)).mode & 0o777, 0o700);
+  assert.equal((await stat(file(dir))).mode & 0o777, 0o600);
+});
+
+test('tightens a permissive identity file instead of failing', async t => {
+  const dir = await temp(t);
+  const stored = '1c7f0d68-2b4d-4a24-9f31-1b7b1c2d3e4f';
+  await writeFile(file(dir), `${stored}\n`, { mode: 0o600 });
   await chmod(file(dir), 0o644);
-  await assert.rejects(createQoderDeviceIdentity(dir).get(), { code: 'oauth_device_id_unavailable' });
-  await chmod(file(dir), 0o600);
+  assert.equal(await createQoderDeviceIdentity(dir).get(), stored);
+  assert.equal((await stat(file(dir))).mode & 0o777, 0o600);
+});
+
+test('fails closed on a non-canonical, invalid or unowned identity path', async t => {
+  const dir = await temp(t);
   await writeFile(file(dir), 'garbage\n');
   await assert.rejects(createQoderDeviceIdentity(dir).get(), { code: 'oauth_device_id_unavailable' });
   await writeFile(file(dir), '1c7f0d68-2b4d-4a24-9f31-1b7b1c2d3e4f\n');
@@ -65,6 +81,11 @@ test('fails closed on a non-private, non-canonical or invalid identity file', as
   await assert.rejects(createQoderDeviceIdentity(dir).get(), { code: 'oauth_device_id_unavailable' });
   // A missing agent directory is never silently recreated in an unchecked place.
   await assert.rejects(createQoderDeviceIdentity(join(dir, 'missing')).get(), { code: 'oauth_device_id_unavailable' });
+  // Tightening never crosses a symlinked agent directory, whatever its mode.
+  const real = await temp(t), linked = join(await temp(t), 'agent');
+  await chmod(real, 0o755);
+  await symlink(real, linked);
+  await assert.rejects(createQoderDeviceIdentity(linked).get(), { code: 'oauth_device_id_unavailable' });
 });
 
 test('rejects a relative or non-canonical agent directory at construction', async t => {
