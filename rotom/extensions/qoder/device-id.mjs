@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { chmod, lstat, open, realpath } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join, resolve } from 'node:path';
 import { QoderError } from './auth.mjs';
@@ -38,7 +38,16 @@ export function createQoderDeviceIdentity(agentDir) {
   };
 
   const checkDir = async () => {
-    const before = await lstat(agentDir);
+    let before;
+    try { before = await lstat(agentDir); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw new QoderError('oauth_device_id_unavailable');
+      // A clean machine has no agent directory: Pi only makes it when it writes
+      // settings or credentials, which a first login has not done yet. Create it
+      // private instead of failing, then validate it like any other path.
+      try { await mkdir(agentDir, { recursive: true, mode: 0o700 }); } catch { throw new QoderError('oauth_device_id_unavailable'); }
+      try { before = await lstat(agentDir); } catch { throw new QoderError('oauth_device_id_unavailable'); }
+    }
     if (!before.isDirectory() || before.isSymbolicLink() || !ours(before) || await realpath(agentDir) !== agentDir) throw new QoderError('oauth_device_id_unavailable');
     await tighten(agentDir, before, 0o700);
   };

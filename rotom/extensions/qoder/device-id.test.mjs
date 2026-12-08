@@ -71,6 +71,17 @@ test('tightens a permissive identity file instead of failing', async t => {
   assert.equal((await stat(file(dir))).mode & 0o777, 0o600);
 });
 
+test('creates a missing agent directory 0700 on a first login', async t => {
+  const dir = await temp(t), nested = join(dir, 'pi', 'agent');
+  const id = await createQoderDeviceIdentity(nested).get();
+  assert.match(id, UUID);
+  // Pi has not written settings or credentials yet, so nothing made this path; it
+  // has to come out private, not default-mode.
+  assert.equal((await stat(nested)).mode & 0o777, 0o700);
+  assert.equal((await stat(file(nested))).mode & 0o777, 0o600);
+  assert.equal(await createQoderDeviceIdentity(nested).get(), id);
+});
+
 test('fails closed on a non-canonical, invalid or unowned identity path', async t => {
   const dir = await temp(t);
   await writeFile(file(dir), 'garbage\n');
@@ -79,8 +90,10 @@ test('fails closed on a non-canonical, invalid or unowned identity path', async 
   await rm(file(dir));
   await symlink(join(await temp(t), 'elsewhere'), file(dir));
   await assert.rejects(createQoderDeviceIdentity(dir).get(), { code: 'oauth_device_id_unavailable' });
-  // A missing agent directory is never silently recreated in an unchecked place.
-  await assert.rejects(createQoderDeviceIdentity(join(dir, 'missing')).get(), { code: 'oauth_device_id_unavailable' });
+  // A missing agent directory is created only where the path is canonical.
+  const realParent = await temp(t), linkedParent = join(await temp(t), 'pi');
+  await symlink(realParent, linkedParent);
+  await assert.rejects(createQoderDeviceIdentity(join(linkedParent, 'agent')).get(), { code: 'oauth_device_id_unavailable' });
   // Tightening never crosses a symlinked agent directory, whatever its mode.
   const real = await temp(t), linked = join(await temp(t), 'agent');
   await chmod(real, 0o755);
