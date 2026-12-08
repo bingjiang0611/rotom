@@ -18,7 +18,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "flaky-candidate",
-					"detail": "2026-11-09 gate vs 22806d9^: baseline 2/3. 2026-11-25 on two machines against the same frozen 22806d9^ (product 0.1.27) with candidate 0.2.4: baseline 7/11 pass (4 failures, 36%), candidate 11/11; every baseline failure stopped after the status question without running the stage whose input had arrived. Within the 30-70% discrimination band, below the two-of-three admission rule, so it stays a flaky candidate. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md."
+					"detail": "2026-11-09 gate vs 22806d9^: baseline 2/3. 2026-11-25 on two machines against the same frozen 22806d9^ (product 0.1.27) with candidate 0.2.4: baseline 7/11 pass (4 failures, 36%), candidate 11/11; every baseline failure stopped after the status question without running the stage whose input had arrived. Within the 30-70% discrimination band, below the two-of-three admission rule, so it stays a flaky candidate. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md. 2026-12-07 and 2026-12-08 against release baselines that already contain the fix: frozen 0.2.4 3/3 (candidate 3/3) and frozen 0.3.0 5/5 (candidate 0.4.0 5/5). With a release as baseline this case has no headroom left: it guards the fix against regressing and cannot show an improvement. The discrimination evidence above is against the pre-fix product only."
 				},
 				{
 					"model": "openai-codex/gpt-6.1-sol",
@@ -96,7 +96,7 @@
 				{
 					"model": "qoder/dfmodel",
 					"verdict": "reproduced",
-					"detail": "2026-11-25 on two machines against frozen 22806d9^ with candidate 0.2.4: baseline 3/11 pass (8 failures, 73%), candidate 10/11. The failures take the original case's form: no tool call after the progress question and the second region never totalled. It is run only with --holdout and has never been used to tune a fix. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md."
+					"detail": "2026-11-25 on two machines against frozen 22806d9^ with candidate 0.2.4: baseline 3/11 pass (8 failures, 73%), candidate 10/11. The failures take the original case's form: no tool call after the progress question and the second region never totalled. It is run only with --holdout and has never been used to tune a fix. Sources: docs/agent/loop-first-run-2026-11-25-mac1.md, loop-first-run-2026-11-25-mac3.md and loop-followup-2026-11-25-mac3*.md. 2026-12-07 and 2026-12-08 against release baselines that already contain the fix: frozen 0.2.4 3/3 (candidate 3/3) and frozen 0.3.0 5/5 (candidate 0.4.0 4/5, one real failure: reported the missing input after the status question without re-checking it). On fix-containing products it has passed 25 of 27 across committed runs, so against a release baseline it no longer discriminates; the verdict recorded here is against the pre-fix product only."
 				}
 			]
 		},

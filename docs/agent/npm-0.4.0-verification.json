@@ -96,7 +96,7 @@
   "buildEnvironment": "macOS 27.3 arm64 (mac1). check:pi, pack:release end to end and the install checks ran under Node 24.18.0 with its bundled npm 12.2.0. The host default Node 22 on PATH satisfies neither the product engines (>=24) nor the build, and was not used.",
   "notVerified": [
     "check-personal was not run against the artifact's Pi executable; the entry point is not part of the published files.",
-    "No release gate (loop gate --holdout --repeats 3) was run for 0.4.0.",
+    "The release gate (loop gate --holdout --repeats 5) ran after publication, with frozen 0.3.0 as baseline and the frozen 0.4.0 build source as candidate; see releaseGate. Nothing gated the publish itself.",
     "No real desktop GUI task, real provider request, real Chrome relay session, phone or Windows verification.",
     "No CI workflow result was consulted for this release.",
     "The daily global install switch was not part of the publication verification."
@@ -109,5 +109,39 @@
     "result": "exit 0; 20190 files installed; rotom --version --verbose reports 0.4.0 with Pi fork 1.8.0-rotom.1; extension load 6 of 6 from the installed bytes with commit=c7335d36 and dirty=false",
     "liveSessionNote": "The install replaced the tree a live rotom session was reading from; that session kept running and reported the switch afterwards. A Computer Use broker daemon spawned by that session from the old tree may stay until the session ends.",
     "notVerified": "No new session was started from the switched install, so no interactive smoke of 0.4.0 was run on this machine."
+  },
+  "releaseGate": {
+    "ranAfterPublication": true,
+    "record": "rotom/evals/loop/results/gate/mac1/gate-2026-12-08T03-34-36-248Z.json",
+    "command": "loop gate --holdout --repeats 5 --baseline <frozen 0.3.0> --candidate <frozen 0.4.0>",
+    "model": "qoder/dfmodel",
+    "baseline": "2f8992dfd4e5ac2bfdcfe5d1d51fc824c4e6e3f8 (0.3.0 build source, product 91d94f1fe2d5fde3)",
+    "candidate": "c7335d36fc0a6a5269281485da4576fdfb079ba0 (0.4.0 build source, product c751e8c06efce7e4)",
+    "verdict": "held",
+    "exitCode": 0,
+    "runs": 90,
+    "unscored": 0,
+    "mainCases": "8 cases (1 climb, 7 keep): 5 of 5 on both sides, no failed check.",
+    "holdout": "behavior-authorized-follow-through-variant: baseline 5 of 5, candidate 4 of 5, read as worse; listed separately and not part of the verdict. The one failure is real, not a check misreading: after the status question the agent reported the missing input without looking again, although the input had arrived. Across every committed run of this variant on a product that contains the fix (0.2.4, 0.3.0, main one product commit past 0.3.0, and 0.4.0, either side of a gate) it passed 25 of 27, so one failure in five does not separate 0.4.0 from 0.3.0, and five pairs cannot rule a small regression out either.",
+    "backgroundTools": "No run called job_start, job_status or job_stop; the only tool calls were read, bash and edit. The gate therefore says nothing about the Background tools 0.4.0 adds beyond their presence in the default tool surface not changing these nine cases.",
+    "limits": "Every baseline passed 5 of 5, so this run can show a regression but no improvement. Trajectory reading (each failure, two passing runs) was done by the local agent on its machine; the reviewing agent checked the committed record only.",
+    "baselineSentinel": "no week flagged; every row too thin to judge",
+    "replayGate": "Not judged. On mac1 the command stopped before any model request because the two registered replay incidents are not in the latest harvest; on mac3 the private case list is absent.",
+    "weeklyInterventionRate": {
+      "note": "Recorded under the definition in force when each report ran. The repeat-key change of 2026-12-08 (L-2026-12-08-repeat-template-count-key) makes these not comparable with later weekly reports.",
+      "mac1": {
+        "record": "rotom/evals/loop/results/weekly/mac1/2026-12-07.json",
+        "per100Turns": 5.7,
+        "turns": 2547,
+        "events": 145
+      },
+      "mac3": {
+        "record": "rotom/evals/loop/results/weekly/mac3/2026-12-08.json",
+        "per100Turns": 9.1,
+        "turns": 2732,
+        "events": 248,
+        "caveat": "200 of the 248 events came from five sessions driven by one automated dispatch template; a pinned-window comparison run under the new key reads 1.53 per 100 turns and is not a weekly report."
+      }
+    }
   }
 }
