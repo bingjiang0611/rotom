@@ -83,7 +83,7 @@ scoped 执行是执行归属与资源关闭管理，**不是安全沙箱**；首
 
 ## 后台作业：`/jobs`
 
-rotom 内置维护导入版 [pi-background](https://github.com/pringled/pi-extensions)（`0.4.8-rotom.0`，来源见 `packages/rotom-background/UPSTREAM.md`），默认开启，`ROTOM_BACKGROUND=0 rotom` 关闭。
+rotom 内置维护导入版 [pi-background](https://github.com/pringled/pi-extensions)（`0.4.8-rotom.1`，来源见 `packages/rotom-background/UPSTREAM.md`），默认开启，`ROTOM_BACKGROUND=0 rotom` 关闭。
 
 - `bash` 命令运行超过 120 秒（或超过它自己的 `timeout`）时不会被杀，而是转入后台继续运行；模型拿到作业 id，命令退出时收到一条带退出码和日志尾部的消息，空闲时会被唤醒。
 - 模型也可以直接用 `job_start` 启动长命令，用 `job_status` 查看、`job_stop` 停止；`/jobs` 在 TUI 里列出作业，`/job3` 打开某个作业的日志。

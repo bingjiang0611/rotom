@@ -61,7 +61,10 @@ export function herdrJobLabels(options: HerdrJobLabelOptions = {}): HerdrJobLabe
 	const runHerdr = options.runHerdr ?? herdrCli(env.HERDR_BIN_PATH);
 	const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
 	const refreshMs = options.refreshMs ?? DEFAULT_REFRESH_MS;
-	const base = ["pane", "report-metadata", paneId, "--source", SOURCE, "--agent", "pi", "--applies-to-source", "herdr:pi"];
+	// No --applies-to-source guard: on a pane whose state comes from Herdr's own screen detection
+	// (`herdr agent explain` reports `rule: none`, `fallback_reason`), no `herdr:pi` source owns the
+	// pane, so that guard silently drops the labels. `--agent pi` still keeps them off other agents' panes.
+	const base = ["pane", "report-metadata", paneId, "--source", SOURCE, "--agent", "pi"];
 	let seq = now() * 1000;
 	// The last report, so a second of the same run doesn't spawn the CLI again
 	let sentJobs = "";

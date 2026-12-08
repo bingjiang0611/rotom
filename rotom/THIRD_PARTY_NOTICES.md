@@ -10,7 +10,7 @@ rotom 的根产品许可证尚未确定（当前 `UNLICENSED`）；此状态不�
 | `@injaneity/pi-computer-use` | `0.5.1-rotom.18` | MIT | Independently maintained fork (`packages/rotom-computer-use/`), included from its integrity-pinned vendor archive |
 | `@juicesharp/rpiv-ask-user-question` | `2.15.0` | MIT | Included under `extensions/third-party/node_modules/` |
 | `@narumitw/pi-goal` | `0.54.4-rotom.11` | MIT | Independently maintained fork (`packages/rotom-goal/`), included from its integrity-pinned vendor archive |
-| `pi-background` (Copyright (c) 2026 Thomas van Dongen) | `0.4.8-rotom.0` | MIT | Maintained import (`packages/rotom-background/`), included from its integrity-pinned vendor archive |
+| `pi-background` (Copyright (c) 2026 Thomas van Dongen) | `0.4.8-rotom.1` | MIT | Maintained import (`packages/rotom-background/`), included from its integrity-pinned vendor archive |
 | `pi-context-view` | `0.8.3` | MIT | Included unmodified under `extensions/third-party/node_modules/` |
 | `pi-subagents` | `0.52.1-rotom.15` | MIT | Independently maintained Subagent source, included from its integrity-pinned vendor archive |
 | `sol-pi` (SoL-Pi, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES) | `0.1.1-rotom.7` | MIT | Maintained import (`packages/rotom-sol-pi/`), included from its integrity-pinned vendor archive |

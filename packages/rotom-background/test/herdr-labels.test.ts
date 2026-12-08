@@ -56,6 +56,10 @@ test("running jobs are reported as display-only labels that refresh while they r
 	assert.deepEqual(first.slice(0, 5), ["pane", "report-metadata", "w1:p1", "--source", "pi-background:herdr"]);
 	assert.ok(first.includes("--state-label"), "labels must be reported as metadata");
 	assert.ok(first.includes("idle=● 1 job · job2 3m31s"));
+	// A pane whose state comes from Herdr's screen detection has no `herdr:pi` lifecycle source, and that
+	// guard drops the labels there, so the report must not carry one.
+	assert.ok(!first.includes("--applies-to-source"), "no source guard, or the labels never apply");
+	assert.deepEqual(first.slice(first.indexOf("--agent"), first.indexOf("--agent") + 2), ["--agent", "pi"]);
 	assert.ok(first.includes("done=● 1 job · job2 3m31s"));
 	assert.ok(first.includes("working=● 1 job · job2 3m31s"));
 	assert.ok(!first.includes("blocked=● 1 job · job2 3m31s"), "a block must stay visible");

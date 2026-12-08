@@ -1,10 +1,11 @@
 # Locked Background distribution
 
-The default product selects **`pi-background@0.4.8-rotom.0`**, maintained in `packages/rotom-background/`. It has no npm release of this build; the archive is packed from that directory (packing twice gives identical bytes). The general rules for vendored archives in [README.md](README.md) apply.
+The default product selects **`pi-background@0.4.8-rotom.1`**, maintained in `packages/rotom-background/`. It has no npm release of this build; the archive is packed from that directory (packing twice gives identical bytes). The general rules for vendored archives in [README.md](README.md) apply.
 
-- Archive: `pi-background-0.4.8-rotom.0.tgz`
-- SHA256: `27eb4160bda7f2a8e4f137f57e767646202eeb879419080fdab45375fd80211a`
-- SHA512 SRI: `sha512-iuw+1eWSjhsgmOCHHY/raekk00L8MgCqB7uf9th3z11HrLy6cFiViijOopB97yRTWkUpeFZhPDFZWTevmDoWFA==`
+- Archive: `pi-background-0.4.8-rotom.1.tgz`
+- SHA256: `865ed39a02a28af38ec81d2b8f1393d72a7597a882ed2804c0878eef98a049dc`
+- SHA512 SRI: `sha512-pxsP5NYZn3MDkGuSMNzIdtzBnN21ZwxbX5BuWwi9fi0oJI6MobJIRD5pbEpFHo4omK6udT6C9+WK78v+8XB51g==`
 - Upstream: `pi-background@0.4.8` (<https://github.com/pringled/pi-extensions>, `packages/pi-background`), License MIT (original notice in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - `.rotom.0`: the upstream file is split by responsibility; the retired Background names are not reused (`job_start`, `job_status`, `job_stop`, `/jobs` instead of `bg_run`, `bg_status`, `bg_kill`, `/bg`); job logs move from a shared `<tmp>/pi-bg` to a per-user 0700 directory with fresh 0600 files, and an unusable directory leaves bash in the foreground instead of moving commands. `extensions/third-party/index.ts` loads it unless `ROTOM_BACKGROUND=0`.
+- `.rotom.1`: a pane that is idle while jobs still run now shows them in the Herdr agent sidebar as display-only state labels (`● 1 job · job2 3m31s`) through `herdr pane report-metadata`, refreshed every 30 s with a 120 s TTL, reported without an `--applies-to-source` guard because a pane whose state comes from Herdr's screen detection has no `herdr:pi` lifecycle source and the guard drops the labels there and cleared when the last job ends or the session shuts down. Semantic state, waits and notifications are unchanged; labels cover `idle`, `done` and `working` only, so a blocked pane keeps saying so.
 - Tests: the component's 8 tests run against the product Pi fork with a faux model and real bash; `extensions/third-party/background.test.ts` checks the product surface. On 2026-12-07 one macOS machine reran these and drove the real product with Qoder dfmodel: timeout hand-off, `wake_on`, `job_stop`, process-group cleanup on exit, 0700/0600 logs, refusal of a 0755 directory, `-p` exit wait, `ROTOM_BACKGROUND=0`, the Codemode boundary, and the TUI jobs line, `/jobs`, `/job1` and `ctrl+b` with real keys in a pty (screen text, not a desktop terminal). Windows and the effect on how a real model uses jobs are unmeasured.

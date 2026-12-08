@@ -7,7 +7,7 @@ Lets [Pi](https://pi.dev) run long commands in the background instead of waiting
   <img src="https://raw.githubusercontent.com/Pringled/pi-extensions/main/assets/images/pi-background-light.gif" alt="pi-background demo">
 </picture>
 
-> **rotom fork `0.4.8-rotom.0`.** Built into rotom; there is nothing to install. The tools are `job_start`, `job_status` and `job_stop` and the command is `/jobs` (upstream: `bg_run`, `bg_status`, `bg_kill`, `/bg`), and job logs are private to your user. `ROTOM_BACKGROUND=0` turns it off. Changes and limits are in [UPSTREAM.md](UPSTREAM.md).
+> **rotom fork `0.4.8-rotom.1`.** Built into rotom; there is nothing to install. The tools are `job_start`, `job_status` and `job_stop` and the command is `/jobs` (upstream: `bg_run`, `bg_status`, `bg_kill`, `/bg`), and job logs are private to your user. `ROTOM_BACKGROUND=0` turns it off. Changes and limits are in [UPSTREAM.md](UPSTREAM.md).
 
 ## Features
 
