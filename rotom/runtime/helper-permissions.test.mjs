@@ -8,6 +8,7 @@ import {
 	createHelperClient,
 	helperLocations,
 	helperRequest,
+	helperUnreachableError,
 	permissionSummary,
 	preparePermissions,
 	readPermissions,
@@ -17,7 +18,7 @@ const GRANTED = { accessibility: true, screenRecording: true };
 const MISSING_BOTH = { accessibility: false, screenRecording: false };
 
 /** Records every side effect so tests assert the sequence, not just the outcome. */
-function fakeClient({ statuses, failRestart = false, registerFails = false, bundleId = "com.injacency.fixture" } = {}) {
+function fakeClient({ statuses, failRestart = false, registerFails = false, launchFails = false, bundleId = "com.injacency.fixture" } = {}) {
 	const calls = [];
 	const queue = [...statuses];
 	let current = statuses[0];
@@ -27,11 +28,16 @@ function fakeClient({ statuses, failRestart = false, registerFails = false, bund
 		appPath: () => "/tmp/fixture.app",
 		async bundleId() { calls.push(["bundleId"]); return bundleId; },
 		async running() { calls.push(["running"]); return true; },
-		async launch() { calls.push(["launch"]); },
+		async launch() {
+			calls.push(["launch"]);
+			if (launchFails) throw helperUnreachableError("/tmp/fixture.sock");
+		},
 		async status() {
 			calls.push(["status"]);
 			// Each call consumes the next scripted answer, then repeats the last one.
 			if (queue.length > 0) current = queue.shift();
+			// A scripted Error models the helper dying between two reads.
+			if (current instanceof Error) throw current;
 			return current;
 		},
 		async restart() {
@@ -86,6 +92,44 @@ test("waiting for the user succeeds once the toggles are on", async () => {
 	assert.deepEqual(reports.map((entry) => entry.phase), ["waiting"]);
 	assert.deepEqual(reports[0].missing, ["accessibility", "screenRecording"]);
 	assert.equal(reports[0].bundleId, "com.injacency.fixture");
+});
+
+test("a helper that dies after the panes open is relaunched once, never thrown", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, helperUnreachableError("/tmp/fixture.sock"), GRANTED] });
+	const result = await preparePermissions(client, { timeoutMs: 0 });
+	assert.equal(result.ready, true);
+	assert.deepEqual(client.calls, [
+		["running"], ["status"], ["restart"], ["status"],
+		["resetGrants", ["accessibility", "screenRecording"]], ["restart"], ["register"],
+		["openPane", "accessibility"], ["openPane", "screenRecording"],
+		["status"], ["launch"], ["status"],
+	]);
+});
+
+test("a helper that stays dead is reported as unreachable after one relaunch", async () => {
+	const dead = helperUnreachableError("/tmp/fixture.sock");
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, dead, dead] });
+	const result = await preparePermissions(client, { timeoutMs: 0 });
+	assert.deepEqual(result, { ready: false, unreachable: "/tmp/fixture.sock", missing: ["accessibility", "screenRecording"] });
+	assert.equal(client.calls.filter(([name]) => name === "launch").length, 1);
+});
+
+test("a helper that cannot start reports the socket instead of a raw connect error", async () => {
+	const client = fakeClient({ statuses: [helperUnreachableError("/tmp/fixture.sock")], launchFails: true });
+	const result = await preparePermissions(client);
+	assert.deepEqual(result, { ready: false, unreachable: "/tmp/fixture.sock", missing: ["accessibility", "screenRecording"] });
+	assert.deepEqual(client.calls, [["running"], ["status"], ["launch"]]);
+});
+
+test("a dead socket is an unreachable helper, not a raw connect error", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "rotom-helper-dead-"));
+	try {
+		const socketPath = join(directory, "missing.sock");
+		const error = await helperRequest(socketPath, "diagnostics").then(() => assert.fail("expected a rejection"), (failure) => failure);
+		assert.equal(error.code, "helper_unreachable");
+		assert.equal(error.socketPath, socketPath);
+		assert.match(error.message, /没有响应/);
+	} finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test("a helper that never exits is reported, never killed and never resets a grant", async () => {

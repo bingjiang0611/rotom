@@ -58,7 +58,8 @@ export function registerComputerSetupCommand(pi: ExtensionAPI, dependencies: Set
 					].join("\n"), "info");
 				},
 			});
-			if (result.ready) ctx.ui.notify(helperPermissionCopy.granted, "info");
+			if (result.unreachable) ctx.ui.notify(helperPermissionCopy.unreachable(result.unreachable), "warning");
+			else if (result.ready) ctx.ui.notify(helperPermissionCopy.granted, "info");
 			else ctx.ui.notify(helperPermissionCopy.stillMissing(result.missing ?? []), "warning");
 		},
 	});

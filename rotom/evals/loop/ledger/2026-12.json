@@ -11,5 +11,18 @@
   "evidence": "unmeasured",
   "decision": "open",
   "source": "packages/rotom-background/UPSTREAM.md"
+ },
+ {
+  "schema": "rotom-loop-ledger/v1",
+  "id": "L-2026-12-07-helper-unreachable",
+  "date": "2026-12-07",
+  "title": "Computer Use: a dead or blocked helper becomes one reported outcome, not a raw ECONNREFUSED",
+  "hypothesis": "`/computer-setup` and `rotom helper setup` re-read helper status after opening the System Settings panes. When the helper died in between, or its relaunch was blocked, that read threw the transport error itself (connect ECONNREFUSED /Users/.../pi-computer-use/bridge.sock) out of the extension command, so the user saw a red stack-level error with no next action while the socket file proved nothing was listening. Classifying socket-level failure once, at the RPC boundary, and allowing exactly one relaunch makes the same state a reported `{ ready: false, unreachable }` outcome in both entry points.",
+  "change": "mechanism",
+  "measurement": "No model calls. macOS (one machine, Node 24.18.0): node --experimental-strip-types --test rotom/runtime/helper-permissions.test.mjs rotom/runtime/update-helper.test.mjs rotom/extensions/third-party/computer-use/setup.test.ts => 23/23 pass. New cases cover: a helper that dies after the panes open is relaunched once and then reported; a helper that stays dead is reported after exactly one relaunch; a helper that cannot start reports the socket; a dead socket maps to helper_unreachable with the shared sentence; /computer-setup and rotom helper setup print that sentence and claim neither success nor 'still missing'. Real failure captured the same day: stale bridge.sock with no listener, ECONNREFUSED, helper relaunch blocked once by macOS (RunningBoard 'Launchd job spawn failed').",
+  "result": "Affected suites pass; the previously thrown raw error is now the shared 'helper 没有响应' outcome in the session command and the CLI. Under the ambient Node 22.23.1 the two launcher routing cases fail on the launcher's own >=24 gate, which is unrelated to this change; they pass under Node 24.",
+  "evidence": "unmeasured",
+  "decision": "shipped",
+  "source": "rotom/runtime/helper-permissions.mjs"
  }
 ]

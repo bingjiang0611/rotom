@@ -62,6 +62,10 @@ export async function setupHelper(args, {
 			output(`等待你在系统设置里打开开关（最多 ${Math.round(timeoutMs / 1000)} 秒）…`);
 		},
 	});
+	if (result.unreachable) {
+		output(helperPermissionCopy.unreachable(result.unreachable));
+		return 1;
+	}
 	output(`Computer Use 权限：${permissionSummary(result.status)}`);
 	if (result.ready) {
 		output(helperPermissionCopy.granted);

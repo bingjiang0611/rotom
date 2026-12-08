@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { helperUnreachableError } from "./helper-permissions.mjs";
 import { updateHelper, synchronizeHelper, setupHelper } from "./update-helper.mjs";
 
 test("public helper command routes without starting Pi and inherits the signing identity", async () => {
@@ -113,4 +114,16 @@ test("helper setup is macOS-only, read-only with --check, and never guesses an a
 	assert.deepEqual(missing.calls, ["running", "restart", "reset:screenRecording", "restart", "register", "pane:screenRecording"]);
 	assert.equal(lines.some((line) => line.includes("隐私与安全性 → 屏幕录制")), true);
 	assert.match(lines.at(-1), /仍缺少授权：屏幕录制/);
+
+	const dead = {
+		socketPath: "/tmp/x.sock",
+		async status() { throw helperUnreachableError("/tmp/x.sock"); },
+		async running() { return true; },
+		async launch() { throw helperUnreachableError("/tmp/x.sock"); },
+	};
+	const before = lines.length;
+	assert.equal(await setupHelper(["setup"], { client: dead, output, timeoutMs: 0 }), 1);
+	const deadLines = lines.slice(before);
+	assert.match(deadLines.at(-1), /没有响应/);
+	assert.equal(deadLines.some((line) => line.includes("已就绪") || line.includes("仍缺少授权")), false);
 });

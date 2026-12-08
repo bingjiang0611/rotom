@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { helperUnreachableError } from "../../../runtime/helper-permissions.mjs";
 import { registerComputerSetupCommand, registerComputerSetupNudge } from "./setup.ts";
 
 function fakePi() {
@@ -69,6 +70,24 @@ test("/computer-setup repairs the grants and reports the honest outcome", async 
 	assert.equal(notices.some(([message]) => message.includes("隐私与安全性 → 辅助功能")), true);
 	assert.equal(notices.at(-1)?.[1], "warning");
 	assert.match(notices.at(-1)?.[0] ?? "", /仍缺少授权：辅助功能、屏幕录制/);
+});
+
+test("/computer-setup reports a dead helper instead of a raw connect error", async () => {
+	const pi = fakePi();
+	const notices: Array<[string, string?]> = [];
+	const client = {
+		socketPath: "/tmp/fixture.sock",
+		async status() { throw helperUnreachableError("/tmp/fixture.sock"); },
+		async running() { return true; },
+		async launch() { throw helperUnreachableError("/tmp/fixture.sock"); },
+	};
+	registerComputerSetupCommand(pi as any, { client, platform: "darwin", timeoutMs: 0 });
+	await pi.commands.get("computer-setup").handler("", fakeCtx(notices));
+	assert.equal(notices.length, 1);
+	assert.equal(notices[0][1], "warning");
+	assert.match(notices[0][0], /没有响应/);
+	assert.match(notices[0][0], /\/tmp\/fixture\.sock/);
+	assert.doesNotMatch(notices[0][0], /已就绪|仍缺少授权/);
 });
 
 test("a non-macOS host and a headless session are declined, not guessed", async () => {

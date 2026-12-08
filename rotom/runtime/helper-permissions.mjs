@@ -45,6 +45,21 @@ export const helperPermissionCopy = {
 		: "隐私与安全性 → 屏幕录制：打开 pi-computer-use",
 };
 
+/** Transport failure: the helper is not listening, died, or was blocked at launch. */
+export const HELPER_UNREACHABLE = "helper_unreachable";
+
+export function helperUnreachableError(socketPath, cause) {
+	const error = new Error(helperPermissionCopy.unreachable(socketPath), cause ? { cause } : undefined);
+	error.code = HELPER_UNREACHABLE;
+	error.socketPath = socketPath;
+	return error;
+}
+
+/** The one question every caller asks about a failure: can this machine reach the helper? */
+export function isHelperUnreachable(error) {
+	return error?.code === HELPER_UNREACHABLE;
+}
+
 /** One RPC round trip; the helper answers one JSON line per request. */
 export function helperRequest(socketPath, cmd, args = {}, { timeoutMs = 1_000, connectImpl = connect } = {}) {
 	return new Promise((resolve, reject) => {
@@ -81,8 +96,10 @@ export function helperRequest(socketPath, cmd, args = {}, { timeoutMs = 1_000, c
 			}
 			finish(undefined, parsed.result);
 		});
-		socket.on("error", (error) => finish(error));
-		socket.on("close", () => finish(new Error(`Computer Use helper ${cmd} 连接被关闭`)));
+		// Every socket-level failure means the same thing to the caller: nothing is
+		// listening on this path. Helper-reported errors keep their own message.
+		socket.on("error", (error) => finish(helperUnreachableError(socketPath, error)));
+		socket.on("close", () => finish(helperUnreachableError(socketPath)));
 	});
 }
 
@@ -155,7 +172,7 @@ export function createHelperClient(options = {}) {
 			if (await running()) return;
 			await sleep(100);
 		}
-		throw new Error(helperPermissionCopy.unreachable(socketPath));
+		throw helperUnreachableError(socketPath);
 	};
 
 	return {
@@ -213,21 +230,47 @@ export function createHelperClient(options = {}) {
  * Reach a state where the user only has to flip toggles that already list the
  * current helper. `timeoutMs` 0 returns right after opening the panes (session
  * use); a positive value waits for the user (CLI use).
+ *
+ * An unreachable helper is an outcome, not a crash: it is returned as
+ * `{ ready: false, unreachable }` so both entry points report the same sentence.
  */
 export async function preparePermissions(client, options = {}) {
+	try {
+		return await repairPermissions(client, options);
+	} catch (error) {
+		if (!isHelperUnreachable(error)) throw error;
+		return { ready: false, unreachable: error.socketPath ?? client.socketPath, missing: [...HELPER_PERMISSION_KINDS] };
+	}
+}
+
+async function repairPermissions(client, options) {
 	const report = options.report ?? (() => {});
 	const timeoutMs = options.timeoutMs ?? 0;
 	const pollMs = options.pollMs ?? 2_000;
 	const sleep = options.sleep ?? delay;
 
 	if (!(await client.running())) await client.launch();
-	let status = await client.status();
+	// A helper can also die after the first read — an OS kill, or a relaunch the
+	// security scan blocked. One relaunch is the same recovery as the read above;
+	// whatever is still unreachable after it is reported, never retried in a loop.
+	let relaunched = false;
+	const readStatus = async () => {
+		try {
+			return await client.status();
+		} catch (error) {
+			if (!isHelperUnreachable(error) || relaunched) throw error;
+			relaunched = true;
+			await client.launch();
+			return await client.status();
+		}
+	};
+	let status = await readStatus();
 	if (allGranted(status)) return { ready: true, status, reset: false, waited: false };
 
 	// A grant can exist while this long-lived process still answers "denied", so a
 	// restart comes first: a valid grant must never be thrown away.
 	await client.restart();
-	status = await client.status();
+	status = await readStatus();
 	if (allGranted(status)) return { ready: true, status, reset: false, waited: false };
 
 	// A fresh process still reports missing, so no row matches this binary. Any row
@@ -242,10 +285,10 @@ export async function preparePermissions(client, options = {}) {
 	const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
 	while (deadline > 0 && Date.now() < deadline) {
 		await sleep(pollMs);
-		status = await client.status();
+		status = await readStatus();
 		if (allGranted(status)) return { ready: true, status, reset: true, waited: true, bundleId };
 	}
-	const final = await client.status();
+	const final = await readStatus();
 	return { ready: allGranted(final), status: final, reset: true, waited: deadline > 0, missing: missingKinds(final), bundleId };
 }
 
