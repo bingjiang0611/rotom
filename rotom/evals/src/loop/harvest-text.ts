@@ -90,6 +90,27 @@ export function normalized(text: string): string {
 	return text.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
+/**
+ * The fragments that differ between otherwise identical messages: a commit id, a build number, a
+ * request counter. A dispatcher that re-sends one template with a new id in it is one instruction,
+ * not N, but only once those fragments collapse to the same thing.
+ *
+ * Narrow on purpose: long hexadecimal ids that also carry a digit, and runs of six digits or more.
+ * An ordinary word that happens to sit inside a-f (`defaced`) is a word, and widening this to
+ * other tokens would merge requests that are genuinely different.
+ */
+const REPEAT_VARIABLE = /(?=[0-9a-f]*[0-9])[0-9a-f]{7,}|[0-9]{6,}/giu;
+/** Neither punctuation, symbol nor whitespace, so `normalized` keeps it as one placeholder. */
+const REPEAT_VARIABLE_MARK = "\uE000";
+
+/**
+ * The key a user message is counted under by the routine-repeat rule
+ * (see harvest-repeat.ts): variable fragments collapse first, then the text is normalized.
+ */
+export function repeatKey(text: string): string {
+	return normalized(text.replace(REPEAT_VARIABLE, REPEAT_VARIABLE_MARK));
+}
+
 export function bigrams(text: string): Set<string> {
 	const result = new Set<string>();
 	for (let index = 0; index < text.length - 1; index++) result.add(text.slice(index, index + 2));

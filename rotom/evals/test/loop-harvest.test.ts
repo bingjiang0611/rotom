@@ -1,37 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { analyzeSession, createHarvestShared, isBareContinue, isCorrection } from "../src/loop/harvest.ts";
-import { applyRoutineRepeats, markRoutineRepeats } from "../src/loop/harvest-repeat.ts";
+import { isBareContinue, isCorrection } from "../src/loop/harvest.ts";
 import { isoWeek, weeklyMetrics } from "../src/loop/harvest-run.ts";
-
-let counter = 0;
-type Line = Record<string, unknown>;
-
-function session(lines: Line[]): string[] {
-	return [JSON.stringify({ type: "session", version: 3, id: "s-1", timestamp: "2026-11-03T10:00:00.000Z", cwd: "/work/app" }), ...lines.map((line) => JSON.stringify(line))];
-}
-
-/** Linear chain: each entry's parent is the previous one unless given. */
-function chain(messages: (Record<string, unknown> & { entryType?: string })[]): Line[] {
-	let parentId: string | null = null;
-	return messages.map((item) => {
-		const id = `e${++counter}`;
-		const { entryType, ...rest } = item;
-		const entry: Line = entryType ? { type: entryType, id, parentId, timestamp: `2026-11-03T10:${String(counter % 60).padStart(2, "0")}:00.000Z`, ...rest } : { type: "message", id, parentId, timestamp: `2026-11-03T10:${String(counter % 60).padStart(2, "0")}:00.000Z`, message: rest };
-		parentId = id;
-		return entry;
-	});
-}
-
-const user = (text: string) => ({ role: "user", content: text, timestamp: 0 });
-const reply = (text: string, stopReason = "stop") => ({ role: "assistant", content: [{ type: "text", text }], stopReason, provider: "qoder", model: "dfmodel", timestamp: 0 });
-const call = (id: string, name: string, args: Record<string, unknown>) => ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }], stopReason: "toolUse", provider: "qoder", model: "dfmodel", timestamp: 0 });
-const result = (id: string, name: string, isError: boolean, text = "ok") => ({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError, timestamp: 0 });
-
-function analyze(lines: Line[], excerpts = true, traceLines?: string[]) {
-	const analyzed = analyzeSession(session(lines), { sessionFile: "/s.jsonl", excerpts, traceLines });
-	if (!analyzed) throw new Error("not a session");
-	return analyzed;
-}
+import { analyze, call, chain, reply, result, user } from "./loop-harvest-fixtures.ts";
 
 describe("loop harvest detectors", () => {
 	it("recognizes corrections and bare continues without matching ordinary requests", () => {
@@ -270,56 +240,6 @@ describe("loop harvest detectors", () => {
 		]);
 		expect(weeks).toHaveLength(1);
 		expect(weeks[0]).toMatchObject({ week: "2026-W45", sessions: 2, userTurns: 40, interventions: 4, interventionsPer100Turns: 10, incidentCounts: { user_correction: 3, bare_continue: 1 } });
-	});
-});
-
-describe("routine repeat detection", () => {
-	// A periodic instruction that the agent answered correctly each time is noise, not a person
-	// having to step in. The rule needs the whole window's counts, so it runs after the walk.
-	const instruction = "本次仅是维护验证，请实际用只读工具读取两个配置，只回答采集通道与 workspaceId";
-
-	function walk(lines: Line[]) {
-		const shared = createHarvestShared();
-		const analyzed = analyzeSession(session(lines), { sessionFile: "/s.jsonl", excerpts: true, shared });
-		if (!analyzed) throw new Error("not a session");
-		applyRoutineRepeats([analyzed.session], markRoutineRepeats(shared));
-		return analyzed;
-	}
-
-	it("drops a periodic re-send that was answered correctly every time", () => {
-		const { incidents, session: summary } = walk(chain([
-			user(instruction), reply("- 采集通道：trace、scry - workspaceId：rate-native"),
-			user(instruction), reply("- 采集通道：trace、scry - workspaceId：rate-native"),
-			user(instruction), reply("- 采集通道：trace、scry - workspaceId：rate-native"),
-		]));
-		const repeats = incidents.filter((incident) => incident.kind === "user_repeat");
-		expect(repeats).toHaveLength(2);
-		expect(repeats.every((incident) => incident.detail.routine === true)).toBe(true);
-		// Both totals drop the excluded repeats: the incidents stay in the queue for triage.
-		expect(summary.interventions).toBe(0);
-		expect(summary.northStarV2).toBe(0);
-	});
-
-	it("keeps a repeat that followed an answer with no content", () => {
-		const { incidents, session: summary } = walk(chain([
-			user(instruction), reply(""),
-			user(instruction), reply(""),
-			user(instruction), reply("采集通道 trace/scry，workspaceId rate-native"),
-		]));
-		const repeats = incidents.filter((incident) => incident.kind === "user_repeat");
-		expect(repeats.length).toBeGreaterThan(0);
-		expect(repeats.some((incident) => incident.detail.routine !== true)).toBe(true);
-		expect(summary.northStarV2).toBeGreaterThan(0);
-	});
-
-	it("keeps a one-off repeat: periodicity needs three occurrences", () => {
-		const { incidents } = walk(chain([
-			user(instruction), reply("采集通道 trace/scry，workspaceId rate-native"),
-			user(instruction), reply("采集通道 trace/scry，workspaceId rate-native"),
-		]));
-		const repeats = incidents.filter((incident) => incident.kind === "user_repeat");
-		expect(repeats).toHaveLength(1);
-		expect(repeats[0].detail.routine).toBeUndefined();
 	});
 });
 

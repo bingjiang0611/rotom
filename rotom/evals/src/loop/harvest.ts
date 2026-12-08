@@ -8,12 +8,17 @@
  */
 
 import { providerDetail, traceErrorSpans } from "./harvest-provider.ts";
-import { clip, comparableText, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, similarity, textOf } from "./harvest-text.ts";
+import { clip, comparableText, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, repeatKey, similarity, textOf } from "./harvest-text.ts";
+import { createHarvestShared, type HarvestShared, type RepeatCandidate, type TurnCandidate } from "./harvest-shared.ts";
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
 
 // Re-exported so the detectors, the report and the tests keep one import surface.
 export { isBareContinue, isCorrection, similarity } from "./harvest-text.ts";
+// The cross-session state and its one held repeat live in their own module; re-exported here so every
+// existing importer keeps one import surface.
+export { createHarvestShared } from "./harvest-shared.ts";
+export type { HarvestShared, RepeatCandidate, TurnCandidate } from "./harvest-shared.ts";
 export { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, releaseOf, resolveStartedAt, type EntryClass } from "./harvest-signals.ts";
 export { TOOL_ERROR_CATEGORIES, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, runtimeVersionOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptFollowUp, type InterruptTriage, type ToolErrorCategory } from "./harvest-signals.ts";
 
@@ -60,31 +65,6 @@ const BENIGN_GOAL_PAUSES = new Set(["explicit_pause", "session_restored", "agent
  */
 const THEN_RUN_FAILED = "[then_run:failed]";
 export type AnalyzeOptions = { sessionFile: string; excerpts: boolean; traceLines?: readonly string[]; shared?: HarvestShared; fileMtimeMs?: number };
-/**
- * Harvest-wide state. Forks copy their parent's entries, so a conversation continued in a
- * second session file must not count its user turns or incidents twice.
- */
-/** One held repeat: the incident, what the person said, and how the answer before it ended. */
-export type RepeatCandidate = { incident: Incident; key: string; priorAnswerCompleted: boolean };
-
-export type HarvestShared = {
-	incidentKeys: Set<string>;
-	userEntries: Set<string>;
-	turnModels: Map<string, string>;
-	/** Every user message in the window, keyed by normalized text; see harvest-repeat.ts. */
-	userTextCounts: Map<string, number>;
-	/** Repeats held until the walk ends, when the cross-session counts are final. */
-	repeatCandidates: RepeatCandidate[];
-	/** Set only when the harvest classifies corrections with a model: every turn after a finished reply. */
-	turnCandidates?: TurnCandidate[];
-};
-
-/** A user message right after a finished reply, as the correction classifier sees it. Local only. */
-export type TurnCandidate = { sessionId: string; entryId: string; timestamp: string; user: string; assistant: string; keyword: boolean; model: string };
-
-export function createHarvestShared(): HarvestShared {
-	return { incidentKeys: new Set<string>(), userEntries: new Set<string>(), turnModels: new Map<string, string>(), userTextCounts: new Map<string, number>(), repeatCandidates: [] };
-}
 
 /** Milliseconds from the entry that started this request to the abort, when the message carries none. */
 function elapsedSinceParent(parent: Entry | undefined, entry: Entry): number | undefined {
@@ -186,7 +166,10 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 					add({ kind: "user_correction", entryId: entry.id, timestamp: entry.timestamp, detail: { ...modelDetail, pattern: correctionPattern(text), patterns: correctionPatterns(text).join(",") }, ...withExcerpt(excerpt) });
 				}
 				const normalizedText = normalized(comparable);
-				if (normalizedText.length >= 12) shared.userTextCounts.set(normalizedText, (shared.userTextCounts.get(normalizedText) ?? 0) + 1);
+				// Counted under the key with variable ids collapsed, so one template re-sent with a new
+				// commit id is one instruction rather than N (harvest-repeat.ts).
+				const countKey = repeatKey(comparable);
+				if (normalizedText.length >= 12) shared.userTextCounts.set(countKey, (shared.userTextCounts.get(countKey) ?? 0) + 1);
 				if (normalizedText.length >= 12) {
 					const repeated = recentUsers.find((previous) => similarity(previous.text, comparable) >= 0.8);
 					// Re-sending after a provider error or an interrupt is not the agent ignoring the request.
@@ -199,7 +182,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 							detail: { repeatsEntry: repeated.entry.id, ...modelDetail },
 							...withExcerpt(excerpt),
 						});
-						if (incident) shared.repeatCandidates.push({ incident, key: normalizedText, priorAnswerCompleted: lastAssistant.message.stopReason === "stop" && previousAssistantText.trim().length > 0 });
+						if (incident) shared.repeatCandidates.push({ incident, key: countKey, priorAnswerCompleted: lastAssistant.message.stopReason === "stop" && previousAssistantText.trim().length > 0 });
 					}
 				}
 				recentUsers.push({ entry, text: comparable });
