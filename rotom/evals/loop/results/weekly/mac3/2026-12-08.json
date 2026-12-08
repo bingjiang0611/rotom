@@ -1,0 +1,315 @@
+{
+	"schema": "rotom-loop-weekly-record/v1",
+	"machine": "mac3",
+	"generatedAt": "2026-12-08T03:33:11.833Z",
+	"since": "2026-11-10T03:33:02.541Z",
+	"overall": {
+		"turns": 2732,
+		"events": 248,
+		"per100": 9.1,
+		"band": [
+			7.9,
+			10.2
+		],
+		"withoutLargestPer100": 7.4
+	},
+	"models": [
+		{
+			"model": "qoder/dfmodel",
+			"turns": 2132,
+			"per100": 11.1
+		},
+		{
+			"model": "tokenswitch/mode-7f5c1e7c45b64611ae41b5e69e045c6e",
+			"turns": 305,
+			"per100": 1.3
+		},
+		{
+			"model": "openai-codex/gpt-6.2-sol",
+			"turns": 231,
+			"per100": 2.6
+		},
+		{
+			"model": "openai-codex/gpt-6-astra",
+			"turns": 37,
+			"per100": 2.7
+		},
+		{
+			"model": "openai-codex/gpt-5.6-sol",
+			"turns": 26,
+			"per100": 0
+		},
+		{
+			"model": "qoder/ultimate",
+			"turns": 1,
+			"per100": 0
+		}
+	],
+	"acceptance": [
+		{
+			"id": "L-2026-11-02-goal-auto-continue",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-09-post-compaction-harvest",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-ask-2-15-context-view-0-8-3",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-audit-archive-ledger-shards",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-gate-smoke-before-run",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-harvest-baseline-per-model-intervals",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-harvest-measurement-completion",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-north-star-v2-baseline",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-pi-goal-bump-50ccdc8",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-provider-error-split",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-push-range-audit",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-qoder-catalog-stale-reuse",
+			"status": "improved"
+		},
+		{
+			"id": "L-2026-11-10-replay-gate",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-replay-isolated-worktree",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-sol-pi-0-1-1-rotom-7",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-11-10-third-party-peer-contract",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-10-weekly-report-blinded-experiment",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-build-identity",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-qoder-device-id-binding",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-release-load-smoke",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-replay-check-oracle",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-replay-path-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-11-version-gated-acceptance",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-12-computer-use-lazy-permissions",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-12-entry-provenance",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-15-computer-use-broker-cold-start",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-24-eval-ops-keep-and-holdout",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-25-compaction-failure-backoff",
+			"status": "uncertain"
+		},
+		{
+			"id": "L-2026-11-25-harvest-goal-continuations",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-correction-detector-precision",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-home-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-host-isolation",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-11-30-replay-node-binary-only",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-03-qoder-argin-retry",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-12-03-qoder-request-size-recovery",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-12-04-browser-m1-resilience",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-aftermath",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-aftermath-fixes",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-human-input",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m2-snapshot-scope",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-badge-lend",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-demonstrate",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-human-card",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-browser-m3-human-card-fixes",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-04-repeat-attachment-paths",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-05-completion-receipts",
+			"status": "insufficient-exposure"
+		},
+		{
+			"id": "L-2026-12-06-browser-l2-review-fixes",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-06-case-version-and-noop-control",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-06-check-audit-and-label-agreement",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-06-reported-model",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-07-helper-permission-recovery",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-07-keep-noise-verdict",
+			"status": "no-metric"
+		}
+	],
+	"servedModels": [
+		{
+			"requested": "qoder/dfmodel",
+			"reported": "unreported",
+			"replies": 66411
+		},
+		{
+			"requested": "openai-codex/gpt-6.2-sol",
+			"reported": "unreported",
+			"replies": 9021
+		},
+		{
+			"requested": "qoder/dfmodel",
+			"reported": "auto",
+			"replies": 7560
+		},
+		{
+			"requested": "tokenswitch/mode-7f5c1e7c45b64611ae41b5e69e045c6e",
+			"reported": "unreported",
+			"replies": 4898
+		},
+		{
+			"requested": "openai-codex/gpt-5.6-sol",
+			"reported": "unreported",
+			"replies": 3653
+		},
+		{
+			"requested": "openai-codex/gpt-6-astra",
+			"reported": "unreported",
+			"replies": 347
+		},
+		{
+			"requested": "idealab-deepseek/bailian/deepseek-v4.1-flash",
+			"reported": "deepseek-v4.1-flash",
+			"replies": 246
+		},
+		{
+			"requested": "idealab-deepseek/bailian/deepseek-v4.1-flash",
+			"reported": "unreported",
+			"replies": 11
+		},
+		{
+			"requested": "qoder/performance",
+			"reported": "unreported",
+			"replies": 1
+		},
+		{
+			"requested": "qoder/ultimate",
+			"reported": "unreported",
+			"replies": 1
+		},
+		{
+			"requested": "radius/deepseek-v4.1-flash",
+			"reported": "unreported",
+			"replies": 1
+		}
+	]
+}
