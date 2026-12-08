@@ -16,6 +16,7 @@
 两处取舍：
 
 - 十六进制串额外要求“至少含一个数字”，避免把 `defaced`、`acceded` 这类全部落在 a–f 的普通词当变量片段。这是有意收窄，只影响 id 全是字母的极端情况。
+- 匹配不看词边界：落在 a–f 里又带数字的 7 位以上片段会整段折叠，哪怕它是普通词加数字（`facade2`、`decade2026`）；4 位的编号（`PR 1234`）和带分隔符的日期（`2026-12-08`）不折叠。这只影响“例行重复”的计数键，不影响是否触发 `user_repeat`。
 - 相似度仍按原文算，所以模板越短、id 占比越大，越可能连 `user_repeat` 都触发不了（本机实测：短模板 + 12 位 id 只有 0.63）。真实派单模板约 300 字符、相似度 0.86，能触发。
 
 ## 改前改后的数字
@@ -52,7 +53,7 @@
 
 ## 离线测试
 
-`rotom/evals/test/loop-harvest.test.ts` 的 `routine repeat detection` 新增 6 个用例（模板文本与 id 全部手写虚构）：
+`rotom/evals/test/loop-harvest-repeat.test.ts` 的 `routine repeat detection` 新增 6 个用例（模板文本与 id 全部手写虚构）：
 
 1. 模板只差提交 id、出现 4 次、前一轮正常结束 → 标为 `routine`，`northStarV2` 归零。
 2. 同一模板只出现 2 次 → 仍计入。
