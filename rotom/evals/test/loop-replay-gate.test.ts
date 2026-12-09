@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseGateManifest } from "../src/loop/gate.ts";
-import { countVerdicts, parseReplayCases, replayCaseSummaries, replayGateProducts, replayGateVerdict, validateReplayCase } from "../src/loop/replay-gate.ts";
+import { countVerdicts, missingIncidentMessage, parseReplayCases, replayCaseSummaries, replayGateProducts, replayGateVerdict, resolveReplayIncident, validateReplayCase, type HarvestIncident } from "../src/loop/replay-gate.ts";
 
 function casesDir() {
 	const dir = mkdtempSync(join(tmpdir(), "replay-cases-"));
@@ -121,6 +121,65 @@ describe("replay cases in the committed gate manifest", () => {
 		expect(replayCaseSummaries(parseReplayCases(valid(dir), dir))).toEqual([
 			{ id: "replay-one", kind: "replay", mechanism: "answers with a reading guide instead of opening the package" },
 		]);
+	});
+});
+
+describe("the case locator", () => {
+	const dir = casesDir();
+	const locator = { sessionFile: join(dir, "zh.jsonl"), entryId: "aaaaaaaa", incidentAt: "2026-01-02T03:04:05.000Z" };
+	const withLocator = (value: unknown) => JSON.stringify({
+		schema: "rotom-loop-replay-cases/v1",
+		cases: [{ id: "replay-one", incident: "fixture-session-0001:aaaaaaaa", check: join(dir, "check.sh"), mechanism: "m", answers: answers(dir), locator: value }],
+	});
+
+	it("accepts a locator that names the session file, the cut and the incident time", () => {
+		expect(parseReplayCases(withLocator(locator), dir)[0]?.locator).toEqual(locator);
+	});
+
+	it("refuses a locator that cannot name one point in one session", () => {
+		expect(() => parseReplayCases(withLocator({ ...locator, sessionFile: "relative/session.jsonl" }), dir)).toThrow(/sessionFile/u);
+		expect(() => parseReplayCases(withLocator({ ...locator, entryId: "nope" }), dir)).toThrow(/entryId/u);
+		expect(() => parseReplayCases(withLocator({ ...locator, incidentAt: "yesterday" }), dir)).toThrow(/incidentAt/u);
+	});
+
+	it("refuses a locator whose entry id disagrees with the case's incident", () => {
+		expect(() => parseReplayCases(withLocator({ ...locator, entryId: "bbbbbbbb" }), dir)).toThrow(/must equal/u);
+	});
+});
+
+describe("resolveReplayIncident", () => {
+	const dir = casesDir();
+	const present = join(dir, "locator.jsonl");
+	const gone = join(dir, "gone.jsonl");
+	writeFileSync(present, "{}\n");
+	const caseWith = (locator?: unknown) => parseReplayCases(JSON.stringify({
+		schema: "rotom-loop-replay-cases/v1",
+		cases: [{ id: "replay-one", incident: "fixture-session-0001:1234abcd", check: join(dir, "check.sh"), mechanism: "m", answers: answers(dir), ...(locator === undefined ? {} : { locator }) }],
+	}), dir)[0]!;
+	const harvest: HarvestIncident[] = [{ sessionId: "fixture-session-0001", sessionFile: join(dir, "harvest.jsonl"), entryId: "1234abcd", timestamp: "2026-01-01T00:00:00.000Z", detail: { model: "fixture-provider/fixture-model" } }];
+
+	it("keeps reading the newest harvest when it still lists the incident", () => {
+		const resolved = resolveReplayIncident(caseWith({ sessionFile: present, entryId: "1234abcd", incidentAt: "2026-01-02T03:04:05.000Z" }), harvest);
+		expect(resolved).toMatchObject({ kind: "harvest", cut: "1234abcd", timestamp: "2026-01-01T00:00:00.000Z" });
+	});
+
+	it("falls back to the case's own locator once the harvest has rotated past it", () => {
+		const resolved = resolveReplayIncident(caseWith({ sessionFile: present, entryId: "1234abcd", incidentAt: "2026-01-02T03:04:05.000Z" }), []);
+		expect(resolved).toEqual({ kind: "locator", session: present, cut: "1234abcd", timestamp: "2026-01-02T03:04:05.000Z" });
+	});
+
+	it("reports a locator whose session file is gone instead of falling through", () => {
+		expect(existsSync(gone)).toBe(false);
+		const resolved = resolveReplayIncident(caseWith({ sessionFile: gone, entryId: "1234abcd", incidentAt: "2026-01-02T03:04:05.000Z" }), []);
+		expect(resolved).toEqual({ kind: "missingFile", sessionFile: gone });
+	});
+
+	it("has nothing to run with neither a harvest entry nor a locator, and says which parts are missing", () => {
+		const resolved = resolveReplayIncident(caseWith(), []);
+		expect(resolved).toEqual({ kind: "noLocator" });
+		const message = missingIncidentMessage(caseWith(), "harvest-fixture");
+		expect(message).toMatch(/no incident fixture-session-0001:1234abcd in the newest harvest \(harvest-fixture\)/u);
+		expect(message).toMatch(/locator\.sessionFile, locator\.entryId and locator\.incidentAt/u);
 	});
 });
 

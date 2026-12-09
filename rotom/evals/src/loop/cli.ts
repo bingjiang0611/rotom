@@ -1,5 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { homedir } from "node:os";
@@ -18,7 +17,7 @@ import { checkClassifier, checkLabels, compareLabels, parseCorrectionLabels } fr
 import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts";
 import { launcherComplete } from "./classifier-cli.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
-import { countVerdicts, parseReplayCases, replayCaseSummaries, replayCasesDir, replayGateVerdict, replayGateProducts, validateReplayCase, type ReplayGateResult } from "./replay-gate.ts";
+import { replayGateCommand } from "./replay-gate-commands.ts";
 import { readdirSync, statSync } from "node:fs";
 
 const evalsRoot = resolve(import.meta.dirname, "../..");
@@ -122,79 +121,7 @@ async function main(argv: string[]): Promise<number> {
 		console.log(`replay: ${outcome.outDir}`);
 		return 0;
 	}
-	if (command === "replay-gate") {
-		const { values } = parseArgs({ args: rest, options: { product: { type: "string" }, candidate: { type: "string" }, "current-only": { type: "boolean" }, smoke: { type: "boolean" }, case: { type: "string" }, out: { type: "string" } } });
-		const product = values.product ?? values.candidate;
-		if (!product) throw new Error("replay-gate needs --product /absolute/product/rotom");
-		const manifest = parseGateManifest(readFileSync(GATE_MANIFEST, "utf8"));
-		const casesDir = replayCasesDir(defaultLoopDir());
-		const file = join(casesDir, "cases.json");
-		if (!existsSync(file)) throw new Error(`no replay cases at ${file}; the case list is private and never committed`);
-		const cases = parseReplayCases(readFileSync(file, "utf8"), casesDir);
-		const registered = new Set((manifest.replays ?? []).map((item) => item.id));
-		for (const item of cases) if (!registered.has(item.id)) throw new Error(`replay case ${item.id} is not registered in ${GATE_MANIFEST}; add its id and a de-identified mechanism first`);
-		const selected = values.case ? cases.filter((item) => item.id === values.case) : cases;
-		if (selected.length === 0) throw new Error(`no replay case ${values.case}`);
-		const harvests = readdirSync(defaultLoopDir()).filter((name) => name.startsWith("harvest-")).sort();
-		const newest = harvests.at(-1);
-		if (!newest) throw new Error("no harvest artifact; run `loop harvest` first");
-		const incidents = readFileSync(join(defaultLoopDir(), newest, "incidents.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { kind: string; sessionId: string; sessionFile: string; entryId: string; timestamp: string; detail: Record<string, unknown> });
-		const outRoot = values.out ?? join(defaultLoopDir(), `replay-gate-${stamp()}`);
-		const results: ReplayGateResult[] = [];
-		let selectedCheck = "";
-		const runCheck = ({ REPLAY_SESSION, REPLAY_CUT, VIEW_MODE }: { REPLAY_SESSION: string; REPLAY_CUT: string; VIEW_MODE: "before" | "after" }) => {
-			// The check judges fixtures exactly as it judges a replay: same command, same variables.
-			const probe = spawnSync("bash", [selectedCheck], { env: { ...process.env, REPLAY_SESSION, REPLAY_CUT, VIEW_MODE }, stdio: "ignore" });
-			return probe.status ?? 2;
-		};
-		for (const item of selected) {
-			const [sessionId, entryId] = item.incident.split(":");
-			const incident = incidents.find((entry) => entry.sessionId === sessionId && entry.entryId === entryId);
-			if (!incident) throw new Error(`replay case ${item.id}: no incident ${item.incident} in the newest harvest`);
-			selectedCheck = item.check;
-			const validation = validateReplayCase(item, { session: incident.sessionFile, cut: incident.entryId }, runCheck);
-			if (!validation.usable) {
-				// A check that cannot tell a correct answer from the failure makes every run of this case
-				// meaningless, so the gate refuses the case instead of scoring the product with it.
-				results.push({ id: item.id, verdict: "unknown", detail: `check unusable: ${validation.detail}`, frozen: { pass: 0, fail: 0, unknown: 0 }, candidate: { pass: 0, fail: 0, unknown: 0 } });
-				console.log(`unknown   ${item.id}  check unusable: ${validation.detail}`);
-				continue;
-			}
-			const modelText = item.model ? `${item.model.provider}/${item.model.model}` : String(incident.detail.model ?? "");
-			const [provider, model] = modelText.split("/");
-			if (!provider || !model) throw new Error(`replay case ${item.id} records no model; add one to the case`);
-			const frozen = item.frozen ?? resolve(homeDir(), ".local/share/rotom/releases", "0.1.27-main.50ccdc87/node_modules/rotom");
-			const outcome = await replayIncident({
-				incidentId: item.incident,
-				sessionFile: incident.sessionFile,
-				cwd: (JSON.parse(readFileSync(incident.sessionFile, "utf8").split("\n")[0] ?? "{}") as { cwd?: string }).cwd ?? "",
-				incidentTimestamp: incident.timestamp,
-				entryId: incident.entryId,
-				products: replayGateProducts(resolve(product), frozen, values["current-only"]),
-				repeats: values.smoke ? 1 : item.repeats ?? 1,
-				outRoot,
-				agentSource: join(homeDir(), ".pi", "agent"),
-				model: { provider, model },
-				check: item.check,
-			});
-			const frozenCounts = countVerdicts(outcome.runs.filter((run) => run.label === "frozen"));
-			const candidateRuns = outcome.runs.filter((run) => run.label === "candidate");
-			const candidateCounts = countVerdicts(candidateRuns);
-			const verdict = replayGateVerdict(frozenCounts, candidateCounts, values["current-only"]);
-			const notStarted = candidateRuns.filter((run) => run.failed).length;
-			const detail = notStarted > 0
-				? `${notStarted} of ${candidateRuns.length} candidate runs did not start`
-				: verdict === "regressed" ? `the failure is back on ${candidateCounts.fail} of ${candidateRuns.length} runs`
-					: verdict === "held" ? `candidate satisfied the check on all ${candidateCounts.pass} runs`
-						: !values["current-only"] && frozenCounts.fail === 0 ? "the frozen product no longer fails this case" : "a run did not produce a verdict";
-			results.push({ id: item.id, verdict, detail, frozen: frozenCounts, candidate: candidateCounts });
-			console.log(`${verdict.padEnd(9)} ${item.id}  frozen ${frozenCounts.pass}/${frozenCounts.fail}/${frozenCounts.unknown} candidate ${candidateCounts.pass}/${candidateCounts.fail}/${candidateCounts.unknown}  ${detail}`);
-		}
-		const outDir = join(outRoot, "replay-gate-summary.json");
-		writeFileSync(outDir, `${JSON.stringify({ product: resolve(product), currentOnly: values["current-only"] ?? false, cases: results, registered: replayCaseSummaries(cases) }, null, "\t")}\n`, { mode: 0o600 });
-		console.log(`replay-gate${values["current-only"] ? " (current-only)" : ""}: ${results.some((item) => item.verdict === "regressed") ? "regressed" : results.some((item) => item.verdict === "unknown") ? "unknown" : "held"} · ${outDir}`);
-		return results.some((item) => item.verdict === "regressed") ? 1 : results.some((item) => item.verdict === "unknown") ? 2 : 0;
-	}
+	if (command === "replay-gate") return replayGateCommand(rest, { loopDir: defaultLoopDir(), homeDir: homeDir(), manifestPath: GATE_MANIFEST, stamp: stamp() });
 	if (command === "gate" || command === "gate-pool" || command === "baseline-sentinel" || command === "freeze" || command === "status" || command === "machine" || command === "records") return gateCommand(command, rest, { repoRoot, evalsRoot });
 	if (command === "catalog") {
 		const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });

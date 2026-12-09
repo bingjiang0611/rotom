@@ -125,6 +125,10 @@ npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z --ca
 
 `loop replay --incident <sessionId:entryId> [--repeats N]`：把一次记录在案的失败在隔离副本里重放，只在显式授权时执行，产物只落 `~/.rotom/loop/replay-*`。用法、两层路径隔离、两个前置条件（宿主仓库未被回放改动、隔离已生效）与“不可判”的判法见 [回放](loop-replay.md)；前置条件不成立就不开始。
 
+用例怎么找到自己的 incident：`loop replay-gate` 先在最新一次 harvest 里按 `<sessionId>:<entryId>` 找。harvest 只覆盖它自己那次的窗口，用例比它旧就会找不到，所以私有清单里的条目可以带一个可选定位字段 `locator`，含三项：`sessionFile`（会话文件绝对路径）、`entryId`（切点，必须与 `incident` 冒号后的 entry id 一致）、`incidentAt`（incident 时间戳，供人核对是同一个事件）。没有这个字段的老条目行为不变。
+
+查找顺序只有两级：最新 harvest 优先，找不到且用例带 `locator` 时用 `locator`；两者都没有时命令直接报错，报错里写清缺的是 harvest 条目还是 `locator` 的三个子字段。`locator.sessionFile` 指向的文件已不存在时，该用例记 `unknown` 并写明原因，其余用例继续跑——会话原文不在了，既不能算通过，也不能当新复现；这种情况要补回原文或退役该用例，不要改判分检查。定位字段与会话标识一样只存在私有清单里，不入 Git。
+
 ## 已退役
 
 2026-11-09 删除了基线从未失败的 suite：`session-identity`（6/6）、`task-closure` 与 `goal-scope`（配对基线 26/27）、`workflow-discipline`（mechanism C1/C2 各 3/3，其余为 conformance/harness），以及依赖它们的只读停止审查原型 `end-review`。代码只查 Git history，没有新的复现证据不重建；历史结论见 [收尾/目标 A/B](agent-behavior-ab-20261030.md) 与 [只读停止审查](agent-stopping-review-20261030.md)。

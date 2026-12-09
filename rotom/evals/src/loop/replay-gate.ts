@@ -16,6 +16,12 @@ export interface ReplayCase {
 	id: string;
 	/** `<sessionId>:<entryId>` in the local harvest. Never committed. */
 	incident: string;
+	/**
+	 * Where the incident is when the newest harvest no longer lists it. The harvest keeps the
+	 * events of its own retention window, so a case older than that would otherwise be unrunnable
+	 * even though its session file is still on disk. Never committed.
+	 */
+	locator?: ReplayLocator;
 	/** Deterministic check, inside the case directory. Exit 0 = the failure is gone. */
 	check: string;
 	model?: { provider: string; model: string };
@@ -30,6 +36,15 @@ export interface ReplayCase {
 	 * same result by a different route.
 	 */
 	answers: ReplayAnswer[];
+}
+
+export interface ReplayLocator {
+	/** Absolute path of the captured session file the incident lives in. */
+	sessionFile: string;
+	/** Entry id the replay cuts at, the same one `incident` ends with. */
+	entryId: string;
+	/** When the incident happened, so a reader can confirm it is the same event. */
+	incidentAt: string;
 }
 
 export interface ReplayAnswer {
@@ -85,6 +100,13 @@ export function parseReplayCases(text: string, casesDir: string): ReplayCase[] {
 			if (typeof model.provider !== "string" || !model.provider.trim() || typeof model.model !== "string" || !model.model.trim()) throw new Error(`${where}: model must be {provider, model}`);
 		}
 		if (item.frozen !== undefined && (typeof item.frozen !== "string" || !isAbsolute(item.frozen))) throw new Error(`${where}: frozen must be an absolute path`);
+		if (item.locator !== undefined) {
+			const locator = item.locator as Partial<ReplayLocator>;
+			if (typeof locator.sessionFile !== "string" || !isAbsolute(locator.sessionFile)) throw new Error(`${where}: locator.sessionFile must be an absolute path`);
+			if (typeof locator.entryId !== "string" || !/^[0-9a-f]{8}$/u.test(locator.entryId)) throw new Error(`${where}: locator.entryId must be an entry id`);
+			if (locator.entryId !== item.incident.split(":")[1]) throw new Error(`${where}: locator.entryId must equal the entry id in incident`);
+			if (typeof locator.incidentAt !== "string" || Number.isNaN(Date.parse(locator.incidentAt))) throw new Error(`${where}: locator.incidentAt must be an ISO timestamp`);
+		}
 		const answers = item.answers;
 		if (!Array.isArray(answers) || answers.length < 2) throw new Error(`${where}: at least two hand-written answers are required, one Chinese and one equivalent route`);
 		const kinds = new Set<string>();
@@ -137,6 +159,47 @@ export function countVerdicts(runs: readonly { check: string }[]): { pass: numbe
 		else counts.unknown += 1;
 	}
 	return counts;
+}
+
+/** One event the harvest recorded, as far as incident lookup needs it. */
+export interface HarvestIncident {
+	sessionId: string;
+	sessionFile: string;
+	entryId: string;
+	timestamp: string;
+	detail?: Record<string, unknown>;
+}
+
+/**
+ * Where a case's incident is: the newest harvest, or the case's own locator when the harvest has
+ * rotated past it. `missingFile` and `noLocator` stay distinct because they mean different things
+ * to the caller: one is a case that cannot run today, the other a case that lacks the address.
+ */
+export type ReplayIncidentLookup =
+	| { kind: "harvest"; session: string; cut: string; timestamp: string; detail: Record<string, unknown> | undefined }
+	| { kind: "locator"; session: string; cut: string; timestamp: string }
+	| { kind: "missingFile"; sessionFile: string }
+	| { kind: "noLocator" };
+
+/**
+ * Newest harvest first, the case's locator second. A locator that names a file which is gone does
+ * not fall back and does not throw: the case is reported as unknown rather than scored.
+ */
+export function resolveReplayIncident(item: ReplayCase, harvest: readonly HarvestIncident[], exists: (path: string) => boolean = existsSync): ReplayIncidentLookup {
+	const [sessionId, entryId] = item.incident.split(":");
+	const incident = harvest.find((entry) => entry.sessionId === sessionId && entry.entryId === entryId);
+	if (incident) return { kind: "harvest", session: incident.sessionFile, cut: incident.entryId, timestamp: incident.timestamp, detail: incident.detail };
+	if (!item.locator) return { kind: "noLocator" };
+	if (!exists(item.locator.sessionFile)) return { kind: "missingFile", sessionFile: item.locator.sessionFile };
+	return { kind: "locator", session: item.locator.sessionFile, cut: item.locator.entryId, timestamp: item.locator.incidentAt };
+}
+
+/**
+ * Refusal for a case that neither the newest harvest nor its own locator can point at. It names
+ * every missing piece, because the fix is editing the private case or harvesting again.
+ */
+export function missingIncidentMessage(item: ReplayCase, newestHarvest: string): string {
+	return `replay case ${item.id}: no incident ${item.incident} in the newest harvest (${newestHarvest}) and the case carries no locator; add locator.sessionFile, locator.entryId and locator.incidentAt to the private case, or run \`loop harvest\` again`;
 }
 
 /** The committed summary of the private case file, for `gate.json`. */

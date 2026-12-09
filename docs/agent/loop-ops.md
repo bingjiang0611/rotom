@@ -17,6 +17,8 @@
 
 每周最多开一个新用例，暴露期内最多做一个修复。`loop status` 的 “Next” 没有待办时，循环空闲是正常状态，不找事做。每月从 gate 产物里抽 10 次运行人工复核 judge 判定；不一致就修 judge 并记 `harness-regression`。
 
+周四的 `replay-gate --current-only` 只跑日常版本，判定口径见“用例集”最后几条。回放用例的 incident 先在最新一次 harvest 里按 `<sessionId>:<entryId>` 找；harvest 有自己的保留窗口，找不到而用例自带定位字段（会话文件、切点 entry id、incident 时间戳）时用定位字段，两者都没有则命令报错并写明缺什么。定位字段指向的会话文件不存在时，该用例记 `unknown` 并说明原因，其余用例照跑：原文不在了既不算通过，也不算新复现。
+
 ## 用例集
 
 都登记在 `rotom/evals/loop/gate.json`，`loop status` 按下表归类：
