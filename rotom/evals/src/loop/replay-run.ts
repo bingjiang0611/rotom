@@ -188,11 +188,16 @@ async function runCheck(options: { outDir: string; workspace: string; env: NodeJ
 	if (!options.check) return { verdict: "unknown", output: "no --check was given, so no run can be scored" };
 	// `REPLAY_TRANSCRIPT` lets a check read the answer this run produced; `REPLAY_WORKSPACE` names
 	// the clone. Neither is exported to the agent, so a check cannot leak into the run.
+	// `REPLAY_CONTENT_CHECK` is a copy of replay-content-check.mjs beside the run: a check can ask it
+	// what the tools returned instead of matching command text.
+	const contentCheck = join(options.outDir, "content-check.mjs");
+	await writeFile(contentCheck, await readFile(new URL("./replay-content-check.mjs", import.meta.url), "utf8"), { mode: 0o700 });
 	const env = {
 		...options.env,
 		BASH_ENV: options.shim,
 		REPLAY_TRANSCRIPT: options.transcript,
 		REPLAY_WORKSPACE: options.workspace,
+		REPLAY_CONTENT_CHECK: contentCheck,
 		...(options.session ? { REPLAY_SESSION: options.session } : {}),
 		...(options.cut ? { REPLAY_CUT: options.cut } : {}),
 		...(options.cutText ? { REPLAY_CUT_TEXT: options.cutText } : {}),
