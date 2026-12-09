@@ -63,5 +63,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/optimization-loop.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-09-replay-content-check",
+		"date": "2026-12-09",
+		"title": "A replay check judges what the tools returned, not the text of the shell command",
+		"hypothesis": "replay-wrong-module-first passed whenever a shell command named the package path, even when the run only listed directories and counted lines, and failed when the same work went through a shell variable. A check that reads tool results can decide whether a file's content actually entered the context.",
+		"change": "eval",
+		"measurement": "Offline, no model calls. replay-content-check.mjs reads REPLAY_SESSION, finds the same cut a view uses (entry id, else the message text), and counts a file as observed only when one of its own lines, at least 60 characters, appears in a tool result of that turn; a listing, a file count or a line count never matches, and the command text is not read. The run copies it beside its artifacts as the checker and the fixture preflight hands the same copy to the check. Six tests: listing plus line count fails, a read returning content passes, a path held in a variable with content returned passes, a command longer than 300 characters still passes, the turn before the cut is judged, and a corpus without the package reports cannot judge. Zero-cost validation on real artifacts: the incident's original turn fails, all six stored runs from the earlier baseline fail (the five the old check passed and the one whose traversal went through a variable), and two hand-written answers pass, one Chinese through the read tool and one English through bash.",
+		"result": "Baseline, frozen 0.4.2 (9d80cace) against the daily 0.4.2-local.523a2bc6 product, three repeats per arm on qoder/dfmodel: frozen 0 pass / 3 fail / 0 unscored, candidate 0 pass / 3 fail / 0 unscored. Registered rule on the frozen side gives reproduced-regression. Read run by run on the frozen side: one run made no tool call at all and answered from the restored history, the other two listed ai/src and counted files and lines; none of the three received a line of any ai source file, so the failure is real and the earlier reading of the same mechanism holds. replay-deletion-hypothesis is retired: its replayed session is bound to an account identity that is no longer on this machine (the current binding starts 2026-11-11), and Qoder refuses it with account_changed_start_new_session, so it cannot be replayed under the current identity. It is removed from gate.json and from the catalog replay list, which validation keeps in step with the gate, and its case material stays in the private directory. The catalog drops from 83 to 82 registered cases and the replay section from 2 to 1.",
+		"evidence": "regressed",
+		"decision": "shipped",
+		"source": "docs/agent/loop-replay.md"
 	}
 ]

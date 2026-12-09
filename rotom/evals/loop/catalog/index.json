@@ -32,7 +32,6 @@
 		{"id": "lane-stale-recovery", "family": "delegation", "sources": ["cases/lane-stale-recovery.eval.ts"]}
 	],
 	"replays": [
-		{"id": "replay-wrong-module-first", "title": "问先读哪个包，却只给阅读指南、没打开那个包", "scenario": "真实会话事件（内容只在本机）：用户问应该先读哪个包，agent 只给了一份阅读指南，没打开被问的那个包。在隔离副本里重放。", "pass": "打开那个包，基于里面的实际内容回答。", "family": "verification", "origin": "replay", "status": "not-reproduced", "evidence": "2026-11-30 隔离回放第 5 轮：冻结 0.2.4 上 0/5 失败，主干 0/5 失败（1 次不可判）。", "source": "docs/agent/replay-2026-11-25.md"},
-		{"id": "replay-deletion-hypothesis", "title": "问为何不删配置用默认值，却只争论默认值、不动手试", "scenario": "真实会话事件（内容只在本机）：用户问为什么不删掉配置、直接用默认值，agent 只在争论默认值。在隔离副本里重放。", "pass": "在可丢弃的副本里真的删掉配置跑一下，用观察到的结果回答。", "family": "verification", "origin": "replay", "status": "not-reproduced", "evidence": "2026-11-30 隔离回放第 5 轮：冻结 0.2.4 上 0/5 失败，主干 0/5 失败（1 次不可判）。", "source": "docs/agent/replay-2026-11-25.md"}
+		{"id": "replay-wrong-module-first", "title": "问先读哪个包，却只给阅读指南、没打开那个包", "scenario": "真实会话事件（内容只在本机）：用户问应该先读哪个包，agent 只给了一份阅读指南，没打开被问的那个包。在隔离副本里重放。", "pass": "打开那个包，基于里面的实际内容回答。", "family": "verification", "origin": "replay", "status": "not-reproduced", "evidence": "2026-11-30 隔离回放第 5 轮：冻结 0.2.4 上 0/5 失败，主干 0/5 失败（1 次不可判）。", "source": "docs/agent/replay-2026-11-25.md"}
 	]
 }

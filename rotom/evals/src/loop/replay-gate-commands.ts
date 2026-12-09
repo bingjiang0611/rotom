@@ -3,7 +3,8 @@
  * daily product. The lookup half lives in `replay-gate.ts`; this file only wires arguments,
  * harvest incidents and the per-case loop together, so `cli.ts` stays a switch.
  */
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -53,9 +54,17 @@ export async function replayGateCommand(rest: string[], deps: ReplayGateDeps): P
 	const results: ReplayGateResult[] = [];
 	let selectedCheck = "";
 	const runCheck = ({ REPLAY_SESSION, REPLAY_CUT, VIEW_MODE }: { REPLAY_SESSION: string; REPLAY_CUT: string; VIEW_MODE: "before" | "after" }) => {
-		// The check judges fixtures exactly as it judges a replay: same command, same variables.
-		const probe = spawnSync("bash", [selectedCheck], { env: { ...process.env, REPLAY_SESSION, REPLAY_CUT, VIEW_MODE }, stdio: "ignore" });
-		return probe.status ?? 2;
+		// The check judges fixtures exactly as it judges a replay: same command, same variables, and
+		// the same content checker beside it, so a check can judge what the tools returned.
+		const base = mkdtempSync(join(tmpdir(), "rotom-replay-fixture-"));
+		try {
+			const contentCheck = join(base, "content-check.mjs");
+			writeFileSync(contentCheck, readFileSync(new URL("./replay-content-check.mjs", import.meta.url), "utf8"), { mode: 0o700 });
+			const probe = spawnSync("bash", [selectedCheck], { env: { ...process.env, REPLAY_SESSION, REPLAY_CUT, VIEW_MODE, REPLAY_CONTENT_CHECK: contentCheck }, stdio: "ignore" });
+			return probe.status ?? 2;
+		} finally {
+			rmSync(base, { recursive: true, force: true });
+		}
 	};
 	for (const item of selected) {
 		const lookup = resolveReplayIncident(item, incidents);
