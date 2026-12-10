@@ -111,6 +111,26 @@ npm --prefix rotom/evals run loop -- gate --baseline /absolute/rotom-pre-fix/rot
 - `loop status` 读已提交记录：按机器列出各自最新的介入率，并提示本机还有几次 gate 未提交（用 `loop records import` 补录旧运行）。
 - 记录文件只含聚合数字；CI 的离线测试会拒绝格式错误或带本机路径的记录。
 
+### 评测集放在哪里：入库 vs 本机
+
+评测集分两部分，边界是「能不能脱敏到可公开」。入库那部分哪台机器 clone 都能跑完整 gate；本机那部分含真实会话，按[公开前隐私边界](../privacy-release.md)永不入库。
+
+**入库（已在公开 `main`，无本机依赖）**：判定逻辑 `rotom/evals/src/loop/`、gate 用例登记 `loop/gate.json`、台账与合成题题面/预置/检查 `loop/catalog/`、实验账本 `loop/ledger/`、结果记录 `loop/results/`、离线测试 `rotom/evals/test/`。跑完整 gate 只需 `git clone` + `loop freeze <baseline commit>` + `loop gate`。
+
+**本机（每台各一份，不入库，不可再生的只有真实会话及其派生物）**：
+
+| 内容 | 默认路径 | 由什么决定 | 可再生 |
+|---|---|---|---|
+| 真实会话 JSONL（回放原料） | `~/.pi/agent/sessions/` | `PI_CODING_AGENT_DIR`，否则 `~/.pi/agent` | 否 |
+| 回放私有清单 | `~/.rotom/loop/replay-cases/cases.json` | `ROTOM_LOOP_DIR`，否则 `~/.rotom/loop` | 否 |
+| harvest 产物（事件队列、`incidents.jsonl`） | `~/.rotom/loop/harvest-<时间戳>/` | 同上，每次 `loop harvest` 新建 | 否（派生自会话） |
+| 冻结产品（gate/回放 baseline） | `~/.rotom/loop/frozen/<40 位 sha>/rotom/`（指针 `frozen/latest.json`） | `loop freeze <commit>` | 是（从公开 commit 重建） |
+| gate 历史 | `~/.rotom/loop/gate-history.jsonl` | 同上 | — |
+| 回放运行产物（trajectory） | `~/.rotom/loop/replay-gate-<时间戳>/` | 同上，每次运行新建 | 否 |
+| 回放语料（它当时读的真实 checkout） | 由私有清单字段指定 | `REPLAY_WORKSPACE` / 清单 corpus 字段 | 否 |
+
+这些都在 HOME 下的 `~/.pi`、`~/.rotom`，**不在任何 git worktree 内、也不在仓库路径下**，`.gitignore` 碰不到，不存在误提交。循环的默认输出目录全是 HOME 下的 `~/.rotom/loop`，没有相对 worktree 或 cwd 的；唯一写进仓库的是 `loop/results/` 的聚合记录。某台机器设了 `ROTOM_LOOP_DIR` / `PI_CODING_AGENT_DIR` 时以其环境变量为准（`echo $ROTOM_LOOP_DIR $PI_CODING_AGENT_DIR` 可确认）。要让回放这类用真实会话的步骤也能人人跑，正道是把机制迁成脱敏合成题入库，而不是把真实数据入库。
+
 ## `loop freeze <ref>`
 
 把 `<ref>` 检出为 `~/.rotom/loop/frozen/<sha>/` 下的 detached worktree，按它自己的 lock 装 `runtime/pi` 与 `extensions/third-party`，再跑 gate 的 preflight。同一提交再次 freeze 不重装；preflight 指出的目录会重装一次，仍不一致就拒绝并给出目录。它不删除任何东西：目录存在但不是 rotom 产品时报错，由维护者自己检查后处理。
