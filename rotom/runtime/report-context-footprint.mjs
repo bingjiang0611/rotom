@@ -91,8 +91,11 @@ export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// ask for person-like motion (and be told it costs time), default off: +211 normalized
 	// schema bytes, measured 32_906 / 10_324.
 	// Background (2026-12-07): +3 tools, +1,237 schema, +2,783 guideline bytes (BACKGROUND_FOOTPRINT).
-	activeToolSchemaBytes: 34_143,
-	activeToolGuidelineBytes: 13_107,
+	// Pi 1.9.0 (2026-12-10): upstream's shorter codemode description (the callable tools move to a
+	// `codemode` system prompt section) and the fork's reworded direct-call guideline: codemode alone
+	// moves, -187 normalized schema (-218 raw) and -5 guideline bytes, measured 33_956 / 13_102.
+	activeToolSchemaBytes: 33_956,
+	activeToolGuidelineBytes: 13_102,
 	schemaPathNormalization: "Codemode documentation path -> <pi-docs>/codemode.md; current measurements remain raw bytes",
 	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser/Computer Use, the four stable Goal schemas, Context Layers, Background job tools, and search_tools active while deferring Computer Use administration, Subagent and Browser Devtools. Visible Goal schemas do not authorize Goal execution without an active Goal. Guideline bytes include the product's observe_ui/read_text/act_ui/wait_for/search_ui contract guidelines, which state the real per-call focus scope, condition combinations, observe-first requirement, untrusted status of observed screen text, structured-interface-first routing, and the dispatch-versus-effect evidence ladder of the Computer Use package, plus the browser relay's ref-bound Enter/Tab/Escape keypress, target-state/page-alert evidence and no-replay boundary for unknown writes. Includes Relay-first launch_browser fallback metadata, HTTP-only local-page guidance, isolated-login disclosure and pre-dispatch/no-replay boundaries; measured static bytes are not provider tokens.",
 };
@@ -104,8 +107,10 @@ export const FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	// identical browser tool metadata, so it moves by that: 49_343 / 12_240, plus the same
 	// +211 for human input: 49_554 / 12_240.
 	// Background (2026-12-07): the same BACKGROUND_FOOTPRINT delta: 50_791 / 15_023.
-	activeToolSchemaBytes: 50_791,
-	activeToolGuidelineBytes: 15_023,
+	// Pi 1.9.0 (2026-12-10): the same codemode delta as the default surface (-187 / -5), measured
+	// as the difference between the 1.8.0 and 1.9.0 runtimes on this surface: 50_604 / 15_018.
+	activeToolSchemaBytes: 50_604,
+	activeToolGuidelineBytes: 15_018,
 	schemaPathNormalization: CURRENT_RUNTIME_CONTEXT_CONTRACT_V1.schemaPathNormalization,
 	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for retained product tools, including the four stable Goal schemas, Context Layers and Background job tools. This contract is for an unscoped maintenance load; Measured with the Browser keypress schema, Relay-first isolated-browser fallback metadata and compact descriptions, after removing the enterprise platform extensions and bundled skills; the default deferred surface routes Computer Use administration, Subagent and Browser Devtools on demand. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
 };
@@ -117,8 +122,9 @@ export const FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 // measured full surface: the browser tool text is identical on both.
 export const SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	...FULL_TOOL_CONTEXT_CONTRACT_V1,
-	activeToolSchemaBytes: 50_015,
-	activeToolGuidelineBytes: 15_658,
+	// Pi 1.9.0: the codemode delta carried from the full surface (-187 / -5).
+	activeToolSchemaBytes: 49_828,
+	activeToolGuidelineBytes: 15_653,
 	note: "Full startup surface under the product owned-process-groups-v2 Subagent scope, with four stable Goal schemas. Static bytes, not provider tokens.",
 };
 

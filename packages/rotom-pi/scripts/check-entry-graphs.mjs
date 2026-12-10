@@ -113,9 +113,10 @@ const BUDGETS = {
 			forbid: ["packages/durable/src/images/index.ts", "packages/durable/src/images/node.ts"],
 		},
 		// The fit-images extension hooks the Harness's tool task, so it reaches most of the root's graph (what a Harness
-		// user loads anyway); the processors stay behind `./images` and `./images/pi-images`.
+		// user loads anyway); the processors stay behind `./images` and `./images/pi-images`. rotom: 101, not upstream's
+		// 100, because the fork keeps pi-ai's provider error patterns in utils/retry-patterns.ts beside utils/retry.ts.
 		"./images/fit": {
-			maxFiles: 100,
+			maxFiles: 101,
 			forbid: [
 				"packages/durable/src/images/index.ts",
 				"packages/durable/src/images/node.ts",

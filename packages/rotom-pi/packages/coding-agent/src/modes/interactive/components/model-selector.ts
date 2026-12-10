@@ -19,7 +19,7 @@ import {
 } from "@earendil-works/pi-tui";
 import type { ModelRuntime } from "../../../core/model-runtime.ts";
 import { refreshModelCatalogs } from "../model-catalog-refresh.ts";
-import { getModelSelectorSearchText } from "../model-search.ts";
+import { getModelSearchPenalty, getModelSelectorSearchText } from "../model-search.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyDisplayText, keyHint } from "./keybinding-hints.ts";
@@ -296,10 +296,15 @@ export class ModelSelectorComponent extends Container implements Focusable {
 
 	private filterModels(query: string, preferredModel?: Model<any>): void {
 		if (query) {
-			const filtered = fuzzyFilter(this.activeModels, query, (item) => {
-				const defaultText = this.isDefaultModel(item.model) ? " default" : "";
-				return `${getModelSelectorSearchText({ id: item.id, provider: item.provider, name: item.model.name })}${defaultText}`;
-			});
+			const filtered = fuzzyFilter(
+				this.activeModels,
+				query,
+				(item) => {
+					const defaultText = this.isDefaultModel(item.model) ? " default" : "";
+					return `${getModelSelectorSearchText(item.model)}${defaultText}`;
+				},
+				(item) => getModelSearchPenalty(item.model),
+			);
 			if (this.isDefaultSearch(query)) {
 				const defaultItems = this.activeModels.filter((item) => this.isDefaultModel(item.model));
 				const defaultKeys = new Set(defaultItems.map((item) => `${item.provider}\0${item.id}`));
@@ -348,8 +353,9 @@ export class ModelSelectorComponent extends Container implements Focusable {
 			const name = item.model.name.trim() || item.id;
 			const modelText = isSelected ? theme.fg("accent", name) : name;
 			const idBadge = name === item.id ? "" : theme.fg("muted", ` · ${item.id}`);
+			const labelText = item.model.label ? theme.fg("muted", ` · ${item.model.label}`) : "";
 			const providerBadge = theme.fg("muted", `[${item.provider}]`);
-			const line = `${cursor}${currentMarker}${modelText}${idBadge} ${providerBadge}${defaultBadge}`;
+			const line = `${cursor}${currentMarker}${modelText}${idBadge}${labelText} ${providerBadge}${defaultBadge}`;
 
 			// Keep each model on one row, including long names and narrow terminals.
 			// The highlighted model's full identity remains available below the list.

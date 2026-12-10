@@ -322,6 +322,9 @@
     ],
     "52e9d59d2a633cef6abc853f5a1dc9ae6e0e0d2c0abc3234824415a370bd83aa": [
       "packages/rotom-pi/packages/env/test/agent.test.ts"
+    ],
+    "48dd1d4a4c903e6db94526e91e5fd343d3a725b025a3d821d141f8d5fcb90b62": [
+      "packages/rotom-pi/packages/evals/lab/catalog/twilio.json"
     ]
   },
   "credentialExamples": {
@@ -334,7 +337,8 @@
     "pi@1.0.4": "7c10bd4337495ee613f2224843ecdf349b80d1df (bug-report/crash-log synthetic regression fixtures, byte-verified against tag)",
     "pi@1.5.2": "b4afdddf44e059c67ccf5097e5317d913521b470 (chord docs/tests, pi-schema JSON-Schema-Test-Suite vectors, coding-agent/ai test and changelog examples; every line byte-verified against the tag at the same path)",
     "pi@1.7.0": "fb0fe823539f6d04850f6e34748c01f01f212e1f (coding-agent docs/terminal-setup.md placeholder home path in the program-resume example, also inside the built coding-agent archive; chord docs/admission/design.md; every line byte-verified against the tag at the same path)",
-    "pi@1.8.0": "867444aa64f64a5dd69efe74a620530fa5fd37ea (chord docs/benchmarks.md maintainer Node path in a benchmark environment note; env daemon and test RFC 1918 example addresses in tests that refuse plain-http remote gateways; every line byte-verified against the tag at the same path)"
+    "pi@1.8.0": "867444aa64f64a5dd69efe74a620530fa5fd37ea (chord docs/benchmarks.md maintainer Node path in a benchmark environment note; env daemon and test RFC 1918 example addresses in tests that refuse plain-http remote gateways; every line byte-verified against the tag at the same path)",
+    "pi@1.9.0": "1a6ac0bd5f435e21e35f1f9314ac24765664820d (evals lab/catalog/twilio.json: an iso.org currency-code standards URL whose path segment reads as a home directory; the line byte-verified against the tag at the same path)"
   },
   "historicalPackages": {
     "openai@6.40.0": {

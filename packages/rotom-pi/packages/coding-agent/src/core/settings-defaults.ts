@@ -60,7 +60,7 @@ export const SETTINGS_DEFAULTS = {
 	},
 	codemode: {
 		mode: "on",
-		inlineBudget: 3000,
+		inlineBudget: 0,
 	},
 	// Rotom keeps the pre-1.5.1 default: warming between runs spends provider credits while idle.
 	cacheWarming: "streaming",

@@ -12,7 +12,7 @@ import {
 	Text,
 	TruncatedText,
 } from "@earendil-works/pi-tui";
-import { getModelSearchText } from "../model-search.ts";
+import { getModelSearchPenalty, getModelSearchText } from "../model-search.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
@@ -220,10 +220,11 @@ export class ScopedModelsSelectorComponent extends Container implements Focusabl
 		const query = this.searchInput.getValue();
 		const items = this.buildItems();
 		this.filteredItems = query
-			? fuzzyFilter(items, query, (item) =>
-					item.model
-						? getModelSearchText({ id: item.model.id, provider: item.model.provider, name: item.model.name })
-						: item.fullId,
+			? fuzzyFilter(
+					items,
+					query,
+					(item) => (item.model ? getModelSearchText(item.model) : item.fullId),
+					(item) => (item.model ? getModelSearchPenalty(item.model) : 0),
 				)
 			: items;
 		this.selectedIndex = Math.min(this.selectedIndex, Math.max(0, this.filteredItems.length - 1));
@@ -257,9 +258,12 @@ export class ScopedModelsSelectorComponent extends Container implements Focusabl
 			const styledName = item.model ? name : theme.strikethrough(name);
 			const modelText = isSelected ? theme.fg("accent", styledName) : styledName;
 			const idBadge = item.model && name !== id ? theme.fg("muted", ` · ${id}`) : "";
+			const labelText = item.model?.label ? theme.fg("muted", ` · ${item.model.label}`) : "";
 			const providerBadge = theme.fg("muted", item.model ? ` [${item.model.provider}]` : " [unavailable]");
 			const status = item.model && item.enabled ? theme.fg("accent", "✓ ") : "  ";
-			this.listContainer.addChild(new TruncatedText(`${prefix}${status}${modelText}${idBadge}${providerBadge}`));
+			this.listContainer.addChild(
+				new TruncatedText(`${prefix}${status}${modelText}${idBadge}${labelText}${providerBadge}`),
+			);
 		}
 
 		// Add scroll indicator if needed

@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-10-pi-1-9-0-merge",
+		"date": "2026-12-10",
+		"title": "Merge upstream Pi 1.9.0 into the fork as 1.9.0-rotom.1",
+		"hypothesis": "Upstream 1.9.0 reworks how codemode presents callable tools (a shorter description, an api() lookup and a codemode system prompt section), resolves tool names written in another case or punctuation, and adds Google AI Ultra sign-in and model labels. Rotom refuses script reads of tools only the model can call (model-only exposure); upstream's new case and namespace fallbacks would otherwise reach before that refusal, and Rotom's 1.8 guideline that pointed the model at `Codemode:` lines no longer matches 1.9, where text-resolving tools carry none.",
+		"change": "mechanism",
+		"measurement": "One request reached a real provider by accident: a Bedrock E2E test enabled by AWS variables in the container, rejected with an invalid token and no model output; every later test ran with an empty environment. Three-way merge of v1.9.0 over the 1.8.0-rotom.1 tree with base v1.8.0: 23 files changed on both sides, 6 with conflicts (10 hunks), resolved by hand. Offline evidence only, in a Linux cloud container: the fork builder's locked offline build and focused regressions as a non-root user, the runtime packages' own suites, Rotom's product checks, and the static tool-surface footprint measured on the 1.8.0 and 1.9.0 runtimes. Counts and the failures that already exist before the merge are in the source document.",
+		"result": "Source, the eight runtime archives, fork-build.json, the runtime lock and product-config are rebuilt together and check:pi passes. The direct-only refusal runs before the new fallbacks and in any spelling, with a sandbox test. Only codemode's static metadata moves: -187 normalized schema and -5 guideline bytes, and the footprint contracts move by exactly that. The reworded codemode guideline is unevaluated against a real model. Not in any daily install, so the harvest cannot attribute anything to it; no acceptance window is open. Not verified: a real provider, Google AI Ultra, a real TUI, macOS.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/pi-1.9-migration.md"
+	}
+]
