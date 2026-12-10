@@ -1,0 +1,49 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.5.0",
+  "tag": "latest",
+  "sourceCommit": "80867027753e9102787fd9e7c13d0ac2df6fe8ae",
+  "sha256": "97c48040eb43348b5db2cd23e39719dbb8094b47cd7cb0c67ca5bdf4b2eccfca",
+  "shasum": "9dbad58704195cc8e53c8d72e4ca4cf7c44f060d",
+  "integrity": "sha512-CMlfrNqJ5GkBXP0mLbODBbPGFHP++61TEmsREZ2LuqdE1tNU9epVmY/46I7YVZm+mHrTGsR9w291sAC5/RykVw==",
+  "fileCount": 20231,
+  "compressedBytes": 36911911,
+  "unpackedBytes": 160285126,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.5.0.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-10",
+  "publishedBy": "Maintainer in their foreground terminal; agent performed only registry readback.",
+  "artifactBuildInfo": {
+    "schema": "rotom-build-info/v1",
+    "commit": "80867027753e9102787fd9e7c13d0ac2df6fe8ae",
+    "dirty": false,
+    "allowDirty": false,
+    "builtAt": "2026-12-10T08:00:30.602Z"
+  },
+  "checks": {
+    "checkPi": "passed before freeze on macOS with Node 24.18.0",
+    "distribution": {"tests": 39, "passed": 39, "failed": 0},
+    "artifactPrivacyAudit": {"status": "PASS", "findingCount": 0, "filesChecked": 20232, "bytesChecked": 197197037},
+    "isolatedInstall": {"version": "0.5.0", "files": 20231, "emptyHomeConfigPrefix": true},
+    "defaultSmoke": {"extensions": 7, "activeToolCount": 29, "deferredToolsEnabled": true, "lifecycleErrors": 0, "fauxProviderCalls": 2},
+    "fullSmoke": {"extensions": 7, "activeToolCount": 36, "deferredToolsEnabled": false, "lifecycleErrors": 0, "fauxProviderCalls": 2, "realCreateAgentSessionBound": true},
+    "smokeScope": "Extracted artifact supplemented with same-commit unshipped harness files; not TypeScript execution inside an npm installation.",
+    "upgrade": {"from": "0.4.1", "to": "0.5.0", "uninstallPassed": true}
+  },
+  "machines": [
+    {"machine": "mac1", "from": "0.4.2", "version": "0.5.0", "piVersion": "1.9.0-rotom.1", "method": "install-release.sh into new version directory; active Node 24 bin symlink switched", "oldInstallationPreserved": true, "artifactFilesChecked": 20231, "missing": 0, "different": 0},
+    {"machine": "mac2", "from": "0.4.2", "version": "0.5.0", "piVersion": "1.9.0-rotom.1", "method": "rotom update --force into previously absent version directory", "oldInstallationPreserved": true, "artifactFilesChecked": 20231, "missing": 0, "different": 0},
+    {"machine": "mac3", "from": "0.4.2", "version": "0.5.0", "piVersion": "1.9.0-rotom.1", "method": "rotom update --force into previously absent version directory", "oldInstallationPreserved": true, "artifactFilesChecked": 20231, "missing": 0, "different": 0}
+  ],
+  "activeSessionsRestarted": false,
+  "credentialCleanup": "Awaiting maintainer confirmation; agent does not read credentials or perform logout.",
+  "limitations": [
+    "No final-artifact check-personal or full release gate; CI not checked.",
+    "No real provider, paid request, Google AI Ultra login, Chrome, desktop TUI, phone or Linux installation acceptance.",
+    "Codemode prompt behaviour on real models was not evaluated.",
+    "Upstream merge's prior footprint drift and unwaived staged-file-size gate remain recorded in pi-1.9-migration.md.",
+    "Per-file comparison checks artifact members, not extra installed files or other installations."
+  ]
+}
