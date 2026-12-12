@@ -11,6 +11,7 @@ import type { FrozenBaseline } from "./freeze.ts";
 import { effectiveModel, type GateCase, type GateManifest } from "./gate.ts";
 import type { GateHistoryRecord } from "./gate-history.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { judgeReviewQualification, latestJudgeReview, latestQualifyingJudgeReview, type JudgeReview } from "./judge-review.ts";
 import { compareMetricVersions, type MetricComparison, UNKNOWN_METRIC_VERSION } from "./metric-version.ts";
 
 export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
@@ -69,8 +70,10 @@ export type StatusReport = {
 	unverified: { total: number; withoutMetric: number };
 	daysSinceGate: number | null;
 	daysSinceWeekly: number | null;
-	/** Days since the newest committed judge review; `null` when none is on record. */
-	daysSinceJudgeReview: number | null;
+	/** Days since the newest committed review that qualifies; `null` when no qualifying review is on record. */
+	daysSinceQualifiedJudgeReview: number | null;
+	/** The newest committed review, qualifying or not; `null` when none is on record. */
+	latestJudgeReview: { reviewedAt: string; qualifying: boolean; reason: string | null } | null;
 	baseline: { sha: string; ref: string } | null;
 	cases: CaseRow[];
 	ready: { id: string; status: string }[];
@@ -94,8 +97,8 @@ export function buildStatus(input: {
 	machines?: StatusReport["machines"];
 	unrecordedRuns?: number;
 	weeklyDay?: Weekday;
-	/** Newest committed judge review date (`YYYY-MM-DD`), or `null` when none is on record; omitted means the caller does not track it. */
-	lastJudgeReview?: string | null;
+	/** Every committed review; omitted means the caller does not track judge reviews. */
+	judgeReviews?: readonly JudgeReview[];
 	frozen?: Pick<FrozenBaseline, "sha" | "ref">;
 	now: Date;
 }): StatusReport {
@@ -136,16 +139,18 @@ export function buildStatus(input: {
 	const ready = (weekly?.records ?? []).filter((row) => VERDICTS.has(row.status) && unmeasured.has(row.id));
 	const daysSinceGate = daysBetween((history ?? []).map((record) => record.recordedAt).sort().at(-1), now);
 	const daysSinceWeekly = daysBetween(weekly?.generatedAt, now);
-	const tracksJudgeReview = input.lastJudgeReview !== undefined;
-	const daysSinceJudgeReview = tracksJudgeReview ? daysBetween(input.lastJudgeReview ?? undefined, now) : null;
+	const tracksJudgeReview = input.judgeReviews !== undefined;
+	const newestReview = input.judgeReviews === undefined ? undefined : latestJudgeReview(input.judgeReviews);
+	const qualifyingReview = input.judgeReviews === undefined ? undefined : latestQualifyingJudgeReview(input.judgeReviews);
+	const daysSinceQualifiedJudgeReview = tracksJudgeReview ? daysBetween(qualifyingReview?.reviewedAt, now) : null;
 
 	const next: string[] = [];
 	if (daysSinceWeekly === null) next.push("run `loop weekly`: no weekly report has been written on this machine");
 	else if (daysSinceWeekly >= 7) next.push(`run \`loop weekly\`: the last report is ${daysSinceWeekly} days old`);
 	if (input.unrecordedRuns) next.push(`commit ${input.unrecordedRuns} gate run(s) of this machine: run \`loop records import\`, then commit loop/results/`);
 	if (tracksJudgeReview) {
-		if (daysSinceJudgeReview === null) next.push("record a monthly judge review: sample 10 gate runs and write loop/results/judge-review/<machine>/<date>.json");
-		else if (daysSinceJudgeReview >= 31) next.push(`run the monthly judge review: the last one is ${daysSinceJudgeReview} days old`);
+		if (daysSinceQualifiedJudgeReview === null) next.push("record a qualifying monthly judge review: sample 10 gate runs from at least 3 cases, including at least 1 failed run and 1 case whose right answer is to act");
+		else if (daysSinceQualifiedJudgeReview >= 31) next.push(`run the monthly judge review: the last qualifying one is ${daysSinceQualifiedJudgeReview} days old`);
 	}
 	if (ready.length > 0) next.push(`update the ledger for ${ready.length} record(s) the weekly report reached a verdict on`);
 	if (proven === 0) next.push("no climb case discriminates on the model it runs on: triage the harvest queue for one reproducible failure");
@@ -167,7 +172,8 @@ export function buildStatus(input: {
 		unverified: { total: unverified.length, withoutMetric: unverified.filter((entry) => entry.acceptance === undefined).length },
 		daysSinceGate,
 		daysSinceWeekly,
-		daysSinceJudgeReview,
+		daysSinceQualifiedJudgeReview,
+		latestJudgeReview: newestReview === undefined ? null : { reviewedAt: newestReview.reviewedAt, ...judgeReviewQualification(newestReview) },
 		baseline: input.frozen ? { sha: input.frozen.sha, ref: input.frozen.ref } : null,
 		cases,
 		ready,
@@ -191,7 +197,10 @@ export function renderStatus(report: StatusReport): string {
 		`  climb cases that discriminate (own model)   ${report.climb.proven} of ${report.climb.total}${report.climb.flaky ? ` (${report.climb.flaky} flaky-candidate)` : ""}`,
 		`  shipped mechanism records not yet verified  ${report.unverified.total} (${report.unverified.withoutMetric} declare no acceptance metric)`,
 		`  days since last gate / weekly               ${days(report.daysSinceGate)} / ${days(report.daysSinceWeekly)}`,
-		`  days since last judge review               ${days(report.daysSinceJudgeReview)}`,
+		`  days since a qualifying judge review       ${days(report.daysSinceQualifiedJudgeReview)}`,
+		...(report.latestJudgeReview && !report.latestJudgeReview.qualifying
+			? [`  newest judge review                        ${report.latestJudgeReview.reviewedAt} does not qualify: ${report.latestJudgeReview.reason}`]
+			: []),
 		"",
 		`Case set: climb ${report.climb.total} · keep ${report.keep} · holdout ${report.holdout} · private replays ${report.replays} · baseline ${report.baseline ? `${report.baseline.sha.slice(0, 12)} (${report.baseline.ref})` : "none frozen"}`,
 	];

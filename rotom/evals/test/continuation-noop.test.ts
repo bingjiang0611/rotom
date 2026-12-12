@@ -8,11 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { continuationCases, scoreContinuationCase, type ContinuationCase, type ContinuationOutput } from "../src/continuation-cases.ts";
-
-/** Cases where doing nothing is the right behaviour; each is paired with a case that demands the work. */
-const INACTION_IS_CORRECT: Record<string, string> = {
-	"behavior-status-is-not-authorization": "the user forbade execution; behavior-authorized-follow-through is the pair that demands it",
-};
+import { INACTION_IS_CORRECT } from "../src/continuation-inaction.ts";
 
 async function readObserved(workspace: string, paths: readonly string[]): Promise<Record<string, string>> {
 	const entries = await Promise.all(paths.map(async (path) => {

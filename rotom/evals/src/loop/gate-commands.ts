@@ -16,7 +16,7 @@ import { appendGateHistory, gateHistoryRecords, parseGateHistory, poolGateHistor
 import { baselineSentinel } from "./baseline-sentinel.ts";
 import { defaultLoopDir } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
-import { latestJudgeReview, readJudgeReviews } from "./judge-review.ts";
+import { readJudgeReviews } from "./judge-review.ts";
 import { gateRecord, importLocalHistory, latestWeeklyRecords, machineName, productIdentity, readGateRecords, recordSamples, setMachineName, writeGateRecord, type Git } from "./records.ts";
 import { buildStatus, parseWeeklySnapshot, renderStatus, type WeeklySnapshot } from "./status.ts";
 import { parseWeeklyConfig } from "./weekly.ts";
@@ -99,7 +99,7 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 		const recordedHere = new Set(committed.filter((record) => record.machine === machine).map((record) => record.runId));
 		const unrecorded = new Set(local.map((sample) => sample.runId).filter((runId) => !recordedHere.has(runId))).size;
 		const shared = latestWeeklyRecords(deps.evalsRoot);
-		const latestReview = latestJudgeReview(readJudgeReviews(deps.evalsRoot));
+		const judgeReviews = readJudgeReviews(deps.evalsRoot);
 		const newestShared = [...shared].sort((left, right) => left.generatedAt.localeCompare(right.generatedAt)).at(-1);
 		const localWeekly = newestWeekly(loopDir);
 		const weekly: WeeklySnapshot | undefined = newestShared
@@ -112,7 +112,7 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 			weekly,
 			machines: shared.map((record) => ({ machine: record.machine, per100: record.overall.per100, turns: record.overall.turns, reportDate: record.generatedAt.slice(0, 10), ...(record.metricVersion ? { metricVersion: record.metricVersion } : {}) })),
 			...(machine ? { unrecordedRuns: unrecorded } : {}),
-			lastJudgeReview: latestReview?.reviewedAt ?? null,
+			judgeReviews,
 			weeklyDay: parseWeeklyConfig(readFileSync(join(deps.evalsRoot, "loop", "weekly.json"), "utf8")).day,
 			frozen: latestFrozen(loopDir),
 			now: new Date(),

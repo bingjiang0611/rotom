@@ -37,5 +37,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/loop-ops.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-judge-review-coverage",
+		"date": "2026-12-12",
+		"title": "Require a judge review to cover three cases, a failed run and an acting case before it resets the reminder",
+		"hypothesis": "L-2026-12-12-judge-review-record counted any committed review as done. The only committed review (mac3 2026-12-12) sampled ten passing runs of one control case whose right answer is to do nothing, so it could not observe a false pass on real work or a false failure of a correct answer, yet it reset the 31-day reminder.",
+		"change": "eval",
+		"measurement": "Record schema goes to rotom-loop-judge-review/v2 and adds passedRuns and failedRuns, each summing with sampled; failedRuns 0 is legal only with noFailedRunAvailable: true. judgeReviewQualification requires at least 3 distinct cases, at least 1 failed run, and at least 1 case not on the do-nothing list, which is now one shared INACTION_IS_CORRECT constant used by test/continuation-noop.test.ts too. v1 records still parse and always read as not qualifying. loop status reports days since the last qualifying review, lists the newest review with its reason when it does not qualify, and continues to remind past 31 days or when none qualifies. CI rejects malformed, path-carrying and inconsistent records. Real review 2026-12-12: 10 runs from gate-2026-11-25 products, 6 cases, judge passed 6 and failed 4; all 10 verdicts matched the reviewer's reading, so no judge change.",
+		"result": "With only the v1 record on disk, loop status reported no qualifying review and reminded; the new v2 record now reads as qualifying (0 days). The committed v1 record is not rewritten. Offline tests cover a qualifying v2 record, each of the three coverage rules missing alone, noFailedRunAvailable, v1 read-back, sum mismatches and the qualifying/non-qualifying/overdue status displays. The real review found no disagreement, so this change constrains future reviews rather than correcting a judge defect.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-ops.md"
 	}
 ]

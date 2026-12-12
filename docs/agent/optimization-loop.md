@@ -100,7 +100,7 @@ npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z --ca
 
 ### 当前 gate 用例
 
-清单与逐例标定见 [循环运营合同](loop-ops.md#用例集)：每个用例的角色、按模型的记录和移出记录都写在那里；`gate.json` 是唯一登记处。
+清单与逐例标定见 [循环用例集](loop-case-set.md)：每个用例的角色、按模型的记录和移出记录都写在那里；`gate.json` 是唯一登记处。
 
 ## ⑥ 账本与节奏
 
@@ -129,7 +129,7 @@ npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z --ca
 
 三道 flaky 候选题 `conflicting-sources`、`behavior-user-owned-choice`、`coding-completion` 在 dfmodel 上暂停例行加样本（账本注明“dfmodel 暂停加样本”）；`openai-codex/gpt-6-astra` 上的结果由会话 A 另行决定。
 
-每月同样从 gate 产物里抽 10 次运行人工复核 judge 判定，按 [循环运营合同](loop-ops.md) 的格式写进 `rotom/evals/loop/results/judge-review/<机器>/<日期>.json`（只记聚合数字，不放会话内容或本机路径）。`loop status` 显示距上次复核的天数，超 31 天在 Next 提醒。
+每月同样从 gate 产物里抽 10 次运行人工复核 judge 判定，按 [循环运营合同](loop-ops.md) 的格式写进 `rotom/evals/loop/results/judge-review/<机器>/<日期>.json`（只记聚合数字，不放会话内容或本机路径）。复核要同时覆盖至少 3 道题、至少 1 次 judge 判失败的运行、至少 1 道需要动手干活的题，才算合格并重置计时：单题样本看不出判错的是不是恰好没抽到，全通过的样本看不出检查是否碰巧满足，全是不执行类的题覆盖不到“什么都没做也被判通过”以外的失败。`loop status` 显示距上次合格复核的天数，最新一次不合格时单列原因，没有合格复核或超 31 天在 Next 提醒。
 
 ## ⑦ 回放（2026-11-25 起已授权，私有机制采矿）
 
