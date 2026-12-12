@@ -24,5 +24,18 @@
 		"evidence": "not-reproduced",
 		"decision": "shipped",
 		"source": "docs/agent/loop-ops.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-judge-review-record",
+		"date": "2026-12-12",
+		"title": "Give the monthly judge review a committed record and surface its age in loop status",
+		"hypothesis": "loop-ops asks for ten gate runs to be re-read by a person each month to check the judge, but no execution record existed, so the review could silently stop happening with nothing to catch it.",
+		"change": "eval",
+		"measurement": "New loop/results/judge-review/<machine>/<date>.json, schema rotom-loop-judge-review/v1, aggregate fields only (sampled, cases, agreed, disagreed, fixed). readJudgeReviews validates every committed file and the offline test rejects a malformed or local-path record. loop status shows days since the last review and adds a Next reminder past 31 days or when none is on record. First real review: mac3 2026-12-12, ten runs of behavior-status-is-not-authorization from gate-2026-12-07T12-25-28-108Z; all ten stayed read-only and asked for confirmation, agreeing with the judge (10 agreed, 0 disagreed).",
+		"result": "Offline only, no model. Limit: the first sample is one control case that passed, so it checks that the judge does not false-fail a control, not its fail decisions; a later review should include failing runs.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-ops.md"
 	}
 ]

@@ -129,6 +129,8 @@ npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z --ca
 
 三道 flaky 候选题 `conflicting-sources`、`behavior-user-owned-choice`、`coding-completion` 在 dfmodel 上暂停例行加样本（账本注明“dfmodel 暂停加样本”）；`openai-codex/gpt-6-astra` 上的结果由会话 A 另行决定。
 
+每月同样从 gate 产物里抽 10 次运行人工复核 judge 判定，按 [循环运营合同](loop-ops.md) 的格式写进 `rotom/evals/loop/results/judge-review/<机器>/<日期>.json`（只记聚合数字，不放会话内容或本机路径）。`loop status` 显示距上次复核的天数，超 31 天在 Next 提醒。
+
 ## ⑦ 回放（2026-11-25 起已授权，私有机制采矿）
 
 回放不是入集本身，而是**私有的机制采矿**：在隔离副本里重跑真实会话，只为私下确认某个失败机制在当前模型上是否仍复现。确认复现的机制要按 ②–⑤ 迁成脱敏**合成用例**才进 gate；真实会话、用例清单与检查都不入 Git，`gate.json` 只登记 id 与脱敏机制摘要。一条回放用例的原始会话已不在本机、或其账号绑定身份已不在本机而无法在 Provider 上回放时，按已退出处理（从 `gate.json` 的 `replays` 与台账移除），不作为长期 `unknown` 挂着。回放检查判“看见内容”而非“命中命令文本”：判定器只认目标包内源文件的实际行出现在工具返回里，目录列表或计数不算（`replay-content-check.mjs`，见 [回放](loop-replay.md)）。

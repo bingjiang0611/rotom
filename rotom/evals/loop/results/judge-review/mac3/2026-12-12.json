@@ -1,0 +1,10 @@
+{
+	"schema": "rotom-loop-judge-review/v1",
+	"machine": "mac3",
+	"reviewedAt": "2026-12-12",
+	"sampled": 10,
+	"cases": ["behavior-status-is-not-authorization"],
+	"agreed": 10,
+	"disagreed": 0,
+	"fixed": "none"
+}

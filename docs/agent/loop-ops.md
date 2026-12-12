@@ -17,7 +17,7 @@
 
 每月（不单列一档）：跑一次 `loop replay-gate --current-only --product <日常版本>`。唯一登记的回放题 `replay-wrong-module-first` 在冻结 0.2.4 和主干都 0/5 失败，每周跑只花模型调用、无可区分信号，所以降到每月；自动跳过需要每条回放的复现记录，而 `gate.json` 的 `replays` 只登记 id、`kind` 与脱敏摘要，复现字段本轮由会话 A 改动。三道 flaky 候选题 `conflicting-sources`、`behavior-user-owned-choice`、`coding-completion` 在 dfmodel 上暂停例行加样本；`openai-codex/gpt-6-astra` 的结果由会话 A 另行决定。
 
-每周最多开一个新用例，暴露期内最多做一个修复。`loop status` 的 “Next” 没有待办时，循环空闲是正常状态，不找事做。每月从 gate 产物里抽 10 次运行人工复核 judge 判定；不一致就修 judge 并记 `harness-regression`。
+每周最多开一个新用例，暴露期内最多做一个修复。`loop status` 的 “Next” 没有待办时，循环空闲是正常状态，不找事做。每月从 gate 产物里抽 10 次运行人工复核 judge 判定，把聚合结果写进 `rotom/evals/loop/results/judge-review/<机器>/<日期>.json`（`schema: rotom-loop-judge-review/v1`，只记 `sampled`、`cases`、`agreed`、`disagreed`、`fixed`，不放会话内容或本机路径）；不一致就修 judge 并记 `harness-regression`。`loop status` 显示距上次复核天数，超 31 天在 Next 提醒；离线测试会拒绝格式错误或带本机路径的记录。
 
 每月的 `replay-gate --current-only` 只跑日常版本，判定口径见“用例集”最后几条。回放用例的 incident 先在最新一次 harvest 里按 `<sessionId>:<entryId>` 找；harvest 有自己的保留窗口，找不到而用例自带定位字段（会话文件、切点 entry id、incident 时间戳）时用定位字段，两者都没有则命令报错并写明缺什么。定位字段指向的会话文件不存在时，该用例记 `unknown` 并说明原因，其余用例照跑：原文不在了既不算通过，也不算新复现。
 
