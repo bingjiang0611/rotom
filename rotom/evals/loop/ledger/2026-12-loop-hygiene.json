@@ -11,5 +11,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/loop-harvest.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-replay-and-flaky-downgrade",
+		"date": "2026-12-12",
+		"title": "Run the weekly replay gate monthly and pause dfmodel sampling on three flaky candidates",
+		"hypothesis": "The only registered replay case never reproduces, so a weekly current-only replay gate spends model calls for no discriminating signal. Three flaky-candidate cases add dfmodel samples without converging.",
+		"change": "eval",
+		"measurement": "replay-wrong-module-first fails 0/5 on frozen 0.2.4 and on main. The Thursday replay-gate --current-only moves to monthly. Auto-skip was rejected: it needs a per-replay reproduction record, and gate.json's replays carries only id, kind and a de-identified mechanism, while the reproduction fields are being changed by session A. conflicting-sources, behavior-user-owned-choice and coding-completion are flaky-candidate on dfmodel (baseline sweep 2026-12-03: 1/3 or 2/3 baseline fails), so routine dfmodel sampling stops and the astra decision is left to session A.",
+		"result": "Docs only: optimization-loop.md section 6 and the loop-ops.md four-tier table. No gate.json reproduction and no model-limiting code touched. The monthly cadence keeps one low-frequency drift check; the three flaky cases stay listed but stop accruing dfmodel samples.",
+		"evidence": "not-reproduced",
+		"decision": "shipped",
+		"source": "docs/agent/loop-ops.md"
 	}
 ]

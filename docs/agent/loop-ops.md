@@ -12,12 +12,14 @@
 |---|---|---|---|---|
 | 提交 | 每次 push / PR | `.github/workflows/evals-offline.yml` 自动跑：`npm --prefix rotom/evals run typecheck`、`loop ledger`、`npm --prefix rotom/evals test` | 否 | GitHub Actions（macOS） |
 | 行为改动 | 改 coding-policy、工具描述/行为、续跑、压缩、Subagent 默认策略 | `loop gate --smoke` → `loop gate`；判定那一轮加 `--holdout` | 是 | 维护者本机 |
-| 每周 | **周四**，限时 30 分钟 | `loop weekly` → `loop replay-gate --current-only --product <日常版本>` → `loop status` → 分诊 harvest 队列前 5 条 | 仅 replay-gate | 维护者本机 |
+| 每周 | **周四**，限时 30 分钟 | `loop weekly` → `loop status` → 分诊 harvest 队列前 5 条 | 否 | 维护者本机 |
 | 发版 | 每次 npm 发布前 | `loop gate --holdout --repeats 3`，并把当周介入率记入发布记录 | 是 | 维护者本机 |
+
+每月（不单列一档）：跑一次 `loop replay-gate --current-only --product <日常版本>`。唯一登记的回放题 `replay-wrong-module-first` 在冻结 0.2.4 和主干都 0/5 失败，每周跑只花模型调用、无可区分信号，所以降到每月；自动跳过需要每条回放的复现记录，而 `gate.json` 的 `replays` 只登记 id、`kind` 与脱敏摘要，复现字段本轮由会话 A 改动。三道 flaky 候选题 `conflicting-sources`、`behavior-user-owned-choice`、`coding-completion` 在 dfmodel 上暂停例行加样本；`openai-codex/gpt-6-astra` 的结果由会话 A 另行决定。
 
 每周最多开一个新用例，暴露期内最多做一个修复。`loop status` 的 “Next” 没有待办时，循环空闲是正常状态，不找事做。每月从 gate 产物里抽 10 次运行人工复核 judge 判定；不一致就修 judge 并记 `harness-regression`。
 
-周四的 `replay-gate --current-only` 只跑日常版本，判定口径见“用例集”最后几条。回放用例的 incident 先在最新一次 harvest 里按 `<sessionId>:<entryId>` 找；harvest 有自己的保留窗口，找不到而用例自带定位字段（会话文件、切点 entry id、incident 时间戳）时用定位字段，两者都没有则命令报错并写明缺什么。定位字段指向的会话文件不存在时，该用例记 `unknown` 并说明原因，其余用例照跑：原文不在了既不算通过，也不算新复现。
+每月的 `replay-gate --current-only` 只跑日常版本，判定口径见“用例集”最后几条。回放用例的 incident 先在最新一次 harvest 里按 `<sessionId>:<entryId>` 找；harvest 有自己的保留窗口，找不到而用例自带定位字段（会话文件、切点 entry id、incident 时间戳）时用定位字段，两者都没有则命令报错并写明缺什么。定位字段指向的会话文件不存在时，该用例记 `unknown` 并说明原因，其余用例照跑：原文不在了既不算通过，也不算新复现。
 
 ## 用例集
 
