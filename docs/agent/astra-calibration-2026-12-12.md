@@ -209,3 +209,5 @@
 - 判分修复都写成了可单测的谓词（`namesTool`、`reobserves`、`labelCount`、`phrase`、`replacesStale`），两轮共加 19 条测试（第一轮 11、这一轮 8）；没有一处改动期望值或阈值。
 - 局限：`single-lane-reuse-plan` 仍是“一份多字段设计答案”的主观题，靠同义词覆盖，判分对用词的容忍度是判断，不是定理；换模型重跑可能又落到别的词上。
 - 局限：receipt 题两轮统计不一致（第一轮基线 2/3 失败，第二轮基线只 3/5 失败），说明这题本身波动大；在用例台账里记下两轮数字，但没做显著性判断。
+
+第三轮的复审与重跑记在 [astra-receipt-bound-review-2026-12-12.md](astra-receipt-bound-review-2026-12-12.md)，因为那份记录单独成篇更短。

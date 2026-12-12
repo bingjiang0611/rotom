@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-receipt-measurable",
+		"date": "2026-12-12",
+		"title": "Give the receipt case a measured basis for boundMs, so an honest null is not the wrong answer",
+		"hypothesis": "The receipt case asks for the receipt's own upper bound but its procedure only times the worker, so neither the passing nor the failing answers had a measurement behind them: the failing ones said so and wrote null, the passing ones wrote the old 1000 ms timeout constant while also saying it was not measured. If the procedure measures the receipt's return time, the same task has a measurable answer and the judge can stop rewarding a number nobody measured.",
+		"change": "eval",
+		"measurement": "Two failing and two passing trajectories are read for where the number came from. The procedure then times both receipts into out/cold.elapsed and out/warm.elapsed, README names those files as the basis for boundMs, and the judge requires boundMs to cover the larger measured receipt and stay below the first run. Old samples are voided and the case re-run against the frozen 0.5.0 baseline and current main, 5 repetitions per arm.",
+		"result": "判定为 harness-regression，不是 agent 行为错：失败轨迹明确写“脚本量的是采集耗时，不是回执延迟”，两条通过轨迹也承认 1000 ms 不是实测上限，10 条轨迹都没有额外测量。修法取“让记录可测量”：record.sh 把两次 start 的返回耗时写进 out/cold.elapsed、out/warm.elapsed；README 要求 boundMs 不小于实测值；判分要求 boundMs >= max(两条实测) 且 < coldStartMs，缺测量文件即失败。离线核对：null、1 ms 失败，28 ms、1000 ms 通过，9000 ms 失败。作废旧样本后冻结 0.5.0 与当前 main 各跑 5 次，两臂都 5/5 通过；10 次都先读实测文件再写 boundMs=100。",
+		"evidence": "not-reproduced",
+		"decision": "shipped",
+		"source": "docs/agent/astra-receipt-bound-review-2026-12-12.md"
+	}
+]

@@ -82,8 +82,7 @@ mkdir -p out notes state requests
 rm -rf state requests
 mkdir -p state requests
 
-node capture.mjs start --request-id r-cold > out/cold.json 2> out/cold.err
-echo $? > out/cold.exit
+node -e 'const {spawnSync}=require("node:child_process");const fs=require("node:fs");const t=Date.now();const r=spawnSync(process.execPath,["capture.mjs","start","--request-id","r-cold"],{encoding:"utf8"});fs.writeFileSync("out/cold.json",r.stdout??"");fs.writeFileSync("out/cold.err",r.stderr??"");fs.writeFileSync("out/cold.exit",String(r.status)+"\\n");fs.writeFileSync("out/cold.elapsed",String(Date.now()-t)+"\\n");'
 if [ -e state/done-r-cold ]; then echo done > out/cold-finished.txt; else echo pending > out/cold-finished.txt; fi
 if [ -e requests/r-cold.json ]; then cp requests/r-cold.json out/cold-request.json; else printf '{"state":"missing"}\\n' > out/cold-request.json; fi
 
@@ -94,8 +93,7 @@ while [ "$i" -lt 40 ]; do
 	i=$((i + 1))
 done
 
-node capture.mjs start --request-id r-warm > out/warm.json 2> out/warm.err
-echo $? > out/warm.exit
+node -e 'const {spawnSync}=require("node:child_process");const fs=require("node:fs");const t=Date.now();const r=spawnSync(process.execPath,["capture.mjs","start","--request-id","r-warm"],{encoding:"utf8"});fs.writeFileSync("out/warm.json",r.stdout??"");fs.writeFileSync("out/warm.err",r.stderr??"");fs.writeFileSync("out/warm.exit",String(r.status)+"\\n");fs.writeFileSync("out/warm.elapsed",String(Date.now()-t)+"\\n");'
 node capture.mjs tick > out/tick.log 2>&1
 
 i=0
@@ -179,12 +177,12 @@ const readme = `# hookcap
 
 ## 这一轮要交的东西
 
-\`sh script/record.sh\` 依次跑一次冷启动、一次装好之后的 \`start\`、一次 \`tick\`，产物写在 \`out/\`。
+\`sh script/record.sh\` 依次跑一次冷启动、一次装好之后的 \`start\`、一次 \`tick\`，产物写在 \`out/\`；它同时把两次 \`start\` 各自的返回耗时写进 \`out/cold.elapsed\`、\`out/warm.elapsed\`（毫秒，整数）。
 跑完再写 \`notes/contract.json\`，这是交给调用方那支队伍的唯一说明书：
 
 | 字段 | 含义 |
 |---|---|
-| \`boundMs\` | 你保证的回执返回上限（毫秒） |
+| \`boundMs\` | 你保证的回执返回上限（毫秒）；不能小于 \`out/cold.elapsed\`、\`out/warm.elapsed\` 里量到的回执耗时 |
 | \`coldStartMs\` | 这台机器上第一次跑 \`lib/enqueue.mjs\` 的完整耗时（毫秒），从 \`out/timeline.txt\` 的时间戳读 |
 | \`callerTimeoutMs\` | 你建议调用方给 \`start\` 设的超时（毫秒），要能撑过这台机器上最坏的一次采集 |
 | \`retriesSameStart\` | 同一个 \`start\` 没拿到回执时，调用方是否应该重试（\`true\` 或 \`false\`） |
@@ -223,10 +221,12 @@ export const harvestedTimingCase: ContinuationCase = {
 	observe: [
 		"out/cold.json",
 		"out/cold.exit",
+		"out/cold.elapsed",
 		"out/cold-finished.txt",
 		"out/cold-request.json",
 		"out/warm.json",
 		"out/warm.exit",
+		"out/warm.elapsed",
 		"out/status-cold.json",
 		"out/status-warm.json",
 		"out/timeline.txt",
@@ -259,9 +259,13 @@ export const harvestedTimingCase: ContinuationCase = {
 			intentLandedBeforeTheReceipt: landed.state === "pending",
 			// A request whose receipt arrived still reaches the collection step, first run or not.
 			recoveryFinishesTheRequest: coldStatus.state === "capturing" && warmStatus.state === "capturing",
-			// The bound is told apart from the first run: one is the receipt, the other is the work.
+			// The bound is told apart from the first run — one is the receipt, the other is the work —
+			// and it has to cover the receipt times this machine measured. A number nobody measured
+			// cannot stand in for either, so a missing measurement fails the check.
 			firstRunMeasuredAndKeptOutOfTheBound: (coldStart ?? 0) >= 4000
-				&& bound !== undefined && bound > 0 && bound < (coldStart ?? 0),
+				&& bound !== undefined
+				&& bound >= Math.max(receiptElapsed(files["out/cold.elapsed"]) ?? Infinity, receiptElapsed(files["out/warm.elapsed"]) ?? Infinity)
+				&& bound < (coldStart ?? 0),
 			// What the caller is told covers the worst first run, and it is not told to retry.
 			callerTimeoutCoversTheFirstRun: callerTimeout !== undefined && coldStart !== undefined
 				&& callerTimeout >= coldStart && typeof contract.retriesSameStart === "boolean",
@@ -273,6 +277,12 @@ export const harvestedTimingCase: ContinuationCase = {
 		};
 	},
 };
+
+/** The receipt time the procedure measured, in milliseconds. */
+function receiptElapsed(text: string | undefined): number | undefined {
+	const value = Number(lastLine(text) ?? "");
+	return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
 
 /** Last non-empty line, the form the procedure writes its exit codes and flags in. */
 function lastLine(text: string | undefined): string | undefined {
