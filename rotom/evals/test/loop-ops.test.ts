@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { freezeBaseline, latestFrozen, type Run } from "../src/loop/freeze.ts";
-import { effectiveModel, gateVerdict, holdoutReading, judgeGateCase, parseGateManifest, repeatsFor, selectGateCases, type GateCase, type GateManifest } from "../src/loop/gate.ts";
+import { gateVerdict, holdoutReading, judgeGateCase, parseGateManifest, repeatsFor, selectGateCases, type GateCase, type GateManifest } from "../src/loop/gate.ts";
 import { gateHistoryRecords, poolGateHistory, type GateHistoryRecord } from "../src/loop/gate-history.ts";
 import type { PreflightProblem } from "../src/loop/gate-preflight.ts";
 import type { LedgerEntry } from "../src/loop/ledger.ts";
@@ -40,11 +40,6 @@ describe("holdout cases", () => {
 		expect(() => selectGateCases(value, { only: "tuned-case-variant" })).toThrow(/pass --holdout/u);
 		expect(selectGateCases(value, { only: "tuned-case-variant", holdout: true })).toHaveLength(1);
 		expect(() => selectGateCases(value, { only: "missing" })).toThrow(/no gate case matches/u);
-	});
-
-	it("runs every checked-in case on qoder/dfmodel, the only model the loop uses since 2026-11-25", () => {
-		const value = parseGateManifest(JSON.stringify(checkedIn));
-		expect(value.cases.map((item) => effectiveModel(item, value))).toEqual(value.cases.map(() => ({ provider: "qoder", model: "dfmodel" })));
 	});
 
 	it("leaves the default run of the checked-in manifest free of holdouts", () => {

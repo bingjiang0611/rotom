@@ -4,7 +4,7 @@
 
 ## 模型
 
-循环只用 `qoder/dfmodel`（2026-11-25 用户决定不再使用 `openai-codex`）。`gate.json` 的每个用例都在 dfmodel 上跑，离线测试会拦下指定其他模型的用例；`loop status` 只按用例实际运行的模型统计“有区分度”。
+循环只用两个模型：`qoder/dfmodel`，以及 2026-12-12 用户为 gate 与合成题标定授权的 `openai-codex/gpt-6.2-astra`（只发脱敏 fixture 与产品提示；不回放真实会话、不分诊；其他 `openai-codex` 模型仍禁用）。授权范围见 [Agent 优化循环](optimization-loop.md) 的授权段。`gate.json` 的每个用例按模型各记一条 `reproduction`；`gate.ts` 的 `LOOP_MODELS` 允许清单拦下这两个之外的模型（`loop gate` 在任何模型调用前拒绝，离线测试同样检查）；`loop status` 只按用例实际运行的模型统计“有区分度”。
 
 ## 四档节奏
 
@@ -39,7 +39,7 @@
 
 ## 用例台账：`loop catalog`
 
-`gate.json` 只登记进了 gate 的几个用例。全部用例（17 个套件里的 75 个代码用例，加 2 个私有回放）在 `rotom/evals/loop/catalog/` 统一登记：`index.json` 放机制族（附一句为什么要测）、套件和私有回放，`cases/<套件>.json` 放每个用例。每个用例写明所属套件、来源（手写 / harvest / 留出改写 / 回放）、用大白话写的**情境**（`scenario`，给 agent 什么任务）和**通过标准**（`pass`，它要怎么做才算过），以及在 `qoder/dfmodel` 上走到了哪一步。新增用例时这两句必须写，缺了 `loop catalog` 拒绝运行。`--json` 还会带上每个用例的**结构**：每一轮的提示词、可用工具和命令、预置文件、两轮之间新到的文件、是否压缩上下文、评分检查。续跑、质量回归、交接、子 agent、压缩卸载五个套件直接读用例定义；其余套件的用例写在测试代码里，只读出提示词和源码行号。评分检查名称的中文解释在 `loop/catalog/checks.json`，新检查没有解释时命令拒绝运行。
+`gate.json` 只登记进了 gate 的几个用例。全部用例（17 个套件里的 75 个代码用例，加 2 个私有回放）在 `rotom/evals/loop/catalog/` 统一登记：`index.json` 放机制族（附一句为什么要测）、套件和私有回放，`cases/<套件>.json` 放每个用例。每个用例写明所属套件、来源（手写 / harvest / 留出改写 / 回放）、用大白话写的**情境**（`scenario`，给 agent 什么任务）和**通过标准**（`pass`，它要怎么做才算过），以及在 `qoder/dfmodel` 与 `openai-codex/gpt-6.2-astra` 上走到了哪一步。新增用例时这两句必须写，缺了 `loop catalog` 拒绝运行。`--json` 还会带上每个用例的**结构**：每一轮的提示词、可用工具和命令、预置文件、两轮之间新到的文件、是否压缩上下文、评分检查。续跑、质量回归、交接、子 agent、压缩卸载五个套件直接读用例定义；其余套件的用例写在测试代码里，只读出提示词和源码行号。评分检查名称的中文解释在 `loop/catalog/checks.json`，新检查没有解释时命令拒绝运行。
 
 | 阶段 | 意思 | 写在哪 |
 |---|---|---|
@@ -48,9 +48,9 @@
 | `flaky-candidate` | 测过冻结基线，偶尔失败，未达准入线 | 台账 |
 | `retired` | 曾在 gate，区分不了改进，已移出 | 台账 |
 | `ablation` | 只比过同一版本有/无某机制，没做冻结基线对比 | 台账 |
-| `untested` | 有评分检查，但在 dfmodel 上没有基线记录 | 台账 |
+| `untested` | 有评分检查，但在已授权的模型上没有基线记录 | 台账 |
 
-- `npm run loop -- catalog` 打印水位：用例总数、dfmodel 上测过几个、测过冻结基线几个、进 gate 几个、能区分改进几个（爬坡目标 3，建议值）、保持集占用（上限 10），以及各机制族的覆盖。`--json` 输出看板用的数据。
+- `npm run loop -- catalog` 打印水位：用例总数、已授权模型上测过几个、测过冻结基线几个、进 gate 几个、能区分改进几个（爬坡目标 3，建议值）、保持集占用（上限 10），以及各机制族的覆盖。`--json` 输出看板用的数据。
 - 台账与代码必须一致：代码里新增或删掉用例、gate.json 增删用例或回放，而台账没跟着改，`loop catalog` 拒绝运行，`test/loop-catalog.test.ts` 也会让 CI 失败。
 - 用例换阶段（例如测完冻结基线）时，改 `cases/<套件>.json` 里那一行的 `status`、`evidence`、`source`，并写账本条目；进出 gate 仍改 `gate.json`。
 - 台账只放 id、改写过的标题、计数和仓库内路径，不放会话内容。

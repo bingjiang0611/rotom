@@ -98,6 +98,8 @@ npm --prefix rotom/evals run loop -- gate-pool --since 2026-11-10T00:00:00Z --ca
 
 授权（2026-11-09 用户）：gate 和回放 baseline/candidate 可使用 `qoder/dfmodel`，**不设预算上限**；发送范围限于脱敏派生 fixture 与产品提示。2026-11-10 曾追加授权 `openai-codex/gpt-6.1-sol`；**2026-11-25 用户决定循环不再使用任何 `openai-codex` 模型**，gate、回放、分诊只用 `qoder/dfmodel`，`gate --model` 也不得换到 codex。已有的 codex 记录保留为历史，不作 dfmodel 的证据；由 codex 回答的真实事件不再回放（回放不换模型）。其他模型或发送原始会话正文仍需另行授权。
 
+**授权（2026-12-12 用户）**：上句对 codex 的禁用只为**一个**模型放开——`openai-codex/gpt-6.2-astra`，仅限 gate 与合成题标定；发送内容只限脱敏 fixture 与产品提示；不回放真实会话、不把会话原文发给它、不做分诊分类。dfmodel 的授权与用法不变，其他 codex 模型仍禁用。用户原文写作 `gpt-6.3-astra`，本机模型目录没有该 id（只有 `gpt-6-astra` 与 `gpt-6.2-astra`），经用户确认改用 `gpt-6.2-astra`。代码里的允许清单是 `gate.ts` 的 `LOOP_MODELS`。
+
 ### 当前 gate 用例
 
 清单与逐例标定见 [循环用例集](loop-case-set.md)：每个用例的角色、按模型的记录和移出记录都写在那里；`gate.json` 是唯一登记处。
