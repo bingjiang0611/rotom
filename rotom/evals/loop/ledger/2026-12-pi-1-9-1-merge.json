@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-pi-1-9-1-merge",
+		"date": "2026-12-12",
+		"title": "Merge upstream Pi 1.9.1 into the fork as 1.9.1-rotom.1",
+		"hypothesis": "Upstream 1.9.1 is a patch release Rotom sessions benefit from without a Rotom-side change: a system prompt section naming the model the request goes to (upstream saw a small model skip reasoning without it), faster redraws of long transcripts, and MCP stdio servers that no longer hang shutdown. Its one Rotom-facing addition is a one-time fullscreen Pi to Radius logo animation at startup, which Rotom, branded rotom, should not play unasked.",
+		"change": "mechanism",
+		"measurement": "No model calls. Three-way merge of v1.9.1 over the 1.9.0-rotom.1 tree with base v1.9.0: 11 files changed on both sides, 1 conflict. Offline evidence only, in a Linux cloud container: the fork builder's locked offline build and focused regressions as a non-root user, the runtime packages' own suites, Rotom's product checks and the static footprint. Counts are in the source document.",
+		"result": "Source, archives, fork-build.json, the runtime lock and product-config are rebuilt together and check:pi passes. Tool metadata is unchanged from 1.9.0; the system prompt grows by the model section (+93 bytes, not gated). The startup animation is not played; /radius still plays it. Not in any daily install; no acceptance window is open. Not verified: a real provider, a real TUI, macOS, Windows MCP.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/pi-1.9-migration.md"
+	}
+]

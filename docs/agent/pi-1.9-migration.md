@@ -64,3 +64,25 @@
 | 审计器回归 `test_audit*.py` | 21/21 |
 
 未做：真实 Provider/付费调用（含 Google AI Ultra 登录与额度）、真实 Chrome、桌面 TUI 验收（名称优先模型行加 label 只有组件测试）、macOS 上的构建与测试、codemode 指引改写对真实模型行为的影响、`npm run pack:release`、`npm publish`、替换存活安装。
+
+## 1.9.1（`1.9.1-rotom.1`）
+
+- 三方合并 base：`v1.9.0`；目标：上游 `v1.9.1` / `85d8aa1104042064da11f68c1f77cbd931dbb769`（2026-12-10 发布）。除去不导入的内容，上游改了 106 个文件；两边都改的 11 个中 10 个自动合并，1 个文件 1 处冲突。上游只修改了已省略的 `.github/workflows/p4-mac.yml`、`.pi/skills/release.md` 与 `AGENTS.md`，省略清单不变。
+- 模型目录换成官方 `@earendil-works/pi-ai@1.9.1` 的数据文件（核对 SHA-512 SRI 与 SHA-1；45 个文件名不变，12 个内容有变，含 Radius 默认模型改为 `deepseek-v4.1-flash`、退役 `balanced` 虚拟模型）。运行时外部依赖不变，runtime lock 只有八个 fork 归档变化。
+- 上游变化：system prompt 新增 `model` 分区，写明本次请求发往的模型并随切换更新；加入 Radius 会员；导出会话头部的 token/费用统计与 `/session` 一致；修复长对话的宽度计算与流式 Markdown 每帧重复解析；修复 stdio MCP server 的启动器退出后关闭时挂起，以及 Windows 上经包装启动的 MCP server 残留；`pi update` 保留 Bun 的 shebang。
+- **冲突与不同之处**：`interactive-mode.ts` 启动完成处，rotom 的 `time("interactive.ready")` 与上游新增的“首次启动自动播放一次 Pi → Radius 全屏 logo 动画并提示 Radius 登录”相撞。rotom 的界面品牌是 rotom，所以保留计时点、不自动播放；上游的 `/radius` 命令和动画代码原样保留，用户手动输入时仍会播放。`radiusIntroShown` 设置项保留但 rotom 不会写入它。
+- footprint：默认工具面与完整工具面的工具元数据与 1.9.0 完全相同（33,956 / 13,102；50,889 / 15,018），合同不变；完整面相对合同的 +285 仍是 1.9.0 时记录的既有漂移。system prompt 字节 16,719 → 16,812，来自新的 `model` 分区，不在门禁内。
+
+验证（同一 Linux 容器，Node 24.22.3 / npm 11.19.1，`env -i`，无真实模型调用）：
+
+| 检查 | 结果 |
+|---|---|
+| `npm run build:pi`（`nobody`） | 通过；8 批定向回归 1244 通过 / 3 跳过 / 0 失败 |
+| `check:pi`、`test:distribution`、`verify-pi-runtime` + `context-footprint` 测试 | 通过、39/39、53/53 |
+| 安装后的 runtime | `rotom --version --verbose` 报 `Pi fork 1.9.1-rotom.1`；installed dist 中可找到不自动播放 Radius 动画的分支与 1.9.0 时的 rotom 改动 |
+| fork 全量 suite | agent 101、mcp 206、telemetry 52、codemode 304 全过；schema 8744 / 9 预期失败 / 2 跳过；tui 退出码 0；ai 2167 通过 / 1 失败、coding-agent 3494 通过 / 6 失败，失败项与 1.9.0 完全相同（threads 默认值、root 下的 chmod 用例、离线 OpenRouter） |
+| fork 根 `tsc --noEmit` 与 `check:*` | 20 个既有错误不变；pinned/runtime deps、ts-imports、entry-graphs 通过 |
+| `check-personal` | Node 测试段 745 通过 / 3 跳过 / 1 失败（既有的 macOS-only helper 用例）；Provider 离线矩阵 PASS、Goal 99/99、Background 14/14、默认工具面 deterministic gate PASS |
+| `audit-public.py --root .` | PASS；14,002 个文件，0 findings |
+
+未做：真实 Provider（含 Radius）、真实 TUI（包括长对话重绘的速度）、macOS、Windows MCP、`pack:release`、npm 发布。
