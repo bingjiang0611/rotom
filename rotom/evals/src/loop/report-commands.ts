@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { defaultLoopDir, defaultSessionsDir, harvest } from "./harvest-run.ts";
 import { parseLedgerDir } from "./ledger.ts";
 import { versionTimeline } from "./release-version.ts";
+import { NORTH_STAR_METRIC_VERSION } from "./metric-version.ts";
 import { buildWeekly, parseWeeklyConfig, writeWeekly } from "./weekly.ts";
 import { machineName, weeklyRecord, writeWeeklyRecord } from "./records.ts";
 
@@ -19,6 +20,7 @@ export async function reportCommand(command: string, rest: string[], deps: { rep
 		const { values } = parseArgs({ args: rest, options: { sessions: { type: "string" }, days: { type: "string" } } });
 		const days = values.days ? Number(values.days) : 28;
 		const result = await harvest({ sessionsDir: values.sessions ?? defaultSessionsDir(), outRoot: defaultLoopDir(), since: new Date(Date.now() - days * 86_400_000), excerpts: false });
+		console.log(`north-star definition ${NORTH_STAR_METRIC_VERSION}; compare with another run only when it reports the same definition`);
 		for (const segment of versionTimeline(result.sessions)) {
 			console.log(`${segment.startsAt} .. ${segment.endsAt}  ${segment.release}  commit=${segment.commit ?? "unknown"}  sessions=${segment.sessions} turns=${segment.turns} switchedBy=${segment.switchedBy}`);
 		}

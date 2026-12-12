@@ -8,7 +8,7 @@
  */
 
 import { providerDetail, traceErrorSpans } from "./harvest-provider.ts";
-import { clip, comparableText, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, repeatKey, similarity, textOf } from "./harvest-text.ts";
+import { clip, comparableText, correctionPattern, correctionPatterns, humanText, isBareContinue, isCorrection, isRecord, normalized, REPEAT_SIMILARITY_THRESHOLD, repeatKey, similarity, textOf } from "./harvest-text.ts";
 import { createHarvestShared, type HarvestShared, type RepeatCandidate, type TurnCandidate } from "./harvest-shared.ts";
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
@@ -171,7 +171,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				const countKey = repeatKey(comparable);
 				if (normalizedText.length >= 12) shared.userTextCounts.set(countKey, (shared.userTextCounts.get(countKey) ?? 0) + 1);
 				if (normalizedText.length >= 12) {
-					const repeated = recentUsers.find((previous) => similarity(previous.text, comparable) >= 0.8);
+					const repeated = recentUsers.find((previous) => similarity(previous.text, comparable) >= REPEAT_SIMILARITY_THRESHOLD);
 					// Re-sending after a provider error or an interrupt is not the agent ignoring the request.
 					const resentAfterFailure = lastAssistant?.message.stopReason === "error" || lastAssistant?.message.stopReason === "aborted";
 					if (repeated && lastAssistant && !resentAfterFailure) {

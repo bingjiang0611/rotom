@@ -11,19 +11,20 @@ import type { FrozenBaseline } from "./freeze.ts";
 import { effectiveModel, type GateCase, type GateManifest } from "./gate.ts";
 import type { GateHistoryRecord } from "./gate-history.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { compareMetricVersions, type MetricComparison, UNKNOWN_METRIC_VERSION } from "./metric-version.ts";
 
 export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
 
 /** The few fields of a weekly `summary.json` this screen reads. */
-export type WeeklySnapshot = { generatedAt: string; turns: number | null; per100: number | null; records: { id: string; status: string }[] };
+export type WeeklySnapshot = { generatedAt: string; metricVersion?: string; turns: number | null; per100: number | null; records: { id: string; status: string }[] };
 
 /** Statuses where the weekly report reached a verdict, so the ledger entry can be updated. */
 const VERDICTS = new Set(["improved", "no-change", "worse", "uncertain", "budget-met", "budget-exceeded"]);
 
 /** Reads a weekly summary leniently: an unreadable file is "no record", not a crash. */
 export function parseWeeklySnapshot(text: string): WeeklySnapshot | undefined {
-	let value: { generatedAt?: unknown; northStar?: { overall?: { turns?: unknown; v2Per100?: unknown }[] }; records?: { id?: unknown; status?: unknown }[] };
+	let value: { generatedAt?: unknown; metricVersion?: unknown; northStar?: { overall?: { turns?: unknown; v2Per100?: unknown }[] }; records?: { id?: unknown; status?: unknown }[] };
 	try {
 		value = JSON.parse(text) as typeof value;
 	} catch {
@@ -33,6 +34,7 @@ export function parseWeeklySnapshot(text: string): WeeklySnapshot | undefined {
 	const overall = value.northStar?.overall?.[0];
 	return {
 		generatedAt: value.generatedAt,
+		...(typeof value.metricVersion === "string" ? { metricVersion: value.metricVersion } : {}),
 		turns: typeof overall?.turns === "number" ? overall.turns : null,
 		per100: typeof overall?.v2Per100 === "number" ? overall.v2Per100 : null,
 		records: (Array.isArray(value.records) ? value.records : []).flatMap((row) => (typeof row?.id === "string" && typeof row.status === "string" ? [{ id: row.id, status: row.status }] : [])),
@@ -53,9 +55,11 @@ export type CaseRow = {
 export type StatusReport = {
 	date: string;
 	weeklyDay: Weekday | null;
-	intervention: { per100: number | null; turns: number | null; reportDate: string } | null;
+	intervention: { per100: number | null; turns: number | null; reportDate: string; metricVersion?: string } | null;
 	/** Newest committed weekly aggregate of each machine, so several machines read side by side. */
-	machines: { machine: string; per100: number | null; turns: number; reportDate: string }[];
+	machines: { machine: string; per100: number | null; turns: number; reportDate: string; metricVersion?: string }[];
+	/** Whether the machine records above share one known north-star definition, and why not when they do not. */
+	metric: MetricComparison;
 	/** Gate runs in this machine's private history that are not committed yet; null when unknown. */
 	unrecordedRuns: number | null;
 	climb: { total: number; proven: number; flaky: number };
@@ -142,8 +146,9 @@ export function buildStatus(input: {
 	return {
 		date: now.toISOString().slice(0, 10),
 		weeklyDay: input.weeklyDay ?? null,
-		intervention: weekly ? { per100: weekly.per100, turns: weekly.turns, reportDate: weekly.generatedAt.slice(0, 10) } : null,
+		intervention: weekly ? { per100: weekly.per100, turns: weekly.turns, reportDate: weekly.generatedAt.slice(0, 10), ...(weekly.metricVersion ? { metricVersion: weekly.metricVersion } : {}) } : null,
 		machines: input.machines ?? [],
+		metric: compareMetricVersions(input.machines ?? []),
 		unrecordedRuns: input.unrecordedRuns ?? null,
 		climb: { total: climbCases.length, proven, flaky },
 		keep: cases.filter((row) => row.kind === "keep").length,
@@ -170,7 +175,8 @@ export function renderStatus(report: StatusReport): string {
 		`rotom loop status · ${report.date}${report.weeklyDay ? ` · weekly day ${report.weeklyDay}` : ""}`,
 		"",
 		`  interventions per 100 user turns            ${intervention}`,
-		...report.machines.map((row) => `      ${row.machine.padEnd(40)} ${row.per100 ?? "N/A"} (${row.turns} turns, ${row.reportDate})`),
+		...report.machines.map((row) => `      ${row.machine.padEnd(40)} ${row.per100 ?? "N/A"} (${row.turns} turns, ${row.reportDate}, ${row.metricVersion ?? UNKNOWN_METRIC_VERSION})`),
+		...(!report.metric.comparable ? [`      weekly comparison refused: ${report.metric.reason}`] : []),
 		`  climb cases that discriminate (own model)   ${report.climb.proven} of ${report.climb.total}${report.climb.flaky ? ` (${report.climb.flaky} flaky-candidate)` : ""}`,
 		`  shipped mechanism records not yet verified  ${report.unverified.total} (${report.unverified.withoutMetric} declare no acceptance metric)`,
 		`  days since last gate / weekly               ${days(report.daysSinceGate)} / ${days(report.daysSinceWeekly)}`,

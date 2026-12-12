@@ -1,4 +1,4 @@
-import { bigrams, humanText, isCorrection, isRecord, normalized, similarity, textOf } from "./harvest-text.ts";
+import { bigrams, humanText, isCorrection, isRecord, normalized, REPEAT_SIMILARITY_THRESHOLD, similarity, textOf } from "./harvest-text.ts";
 import { messageOf, type Entry, type Message } from "./harvest-tree.ts";
 
 export type StartSource = "header" | "first-entry" | "file-mtime" | "unknown";
@@ -170,7 +170,7 @@ export function solPiVersionOf(lines: readonly string[], traceLines: readonly st
 export function interruptFollowUp(requestText: string, text: string): InterruptFollowUp {
 	if (!text) return "injected";
 	if (isCorrection(text)) return "correction";
-	if (requestText && similarity(requestText, text) >= 0.8) return "repeat";
+	if (requestText && similarity(requestText, text) >= REPEAT_SIMILARITY_THRESHOLD) return "repeat";
 	const requested = bigrams(normalized(requestText));
 	const overlap = [...bigrams(normalized(text))].some((gram) => requested.has(gram));
 	return overlap ? "new-info" : "new-topic";

@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-metric-version",
+		"date": "2026-12-12",
+		"title": "Tag every weekly number with the north-star definition version and refuse cross-version comparison",
+		"hypothesis": "The north-star v2 detector changed twice (2026-12-04: a message carrying only attachment paths no longer counts as a repeat; 2026-12-08: the repeat key ignores commit ids), but loop/results/weekly records had no field naming the definition. A cross-week or cross-machine comparison could therefore mix numbers produced by different detectors without anything stopping it.",
+		"change": "eval",
+		"measurement": "Weekly and harvest output and loop/results/weekly records now carry metricVersion: v2.0 before 2026-12-04, v2.1 from 2026-12-04, v2.2 from 2026-12-08. Committed old records are not rewritten and read as unknown. compareMetricVersions refuses to put records together when they carry different versions or any unknown version, and loop status prints the reason instead of presenting the machines as comparable. metric-version.ts pins a fingerprint of every detector tunable, and an offline test fails if a detector changes with no new version.",
+		"result": "Offline only, no model and no data change: this guards existing numbers, it does not move them. Tests cover same-version compare, cross-version refusal and missing-field-as-unknown, plus a weekly-record round trip and a status read that refuses across versions. The detector-fingerprint test is the lock: change a detector constant without adding a version and it fails.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-harvest.md"
+	}
+]

@@ -16,6 +16,7 @@ import { dimensionRates, type RateInterval } from "./harvest-breakdown.ts";
 import { dimensionRatesWithoutLargestSession, dominantModel, type PeakAdjustedRate } from "./harvest-models.ts";
 import type { Incident, SessionSummary } from "./harvest.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { NORTH_STAR_METRIC_VERSION, UNKNOWN_METRIC_VERSION } from "./metric-version.ts";
 import { WEEKDAYS, type Weekday } from "./status.ts";
 import { acceptanceRows, poissonBand, type AcceptanceRow } from "./weekly-acceptance.ts";
 
@@ -138,6 +139,8 @@ const band = (interval: RateInterval | undefined) => (interval ? `${interval.low
 
 export type WeeklyReport = {
 	generatedAt: string;
+	/** Version of the north-star definition that produced this report; see metric-version.ts. */
+	metricVersion: string;
 	window: { since: string };
 	config: WeeklyConfig;
 	northStar: ReturnType<typeof northStarTables>;
@@ -201,6 +204,7 @@ export function buildWeekly(input: { sessions: readonly SessionSummary[]; incide
 	const northStar = northStarTables(input.sessions);
 	return {
 		generatedAt: now.toISOString(),
+		metricVersion: NORTH_STAR_METRIC_VERSION,
 		window: { since: input.since },
 		config: input.config,
 		northStar,
@@ -223,6 +227,7 @@ export function renderWeekly(report: WeeklyReport): string {
 		"# rotom weekly report",
 		"",
 		`Generated ${report.generatedAt} · sessions since ${report.window.since} · switch at ${report.config.switchAt}`,
+		`North-star definition ${report.metricVersion ?? UNKNOWN_METRIC_VERSION}. Numbers are only comparable across weeks that share this definition.`,
 		"",
 		"Local, private output. Rates are per 100 user turns with a 95% Poisson band: a rough sampling band, not a confidence statement.",
 		"",

@@ -86,7 +86,7 @@ export function triageScore(session: SessionSummary): number {
 	return (Object.entries(session.incidentCounts) as [IncidentKind, number][]).reduce((sum, [kind, count]) => sum + TRIAGE_WEIGHT[kind] * count, 0);
 }
 
-export function renderReport(input: { generatedAt: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[]; toolUse?: readonly ToolUseObservation[] }): string {
+export function renderReport(input: { generatedAt: string; metricVersion?: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[]; toolUse?: readonly ToolUseObservation[] }): string {
 	const weeks = weeklyMetrics(input.sessions);
 	const providerRows = summarizeProviderErrors(input.incidents.filter((incident) => incident.kind === "provider_error"));
 	const weekOf = (session: SessionSummary) => isoWeek(session.startedAt);
@@ -104,6 +104,7 @@ export function renderReport(input: { generatedAt: string; since: string; sessio
 		"# rotom loop harvest",
 		"",
 		`Generated ${input.generatedAt} · sessions since ${input.since} · source \`${input.sessionsDir}\``,
+		`North-star definition ${input.metricVersion ?? "unknown"}. Numbers are only comparable across weeks that share this definition.`,
 		"",
 		"Local, private output. Detectors are heuristic candidates for triage, not verdicts.",
 		"",

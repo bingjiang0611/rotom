@@ -230,10 +230,10 @@ describe("status", () => {
 	});
 
 	it("shows each machine's weekly rate and asks to commit this machine's unrecorded runs", () => {
-		const report = buildStatus({ manifest: manifest([tuned]), history: [], ledger: [], weekly: undefined, machines: [{ machine: "mac1", per100: 5.6, turns: 4011, reportDate: "2026-11-25" }, { machine: "mac3", per100: 12.1, turns: 463, reportDate: "2026-11-25" }], unrecordedRuns: 2, frozen: { sha: "c".repeat(40), ref: "main" }, now });
+		const report = buildStatus({ manifest: manifest([tuned]), history: [], ledger: [], weekly: undefined, machines: [{ machine: "mac1", per100: 5.6, turns: 4011, reportDate: "2026-11-25", metricVersion: "v2.2" }, { machine: "mac3", per100: 12.1, turns: 463, reportDate: "2026-11-25", metricVersion: "v2.2" }], unrecordedRuns: 2, frozen: { sha: "c".repeat(40), ref: "main" }, now });
 		const text = renderStatus(report);
-		expect(text).toMatch(/mac1\s+5\.6 \(4011 turns, 2026-11-25\)/u);
-		expect(text).toMatch(/mac3\s+12\.1 \(463 turns, 2026-11-25\)/u);
+		expect(text).toMatch(/mac1\s+5\.6 \(4011 turns, 2026-11-25, v2\.2\)/u);
+		expect(text).toMatch(/mac3\s+12\.1 \(463 turns, 2026-11-25, v2\.2\)/u);
 		expect(report.next).toContain("commit 2 gate run(s) of this machine: run `loop records import`, then commit loop/results/");
 		expect(buildStatus({ manifest: manifest([tuned]), history: [], ledger: [], weekly: undefined, now }).unrecordedRuns).toBeNull();
 	});

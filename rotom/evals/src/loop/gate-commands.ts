@@ -101,14 +101,14 @@ export async function gateCommand(command: string, rest: string[], deps: Deps): 
 		const newestShared = [...shared].sort((left, right) => left.generatedAt.localeCompare(right.generatedAt)).at(-1);
 		const localWeekly = newestWeekly(loopDir);
 		const weekly: WeeklySnapshot | undefined = newestShared
-			? { generatedAt: newestShared.generatedAt, turns: newestShared.overall.turns, per100: newestShared.overall.per100, records: newestShared.acceptance }
+			? { generatedAt: newestShared.generatedAt, ...(newestShared.metricVersion ? { metricVersion: newestShared.metricVersion } : {}), turns: newestShared.overall.turns, per100: newestShared.overall.per100, records: newestShared.acceptance }
 			: localWeekly === undefined ? undefined : parseWeeklySnapshot(localWeekly);
 		const report = buildStatus({
 			manifest: parseGateManifest(readFileSync(manifestPath, "utf8")),
 			history: committed.length > 0 ? recordSamples(committed) : undefined,
 			ledger: parseLedgerDir(join(deps.evalsRoot, "loop", "ledger"), deps.repoRoot),
 			weekly,
-			machines: shared.map((record) => ({ machine: record.machine, per100: record.overall.per100, turns: record.overall.turns, reportDate: record.generatedAt.slice(0, 10) })),
+			machines: shared.map((record) => ({ machine: record.machine, per100: record.overall.per100, turns: record.overall.turns, reportDate: record.generatedAt.slice(0, 10), ...(record.metricVersion ? { metricVersion: record.metricVersion } : {}) })),
 			...(machine ? { unrecordedRuns: unrecorded } : {}),
 			weeklyDay: parseWeeklyConfig(readFileSync(join(deps.evalsRoot, "loop", "weekly.json"), "utf8")).day,
 			frozen: latestFrozen(loopDir),

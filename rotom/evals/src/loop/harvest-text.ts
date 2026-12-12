@@ -10,7 +10,7 @@ export const EXCERPT_CHARS = 240;
 // forward-looking instructions caused most false hits (`为什么不`, `为什么没`, `还是没懂`, a leading
 // `不是……吗`, `不要再`), while `我说的是…` and `还是不行` were almost always real. Indices keep their
 // slots so recorded pattern numbers stay comparable; a slot's meaning is documented here.
-const CORRECTION_PATTERNS: readonly RegExp[] = [
+export const CORRECTION_PATTERNS: readonly RegExp[] = [
 	// 0: a reply that opens by rejecting the last answer. A bare leading `不是` was mostly a question.
 	/^(不对|错了|搞错|理解错)/u,
 	// 1: misunderstanding, or a reminder of something already agreed (`不是说…吗` is a reminder).
@@ -29,7 +29,7 @@ const CORRECTION_PATTERNS: readonly RegExp[] = [
 	/^(no[,.! ]|wrong\b|stop\b)/iu,
 ];
 
-const BARE_CONTINUE = new Set([
+export const BARE_CONTINUE = new Set([
 	"继续", "继续吧", "继续做", "继续啊", "接着", "接着做", "接着来", "往下做", "下一步", "别停", "不要停", "然后呢", "继续执行", "go", "go on",
 	"continue", "keep going", "proceed", "next", "carry on", "继续。", "继续!", "继续！",
 ]);
@@ -70,7 +70,7 @@ export function humanText(text: string): string {
  * Two different pastes share that path except for the file name, so their bigrams overlap far
  * past the repeat threshold and the second paste reads as the same request again.
  */
-const ATTACHMENT_PATH = /^(?:~|\.{1,3})?\/\S+\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?|pdf)$/iu;
+export const ATTACHMENT_PATH = /^(?:~|\.{1,3})?\/\S+\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?|pdf)$/iu;
 
 /**
  * The text two user turns can actually be compared on: attachment references removed. An empty
@@ -99,7 +99,10 @@ export function normalized(text: string): string {
  * An ordinary word that happens to sit inside a-f (`defaced`) is a word, and widening this to
  * other tokens would merge requests that are genuinely different.
  */
-const REPEAT_VARIABLE = /(?=[0-9a-f]*[0-9])[0-9a-f]{7,}|[0-9]{6,}/giu;
+export const REPEAT_VARIABLE = /(?=[0-9a-f]*[0-9])[0-9a-f]{7,}|[0-9]{6,}/giu;
+
+/** Bigram overlap that marks two requests as the same request. One source for every repeat detector. */
+export const REPEAT_SIMILARITY_THRESHOLD = 0.8;
 /** Neither punctuation, symbol nor whitespace, so `normalized` keeps it as one placeholder. */
 const REPEAT_VARIABLE_MARK = "\uE000";
 

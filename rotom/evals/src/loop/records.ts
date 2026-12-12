@@ -66,6 +66,8 @@ export type GateRecord = {
 export type WeeklyRecord = {
 	schema: typeof WEEKLY_RECORD_SCHEMA;
 	machine: string;
+	/** North-star definition that produced this record; absent on records written before the field existed (treat as unknown). */
+	metricVersion?: string;
 	generatedAt: string;
 	since: string;
 	overall: { turns: number; events: number; per100: number | null; band: [number, number] | null; withoutLargestPer100: number | null };
@@ -298,11 +300,12 @@ export function importLocalHistory(input: { history: readonly GateHistoryRecord[
 }
 
 /** The aggregate of one weekly report that may leave the machine: no session ids, no excerpts. */
-export function weeklyRecord(machine: string, report: { generatedAt: string; window: { since: string }; northStar: { overall: { turns: number; v2: number; v2Per100: number | null; interval?: { low: number; high: number }; sensitivity: { v2Per100: number | null } }[]; models: { key: string; turns: number; v2Per100: number | null }[] }; records: { id: string; status: string }[]; modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null }; servedModels?: readonly { requested: string; reported: string; replies: number }[] }): WeeklyRecord {
+export function weeklyRecord(machine: string, report: { generatedAt: string; metricVersion?: string; window: { since: string }; northStar: { overall: { turns: number; v2: number; v2Per100: number | null; interval?: { low: number; high: number }; sensitivity: { v2Per100: number | null } }[]; models: { key: string; turns: number; v2Per100: number | null }[] }; records: { id: string; status: string }[]; modelCorrections?: { version: string; turns: number; candidates: number; judged: number; unknown: number; events: number; per100: number | null }; servedModels?: readonly { requested: string; reported: string; replies: number }[] }): WeeklyRecord {
 	const overall = report.northStar.overall[0];
 	return {
 		schema: WEEKLY_RECORD_SCHEMA,
 		machine,
+		...(report.metricVersion ? { metricVersion: report.metricVersion } : {}),
 		generatedAt: report.generatedAt,
 		since: report.window.since,
 		overall: {
