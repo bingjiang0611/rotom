@@ -70,7 +70,8 @@ export const USAGE = `Usage: npm run loop -- <command>
   harvest --classify asks qoder/dfmodel, once per message and classifier version, whether each
       user message after a finished reply corrects it (message head and reply tail only). Verdicts
       are cached privately; confident ones become user_correction_model incidents, kept out of the
-      north star. --classify-limit caps new model calls for this run; --classify-only judges
+      north star. --classify-limit caps new model calls for this run (default 800; the value all
+      for one unbounded catch-up on a machine whose private cache is empty); --classify-only judges
       only the messages named in a private label file, for tuning the rubric.
 
   classify-check --labels FILE [--cache PATH]
@@ -130,6 +131,7 @@ export const USAGE = `Usage: npm run loop -- <command>
       and provider-to-user failures per 100 turns before and after the switch.
       No model calls unless --classify, which adds model-judged corrections per 100
       turns beside v2 (never inside it), judging only messages the private cache lacks;
-      the rate is printed only when every candidate was judged. The committed weekly
-      record carries the aggregate only.
+      the rate is printed only when every candidate was judged. New calls are capped at
+      800 per run; raise it with --classify-limit N or all for a first catch-up. The
+      committed weekly record carries the aggregate only.
 `;

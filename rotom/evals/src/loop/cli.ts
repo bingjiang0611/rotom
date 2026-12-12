@@ -36,9 +36,16 @@ function stamp(): string {
 /** The private verdict cache; one file per machine, never in Git. */
 const classifierCachePath = () => join(defaultLoopDir(), "classifier", "cache.jsonl");
 
+/** New model calls per run when the caller does not choose. One normal week needs a few hundred;
+ * 800 leaves room for that and still bounds a run. A machine whose cache is empty needs one
+ * `--classify-limit all` catch-up first, because a capped run there judges only a slice and the
+ * report then has to print counts without a rate. */
+const DEFAULT_CLASSIFY_LIMIT = 800;
+
 function classifyOptions(limit: string | undefined, onlyLabels: string | undefined) {
-	const max = limit === undefined ? undefined : Number(limit);
-	if (max !== undefined && (!Number.isSafeInteger(max) || max < 0)) throw new Error("--classify-limit must be a whole number");
+	const unbounded = limit === "all";
+	const max = limit === undefined ? DEFAULT_CLASSIFY_LIMIT : unbounded ? undefined : Number(limit);
+	if (!unbounded && max !== undefined && (!Number.isSafeInteger(max) || max < 0)) throw new Error("--classify-limit must be a whole number or all");
 	const only = onlyLabels === undefined ? undefined : new Set(parseCorrectionLabels(readFileSync(onlyLabels, "utf8")).map((label) => label.id));
 	return { complete: launcherComplete(resolve(evalsRoot, "..", "bin", "rotom-launcher")), cachePath: classifierCachePath(), ...(max === undefined ? {} : { limit: max }), ...(only ? { only } : {}) };
 }

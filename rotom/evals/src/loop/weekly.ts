@@ -305,6 +305,13 @@ function modelCorrectionSection(row: ModelCorrections | undefined): string[] {
 		"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
 		`| \`${row.version}\` | ${row.turns} | ${row.candidates} | ${row.judged} | ${row.unknown} | ${row.events} | ${row.per100 ?? "N/A (not every candidate judged)"} | ${row.keywordPer100 ?? "N/A"} |`,
 		"",
+		// A capped run judges a slice; a run with unusable verdicts has calls that produced nothing.
+		// Both print counts only, but they need different next steps, so they get different lines.
+		...(row.judged < row.candidates && row.unknown === 0
+			? [`Truncated: judged ${row.judged} of ${row.candidates} candidates; no rate is reported this week. Judge the backlog with \`--classify-limit all\` before reading a rate.`, ""]
+			: row.unknown > 0
+				? [`${row.unknown} of ${row.candidates} candidates got no usable verdict; no rate is reported this week.`, ""]
+				: []),
 	];
 }
 

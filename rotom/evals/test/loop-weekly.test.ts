@@ -35,7 +35,23 @@ it("shows model-judged corrections beside v2 and prints no rate for a partial ru
 	const text = renderWeekly(fakeReport({ modelCorrections: partial }));
 	expect(text).toContain("## Model-judged corrections (beside v2, not part of it)");
 	expect(text).toContain("| `80d02f0c2ca4` | 200 | 50 | 48 | 2 | 2 | N/A (not every candidate judged) | 0.5 |");
+	// An unusable verdict is not the same as a capped run, so it must not send anyone to the catch-up.
+	expect(text).toContain("2 of 50 candidates got no usable verdict");
+	expect(text).not.toContain("Truncated:");
 	expect(renderWeekly(fakeReport({}))).toContain("Not run this week: pass `--classify`");
+});
+
+it("says a capped run was truncated instead of printing a rate", () => {
+	const incident = (kind: Incident["kind"], entryId: string) => ({ kind, sessionId: "s", sessionFile: "", entryId, timestamp: "2026-11-20T00:00:00Z", detail: {} }) as Incident;
+	const incidents = [incident("user_correction_model", "a"), incident("user_correction", "b")];
+	const capped = modelCorrections({ version: "80d02f0c2ca4", candidates: 3975, judged: 1136, unknown: 0, skipped: 0, confidentCorrection: 2 }, 4807, incidents);
+	expect(capped.per100).toBeNull();
+
+	const text = renderWeekly(fakeReport({ modelCorrections: capped }));
+	expect(text).toContain("Truncated: judged 1136 of 3975 candidates; no rate is reported this week.");
+	expect(text).toContain("`--classify-limit all`");
+	// The keyword column still prints: it does not depend on the cache.
+	expect(text).toContain("| 0 |");
 });
 
 it("renders the entry dimension next to the product version", () => {

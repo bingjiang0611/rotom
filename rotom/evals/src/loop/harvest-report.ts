@@ -82,8 +82,20 @@ const TRIAGE_WEIGHT: Record<IncidentKind, number> = {
 	compaction_failed: 1,
 };
 
-export function triageScore(session: SessionSummary): number {
-	return (Object.entries(session.incidentCounts) as [IncidentKind, number][]).reduce((sum, [kind, count]) => sum + TRIAGE_WEIGHT[kind] * count, 0);
+/**
+ * Weighted rank for the triage queue. Routine re-dispatch (`detail.routine`) is skipped: the north
+ * star already excludes it, so it must not buy a session a place at the front of the queue and
+ * spend the weekly triage budget on instructions a script sent. `incidentCounts` stays exactly as
+ * the detectors produced it — that is what the behaviour fingerprint sees.
+ */
+export function triageScore(session: SessionSummary, incidents: readonly Incident[]): number {
+	let total = 0;
+	for (const incident of incidents) {
+		if (incident.sessionId !== session.sessionId) continue;
+		if (incident.kind === "user_repeat" && incident.detail.routine === true) continue;
+		total += TRIAGE_WEIGHT[incident.kind];
+	}
+	return total;
 }
 
 export function renderReport(input: { generatedAt: string; metricVersion?: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[]; toolUse?: readonly ToolUseObservation[] }): string {
@@ -242,10 +254,14 @@ export function renderReport(input: { generatedAt: string; metricVersion?: strin
 		"| Score | Session | Started | Turns | Incidents | File |",
 		"| ---: | --- | --- | ---: | --- | --- |",
 	);
-	const ranked = [...input.sessions].filter((session) => triageScore(session) > 0).sort((left, right) => triageScore(right) - triageScore(left)).slice(0, 20);
-	for (const session of ranked) {
+	const ranked = input.sessions
+		.map((session) => ({ session, score: triageScore(session, input.incidents) }))
+		.filter((row) => row.score > 0)
+		.sort((left, right) => right.score - left.score)
+		.slice(0, 20);
+	for (const { session, score } of ranked) {
 		const counts = Object.entries(session.incidentCounts).map(([kind, count]) => `${kind}×${count}`).join(", ");
-		lines.push(`| ${triageScore(session)} | ${session.sessionId.slice(0, 8)} | ${session.startedAt.slice(0, 16)} | ${session.userTurns} | ${counts} | \`${session.sessionFile}\` |`);
+		lines.push(`| ${score} | ${session.sessionId.slice(0, 8)} | ${session.startedAt.slice(0, 16)} | ${session.userTurns} | ${counts} | \`${session.sessionFile}\` |`);
 	}
 	const skipRows = Object.entries(input.skipped).sort((left, right) => right[1] - left[1]);
 	if (skipRows.length > 0) {

@@ -11,5 +11,31 @@
 		"evidence": "unmeasured",
 		"decision": "open",
 		"source": "docs/agent/triage-2026-12-13-mac3.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-13-triage-score-skips-routine",
+		"date": "2026-12-13",
+		"title": "Triage queue ranks sessions on the incidents the north star counts, so a template session no longer takes the first slot",
+		"hypothesis": "The queue exists to spend a fixed weekly reading budget on the sessions most likely to teach something. It ranked on incidentCounts, which keeps routine-marked repeats that the north star deliberately drops, so a script re-sending one template bought a session the top slot. Scoring from the incident list and skipping routine-marked repeats should put sessions with real corrections and failures first, without touching detection or the north-star definition.",
+		"change": "eval",
+		"measurement": "Offline behaviour test on the harvest fixtures (a session whose only signal is four identical dispatched instructions, versus a session with two keyword corrections; plus a routine-only session that must leave the queue). One 28-day harvest over 266 sessions and 4807 user turns re-rendered with the new score, and the queue compared against the previous run on the same corpus.",
+		"result": "The queue reorder is real: the same corpus puts a session with 14 tool_error_streak and 16 edit_retry incidents on top at 33.5 instead of the 551.5 the routine-weighted score gave a template-dispatch session, and three of the new top five were not visible before. Four of the five previous leaders drop out. incidentCounts is unchanged, so the behaviour fingerprint a73be7aefb190049 and north-star v2.3 still match their pinned values; a routine-only session now scores 0 and stays out of the queue. The re-triaged top five still produced no mechanism-reproduction: the failures are the covered ambiguous-edit retry family, provider errors, ordinary command failures, and tool-contract errors that the agent corrected on the next call after a clear message (browser_inspect read_full with a text filter, an unknown subagent name, steering a finished run).",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/triage-2026-12-13-mac3.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-13-classify-default-cap",
+		"date": "2026-12-13",
+		"title": "Model judging is capped at 800 new calls per run by default, and a capped run says so instead of printing a rate",
+		"hypothesis": "A weekly classifier run had no default cap, so on a machine with a cold cache it made 3975 calls at 0.4-0.5 per second and overran the weekly budget; the only safe response was to kill it and report counts. A default cap plus an explicit unbounded catch-up path keeps every routine week inside the budget while still allowing a one-time backlog fill, and naming the truncation in the report stops a partial count from being read as a rate.",
+		"change": "eval",
+		"measurement": "Unit tests on the weekly report renderer: a capped run must print the truncation line and no rate, a run with unusable verdicts must print a different line, and keyword corrections must still print. Measured call rate from the 2026-12-13 run: 0.4-0.5 classifier calls per second over the first 1136 verdicts.",
+		"result": "Default cap 800 new calls per run for both harvest --classify and weekly --classify; --classify-limit N still overrides and --classify-limit all restores one unbounded catch-up. The report prints 'Truncated: judged X of Y candidates; no rate is reported this week' when a cap caused the shortfall, and a separate line when verdicts were unusable, so neither is silently read as zero corrections. At the measured rate a full backlog run stays a one-time cost of roughly 100 minutes on this machine; routine weeks need a few hundred new verdicts and stay under the cap. docs/agent/loop-weekly.md now tells a fresh machine to run one unbounded catch-up before relying on the column.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-weekly.md"
 	}
 ]
