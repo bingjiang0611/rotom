@@ -10,7 +10,7 @@ import { judgeGateCase, type GateCase } from "../src/loop/gate.ts";
 import { poolGateHistory, type GateHistoryRecord } from "../src/loop/gate-history.ts";
 import { gateRecord, importLocalHistory, latestWeeklyRecords, machineName, productIdAt, productIdentity, readGateRecords, recordSamples, setMachineName, weeklyRecord, writeGateRecord, writeWeeklyRecord, type Git } from "../src/loop/records.ts";
 
-const tuned: GateCase = { suite: "cases/continuation-regression.eval.ts", caseId: "tuned-case", role: "reproduced", enableEnv: "ROTOM_EVAL_CONTINUATION", caseEnv: "ROTOM_EVAL_CONTINUATION_CASE", repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS", ledger: "L-2026-11-24-example" };
+const tuned: GateCase = { suite: "cases/continuation-regression.eval.ts", caseId: "tuned-case", role: "reproduced", enableEnv: "ROTOM_EVAL_CONTINUATION", caseEnv: "ROTOM_EVAL_CONTINUATION_CASE", repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS", ledger: "L-2026-11-24-example", reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }] };
 const report = (pairs: number, baseline: number, candidate: number) => ({ evalSets: [{ evalSet: "x", comparisons: [{ correctness: { eligiblePairs: pairs, baselinePassRate: baseline, candidatePassRate: candidate } }] }], diagnostics: [] });
 const dfmodel = { provider: "qoder", model: "dfmodel" };
 const A = "a".repeat(40), B = "b".repeat(40), C = "c".repeat(40);

@@ -21,11 +21,13 @@ const tuned: GateCase = {
 	suite: "cases/continuation-regression.eval.ts",
 	caseId: "tuned-case",
 	role: "reproduced",
+	reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }],
 	enableEnv: "ROTOM_EVAL_CONTINUATION",
 	caseEnv: "ROTOM_EVAL_CONTINUATION_CASE",
 	repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS",
 	ledger: "L-2026-11-24-example",
 };
+const unmeasured: GateCase = { ...tuned, reproduction: [{ model: "qoder/dfmodel", verdict: "not-reproduced", detail: "0/3" }] };
 const holdout: GateCase = { ...tuned, caseId: "tuned-case-variant", split: "holdout", variantOf: "tuned-case" };
 const keep: GateCase = { ...tuned, caseId: "keep-case", role: "control", repeats: 1 };
 const manifest = (cases: GateCase[]): GateManifest => parseGateManifest(JSON.stringify({ schema: "rotom-loop-gate/v1", model: { provider: "qoder", model: "dfmodel" }, repeats: 3, cases }));
@@ -175,7 +177,7 @@ describe("status", () => {
 	const now = new Date("2026-11-24T12:00:00Z");
 
 	it("prints never-measured as no record, not as zero", () => {
-		const report = buildStatus({ manifest: manifest([tuned, holdout, keep]), history: undefined, ledger, weekly: undefined, now });
+		const report = buildStatus({ manifest: manifest([unmeasured, holdout, keep]), history: undefined, ledger, weekly: undefined, now });
 		expect(report).toMatchObject({ intervention: null, daysSinceGate: null, daysSinceWeekly: null, baseline: null, climb: { total: 1, proven: 0, flaky: 0 }, keep: 1, holdout: 1, unverified: { total: 2, withoutMetric: 1 } });
 		const text = renderStatus(report);
 		expect(text).toContain("interventions per 100 user turns            no record");
@@ -220,7 +222,8 @@ describe("status", () => {
 		expect(text).toContain("climb cases that discriminate (own model)   1 of 2 (1 flaky-candidate)");
 		// A reproduction on another model does not make the case discriminate where it runs.
 		const elsewhere: GateCase = { ...tuned, reproduction: [{ model: "openai-codex/gpt-6.1-sol", verdict: "reproduced", detail: "fails 3/3" }] };
-		expect(buildStatus({ manifest: manifest([elsewhere]), history: [], ledger: [], weekly, now }).climb).toEqual({ total: 1, proven: 0, flaky: 0 });
+		const foreign = { schema: "rotom-loop-gate/v1" as const, model: { provider: "qoder", model: "dfmodel" }, repeats: 3, cases: [elsewhere] };
+		expect(buildStatus({ manifest: foreign, history: [], ledger: [], weekly, now }).climb).toEqual({ total: 1, proven: 0, flaky: 0 });
 		expect(text).toContain("baseline cccccccccccc (v0.2.4)");
 	});
 

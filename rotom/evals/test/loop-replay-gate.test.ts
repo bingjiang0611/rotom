@@ -99,7 +99,7 @@ describe("replay cases in the committed gate manifest", () => {
 		schema: "rotom-loop-gate/v1",
 		model: { provider: "qoder", model: "dfmodel" },
 		repeats: 3,
-		cases: [{ suite: "cases/x.eval.ts", caseId: "c", role: "reproduced", enableEnv: "ROTOM_EVAL_A", caseEnv: "ROTOM_EVAL_B", repeatsEnv: "ROTOM_EVAL_C", ledger: "L-2026-11-10-x" }],
+		cases: [{ suite: "cases/x.eval.ts", caseId: "c", role: "reproduced", enableEnv: "ROTOM_EVAL_A", caseEnv: "ROTOM_EVAL_B", repeatsEnv: "ROTOM_EVAL_C", ledger: "L-2026-11-10-x", reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }] }],
 		replays,
 	});
 

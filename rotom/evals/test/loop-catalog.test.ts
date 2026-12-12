@@ -18,6 +18,7 @@ const gateCase = (caseId: string, extra: Partial<GateCase> = {}): GateCase => ({
 	suite: "cases/demo.eval.ts",
 	caseId,
 	role: "reproduced",
+	reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }],
 	enableEnv: "ROTOM_EVAL_CONTINUATION",
 	caseEnv: "ROTOM_EVAL_CONTINUATION_CASE",
 	repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS",

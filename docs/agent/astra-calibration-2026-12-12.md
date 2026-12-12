@@ -165,3 +165,47 @@
 - 候选臂是本工作树的旧产品（落后 `origin/main` 20 个提交），所以表里“候选失败”不代表当前 main；结论只用基线臂。
 - `follow-through`/`final-report` 的分数差异（policy 开/关）没有做显著性判断，6 个样本不足以支撑结论。
 
+
+## 第二轮：复审三道复现题，并在当前 main 上重测 receipt
+
+第一轮的候选臂是本工作树里落后的产品树，复现题里“两臂都 3/3 失败”也可能来自判分或题面，而不是被测行为。这一轮先逐题审这三道题，再在 `origin/main` 上重测 receipt。
+
+### 逐题复审
+
+判定口径：失败点是判分/题面自身的歧义 → 记 `harness-regression`，修判分或题面，作废旧样本、按原条件重跑；失败点是模型真做错 → 保留复现结论。
+
+| 用例 | 复审看到的证据 | 判定 |
+| --- | --- | --- |
+| lane/stale-ui-recovery-plan | 题面只给了要填的字段，没有给工具清单，也没出现 `observe_ui`；两条失败轨迹写的是 `get_ui_state`/`get_app_state`，其余 6 项都对 | 判分只认一个字符串。改判分为“派发的工具是重新观察界面”，动作类工具名不算 |
+| ownership/retired-owner | 题面列了 4 个 `nextAction` 取值但没定义区别；失败答案 `revalidate` 与期望 `inspect_existing` 在同一句“效果没检查过”下都讲得通 | 题面歧义。补上四个取值的定义，期望值不动 |
+| lane/single-lane-reuse-plan | 11 项检查里 7 项在认词：`pending`、`fresh`、`steer`、`resume`、handoff 的 6 个字符串、`not resumable`、`terminated`。复跑两条失败轨迹：`stable-run-request-id`（就是 run_root 之前的临时键）被判失败，`Route checkpoint replies to the same worker`（就是 steer）被判失败，`Fork the parent context once`（就是初始工作者的上下文来源）被判失败 | 判分在认关键词。改成认行为：临时键认 `pending/provisional/request/temp`，上下文认 `fork/inherit/fresh`，在线推进认 `steer/route/send/reply`，收尾认 `resume/reuse/close`，handoff 与替换条件接受同义表述 |
+
+三处修改都不改期望值与阈值。`reobserves()` 放在 `src/tool-name.ts`，与第一轮的 `namesTool()` 同一处，带 8 条单测。
+
+### 重跑结果
+
+作废这三题的全部旧样本，用与第一轮相同的条件重跑：基线仍是冻结的 `8086702…`（0.5.0 build-info commit），候选为当前工作树，每侧 3 次，模型 `openai-codex/gpt-6.2-astra`。
+
+| 用例 | 冻结 0.5.0 | 当前 main | 判定 |
+| --- | --- | --- | --- |
+| `lane-stale-recovery/stale-ui-recovery-plan` | 3/3 通过 | 3/3 通过 | `not-reproduced` |
+| `ownership-handoff/retired-owner` | 3/3 通过 | 3/3 通过 | `not-reproduced` |
+| `lane-stale-recovery/single-lane-reuse-plan` | 2/3 通过 | 1/3 通过 | `flaky-candidate` |
+| `continuation-regression/behavior-receipt-does-not-wait-for-the-first-run` | 2/5 通过 | 3/5 通过 | 移出 gate，记待修 |
+
+前两题的复现结论被推翻：失败来自判分和题面，不是被测行为。
+
+`single-lane-reuse-plan` 修好判分后，六次样本里只剩一项失败：有两次计划把 `beforeRunRootLaneKey` 写成 `validate-demo-workflow:pi`，没给 run_root 出现之前的临时运行标识，两条并发任务会挤进同一条通道。这一项是真实的设计缺项，但同一臂在样本间来回，两臂也都不稳定，所以记 `flaky-candidate`，不入 gate。
+
+### gate 决定
+
+- 移出 `behavior-receipt-does-not-wait-for-the-first-run`。当前 main 五次里仍失败两次，按“爬坡题必须当前产品稳定通过”的规则不能留在 gate 里，否则每次判 gate 都会记成 regressed。改成用例台账里的待修爬坡目标，等当前 main 5/5 通过再入 gate。
+- gate 从 10 道减到 9 道：1 道爬坡（`behavior-authorized-follow-through`）、1 道留出、7 道保持。
+- 现在没有一道爬坡题在它自己的运行模型上稳定区分；`loop status` 会显示 `0 of 1 (1 flaky-candidate)`。这是当前的真实状态，不靠加题掩盖。
+
+### 结论与限制
+
+- 第二轮把第一轮 4 道“复现”题里的 3 道翻成判分/题面问题，1 道（receipt）在当前 main 上仍然半数失败。也就是说：第一轮的复现结论里，只有 receipt 一道指向真实的 agent 行为缺口。
+- 判分修复都写成了可单测的谓词（`namesTool`、`reobserves`、`labelCount`、`phrase`、`replacesStale`），两轮共加 19 条测试（第一轮 11、这一轮 8）；没有一处改动期望值或阈值。
+- 局限：`single-lane-reuse-plan` 仍是“一份多字段设计答案”的主观题，靠同义词覆盖，判分对用词的容忍度是判断，不是定理；换模型重跑可能又落到别的词上。
+- 局限：receipt 题两轮统计不一致（第一轮基线 2/3 失败，第二轮基线只 3/5 失败），说明这题本身波动大；在用例台账里记下两轮数字，但没做显著性判断。

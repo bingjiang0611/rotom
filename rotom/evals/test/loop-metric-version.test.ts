@@ -13,7 +13,7 @@ import { latestWeeklyRecords, weeklyRecord, writeWeeklyRecord } from "../src/loo
 import { parseGateManifest, type GateCase } from "../src/loop/gate.ts";
 import { buildStatus, parseWeeklySnapshot, renderStatus } from "../src/loop/status.ts";
 
-const tuned: GateCase = { suite: "cases/x.eval.ts", caseId: "tuned-case", role: "reproduced", enableEnv: "ROTOM_EVAL_X", caseEnv: "ROTOM_EVAL_X_CASE", repeatsEnv: "ROTOM_EVAL_X_REPEATS", ledger: "L-2026-11-24-example", repeats: 3 };
+const tuned: GateCase = { suite: "cases/x.eval.ts", caseId: "tuned-case", role: "reproduced", enableEnv: "ROTOM_EVAL_X", caseEnv: "ROTOM_EVAL_X_CASE", repeatsEnv: "ROTOM_EVAL_X_REPEATS", ledger: "L-2026-11-24-example", repeats: 3, reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }] };
 const manifest = parseGateManifest(JSON.stringify({ schema: "rotom-loop-gate/v1", model: { provider: "qoder", model: "dfmodel" }, repeats: 3, cases: [tuned] }));
 const now = new Date("2026-12-12T00:00:00Z");
 

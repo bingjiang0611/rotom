@@ -126,6 +126,11 @@ export function parseGateManifest(text: string): GateManifest {
 				models.add(model);
 			}
 		}
+		// A case runs on one model. Evidence from another model does not admit it, so the record
+		// for the model this case actually runs on has to exist before the gate may run it.
+		const runModel = effectiveModel(item, value as GateManifest);
+		const runModelKey = `${runModel.provider}/${runModel.model}`;
+		if (!(item.reproduction ?? []).some((record) => record.model === runModelKey)) throw new Error(`gate case ${item.caseId} has no reproduction record for its run model ${runModelKey}`);
 		const key = `${item.suite}#${item.caseId}`;
 		if (seen.has(key)) throw new Error(`duplicate gate case ${key}`);
 		seen.add(key);

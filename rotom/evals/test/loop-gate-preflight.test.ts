@@ -70,6 +70,7 @@ const manifest: GateManifest = {
 		suite: "cases/continuation-regression.eval.ts",
 		caseId: "behavior-authorized-follow-through",
 		role: "reproduced",
+		reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }],
 		enableEnv: "ROTOM_EVAL_CONTINUATION",
 		caseEnv: "ROTOM_EVAL_CONTINUATION_CASE",
 		repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS",

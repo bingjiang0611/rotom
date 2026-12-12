@@ -23,7 +23,7 @@ describe("case version", () => {
 	});
 
 	it("travels from the gate result into the committed record", () => {
-		const gateCase: GateCase = { suite: "cases/continuation-regression.eval.ts", caseId: item.id, role: "reproduced", enableEnv: "ROTOM_EVAL_CONTINUATION", caseEnv: "ROTOM_EVAL_CONTINUATION_CASE", repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS", ledger: "L-2026-12-06-example" };
+		const gateCase: GateCase = { suite: "cases/continuation-regression.eval.ts", caseId: item.id, role: "reproduced", enableEnv: "ROTOM_EVAL_CONTINUATION", caseEnv: "ROTOM_EVAL_CONTINUATION_CASE", repeatsEnv: "ROTOM_EVAL_CONTINUATION_REPEATS", ledger: "L-2026-12-06-example", reproduction: [{ model: "qoder/dfmodel", detail: "fixture", verdict: "reproduced" }] };
 		const result = judgeGateCase(gateCase, 1, "/a", undefined, { provider: "qoder", model: "dfmodel" });
 		expect(result.caseVersion).toBe(caseVersionOf(item));
 		const record = gateRecord({ machine: "mac1", runId: "gate-1", recordedAt: "2026-12-06T00:00:00.000Z", baseline: { commit: "a".repeat(40), productId: "p" }, candidate: { commit: "b".repeat(40), productId: "q" }, results: [result] });
