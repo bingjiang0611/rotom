@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-13-weekly-triage",
+		"date": "2026-12-13",
+		"title": "Weekly v2.3 triage: the routine-repeat fix holds in the north star, but the triage queue still ranks the suppressed repeats first",
+		"hypothesis": "The 2026-12-08 triage found the whole weekly queue was one detector false positive: an inbox script dispatching the same template with a different commit id was counted as a human repeating itself. v2.2 collapsed those ids into one repeat key and v2.3 stopped a forked session's copied turns from counting again. If those two changes work, the template-dispatch sessions should stop dominating the intervention count, and the next weekly triage should surface real failures instead.",
+		"change": "eval",
+		"measurement": "No model calls for the finding itself. One 28-day harvest over 263 sessions and 4807 user turns, plus the weekly report written under north-star definition v2.3 (the first weekly record with a metric version at all: every earlier mac3 record predates the field, so loop status refuses the cross-week comparison by design). Triage read the top five queue sessions and their non-routine incidents, then re-ranked every session with routine-marked repeats excluded.",
+		"result": "The north-star half of the hypothesis holds: the five template-dispatch sessions carry 1041 raw user_repeat incidents, 1036 of them routine-marked, and only 10 counted v2 events between them - 19% of the week's 53, against 80.6% of 248 on 2026-12-08. The queue half does not: incidentCounts in harvest.ts counts every incident including routine-marked ones, and triageScore weights user_repeat at 2, so 540 of the top session's 551.5 points come from entries already classified as routine re-dispatch. Re-ranking with routine repeats excluded puts different sessions on top (highest 33.5 points), three of which never reach the published top five: the weekly triage budget is mostly spent on repeats the metric already ignores. No mechanism-reproduction was found in the five sessions or in the re-ranked ones: the failures are the already-covered ambiguous-edit retry family, provider errors, ordinary command failures during iteration, and two compaction failures covered by L-2026-11-25-compaction-failure-backoff. Separately, --classify had no default limit and 3975 candidates needed about 100 minutes at the measured 0.4-0.5 calls per second, so the run was truncated and the classifier column reports counts, not a rate.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/triage-2026-12-13-mac3.md"
+	}
+]
