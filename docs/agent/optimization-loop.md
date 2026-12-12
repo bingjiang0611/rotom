@@ -27,7 +27,7 @@ npm --prefix rotom/evals run loop -- harvest            # 默认最近 28 天
 npm --prefix rotom/evals run loop -- harvest --days 7 --no-excerpts
 ```
 
-读取 `$PI_CODING_AGENT_DIR/sessions` 的会话 JSONL 与同目录 `observability/` trace，**不调用模型**，输出写到 `$ROTOM_LOOP_DIR`（默认 `~/.rotom/loop/harvest-<时间>/`），永不入 Git。检测器清单、北极星 v1/v2 口径、按模型 / runtime / 产品版本 / SoL-Pi 版本的拆分与敏感性检查见 [harvest 契约](loop-harvest.md)。北极星 v2 里的重复信号按“同一请求”计数：计数键先把变量片段（7 位以上十六进制 id、6 位以上数字串）替换成占位符，所以同一模板只差提交 id 的自动派单不再算一次人重复；0.8 相似度阈值与 3 次下限不变。
+读取 `$PI_CODING_AGENT_DIR/sessions` 的会话 JSONL 与同目录 `observability/` trace，**不调用模型**，输出写到 `$ROTOM_LOOP_DIR`（默认 `~/.rotom/loop/harvest-<时间>/`），永不入 Git。检测器清单、北极星 v1/v2 口径、按模型 / runtime / 产品版本 / SoL-Pi 版本的拆分与敏感性检查见 [harvest 契约](loop-harvest.md)。北极星 v2 里的重复信号按“同一请求”计数：计数键先把变量片段（7 位以上十六进制 id、6 位以上数字串）替换成占位符，所以同一模板只差提交 id 的自动派单不再算一次人重复；0.8 相似度阈值与 3 次下限不变。这两次口径变化和其余检测逻辑由两把指纹锁固定：常量锁（正则、阈值、次数）与行为锁（`test/fixtures/north-star-corpus/` 的虚构语料跑完整条计数流水线后规范化求哈希）。只改判断逻辑、不升口径版本时，离线测试会失败；动检测器时同步补语料，覆盖与不覆盖的边界见 [harvest 契约](loop-harvest.md)。
 
 ## ② 分诊
 

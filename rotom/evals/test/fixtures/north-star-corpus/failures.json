@@ -1,0 +1,829 @@
+{
+	"group": "failures",
+	"note": "Fictional sessions: tool error streak, edit retry without read, provider error recovered and user-visible, length stop, goal pause, failed compaction.",
+	"sessions": [
+		{
+			"name": "tool-error-streak",
+			"id": "corpus-failures-tool-streak",
+			"startedAt": "2026-11-10T11:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "g1-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T11:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "跑一下 demo-board 的检查脚本，把失败的都贴出来",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-c1",
+					"parentId": "g1-u1",
+					"timestamp": "2026-11-10T11:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g1-tc1",
+								"name": "bash",
+								"arguments": {
+									"command": "npm run check"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-r1",
+					"parentId": "g1-c1",
+					"timestamp": "2026-11-10T11:02:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g1-tc1",
+						"toolName": "bash",
+						"content": [
+							{
+								"type": "text",
+								"text": "command failed: exited with 1"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-c2",
+					"parentId": "g1-r1",
+					"timestamp": "2026-11-10T11:03:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g1-tc2",
+								"name": "bash",
+								"arguments": {
+									"command": "npm run check"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-r2",
+					"parentId": "g1-c2",
+					"timestamp": "2026-11-10T11:04:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g1-tc2",
+						"toolName": "bash",
+						"content": [
+							{
+								"type": "text",
+								"text": "command failed: exited with 1"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-c3",
+					"parentId": "g1-r2",
+					"timestamp": "2026-11-10T11:05:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g1-tc3",
+								"name": "bash",
+								"arguments": {
+									"command": "npm run check"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-r3",
+					"parentId": "g1-c3",
+					"timestamp": "2026-11-10T11:06:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g1-tc3",
+						"toolName": "bash",
+						"content": [
+							{
+								"type": "text",
+								"text": "ok"
+							}
+						],
+						"isError": false,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-c4",
+					"parentId": "g1-r3",
+					"timestamp": "2026-11-10T11:07:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g1-tc4",
+								"name": "bash",
+								"arguments": {
+									"command": "npm run check"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-r4",
+					"parentId": "g1-c4",
+					"timestamp": "2026-11-10T11:08:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g1-tc4",
+						"toolName": "bash",
+						"content": [
+							{
+								"type": "text",
+								"text": "timed out after 30s"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-c5",
+					"parentId": "g1-r4",
+					"timestamp": "2026-11-10T11:09:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g1-tc5",
+								"name": "bash",
+								"arguments": {
+									"command": "npm run check"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-r5",
+					"parentId": "g1-c5",
+					"timestamp": "2026-11-10T11:10:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g1-tc5",
+						"toolName": "bash",
+						"content": [
+							{
+								"type": "text",
+								"text": "timed out after 30s"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g1-a1",
+					"parentId": "g1-r5",
+					"timestamp": "2026-11-10T11:11:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "两次超时，暂时给不出结论"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "edit-retry-without-read",
+			"id": "corpus-failures-edit-retry",
+			"startedAt": "2026-11-10T11:20:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "g2-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T11:20:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 src/export.ts 里的默认导出改成具名导出",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-c1",
+					"parentId": "g2-u1",
+					"timestamp": "2026-11-10T11:21:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g2-tc1",
+								"name": "write",
+								"arguments": {
+									"path": "src/export.ts"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-r1",
+					"parentId": "g2-c1",
+					"timestamp": "2026-11-10T11:22:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g2-tc1",
+						"toolName": "write",
+						"content": [
+							{
+								"type": "text",
+								"text": "permission denied"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-c2",
+					"parentId": "g2-r1",
+					"timestamp": "2026-11-10T11:23:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g2-tc2",
+								"name": "edit",
+								"arguments": {
+									"path": "src/export.ts"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-r2",
+					"parentId": "g2-c2",
+					"timestamp": "2026-11-10T11:24:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g2-tc2",
+						"toolName": "edit",
+						"content": [
+							{
+								"type": "text",
+								"text": "ok"
+							}
+						],
+						"isError": false,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-c3",
+					"parentId": "g2-r2",
+					"timestamp": "2026-11-10T11:25:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g2-tc3",
+								"name": "read",
+								"arguments": {
+									"path": "src/export.ts"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-r3",
+					"parentId": "g2-c3",
+					"timestamp": "2026-11-10T11:26:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g2-tc3",
+						"toolName": "read",
+						"content": [
+							{
+								"type": "text",
+								"text": "export default function …"
+							}
+						],
+						"isError": false,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-c4",
+					"parentId": "g2-r3",
+					"timestamp": "2026-11-10T11:27:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g2-tc4",
+								"name": "write",
+								"arguments": {
+									"path": "src/other.ts"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-r4",
+					"parentId": "g2-c4",
+					"timestamp": "2026-11-10T11:28:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g2-tc4",
+						"toolName": "write",
+						"content": [
+							{
+								"type": "text",
+								"text": "[then_run:failed] command failed: exited with 2"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-c5",
+					"parentId": "g2-r4",
+					"timestamp": "2026-11-10T11:29:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "g2-tc5",
+								"name": "edit",
+								"arguments": {
+									"path": "src/other.ts"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-r5",
+					"parentId": "g2-c5",
+					"timestamp": "2026-11-10T11:30:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "g2-tc5",
+						"toolName": "edit",
+						"content": [
+							{
+								"type": "text",
+								"text": "ok"
+							}
+						],
+						"isError": false,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g2-a1",
+					"parentId": "g2-r5",
+					"timestamp": "2026-11-10T11:31:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已改好，第二处只是后续命令失败，改动已写入"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "provider-and-length",
+			"id": "corpus-failures-provider",
+			"startedAt": "2026-11-10T12:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "g3-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T12:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 release 说明补一行兼容性提示",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a1",
+					"parentId": "g3-u1",
+					"timestamp": "2026-11-10T12:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": ""
+							}
+						],
+						"stopReason": "error",
+						"errorMessage": "Connection refused: ECONNREFUSED 127.0.0.1:8080",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a2",
+					"parentId": "g3-a1",
+					"timestamp": "2026-11-10T12:02:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": ""
+							}
+						],
+						"stopReason": "error",
+						"errorMessage": "Connection refused: ECONNREFUSED 127.0.0.1:8080",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a3",
+					"parentId": "g3-a2",
+					"timestamp": "2026-11-10T12:03:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已补好兼容性提示"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-u2",
+					"parentId": "g3-a3",
+					"timestamp": "2026-11-10T12:05:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "再确认一下版本号那一行有没有写对",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a4",
+					"parentId": "g3-u2",
+					"timestamp": "2026-11-10T12:06:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": ""
+							}
+						],
+						"stopReason": "error",
+						"errorMessage": "429 rate limit exceeded",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a5",
+					"parentId": "g3-a4",
+					"timestamp": "2026-11-10T12:07:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": ""
+							}
+						],
+						"stopReason": "error",
+						"errorMessage": "429 rate limit exceeded",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a6",
+					"parentId": "g3-a5",
+					"timestamp": "2026-11-10T12:08:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": ""
+							}
+						],
+						"stopReason": "error",
+						"errorMessage": "429 rate limit exceeded",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-u3",
+					"parentId": "g3-a6",
+					"timestamp": "2026-11-10T12:10:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "看一下上一个回答的结尾写了什么",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a7",
+					"parentId": "g3-u3",
+					"timestamp": "2026-11-10T12:11:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "结尾停在版本号一节"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g3-a8",
+					"parentId": "g3-a7",
+					"timestamp": "2026-11-10T12:12:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "（输出在上限处被截断）"
+							}
+						],
+						"stopReason": "length",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "goal-pause-and-compaction",
+			"id": "corpus-failures-goal",
+			"startedAt": "2026-11-10T13:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "g4-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T13:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "先看下现在的 goal 状态，只读不要改",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "g4-a1",
+					"parentId": "g4-u1",
+					"timestamp": "2026-11-10T13:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "goal 处于运行中"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "custom",
+					"id": "g4-g1",
+					"parentId": "g4-a1",
+					"timestamp": "2026-11-10T13:02:00.000Z",
+					"customType": "goal-state",
+					"data": {
+						"goal": {
+							"id": "g-1",
+							"status": "paused",
+							"stopReason": "budget_limit"
+						}
+					}
+				},
+				{
+					"type": "custom",
+					"id": "g4-g2",
+					"parentId": "g4-g1",
+					"timestamp": "2026-11-10T13:03:00.000Z",
+					"customType": "goal-state",
+					"data": {
+						"goal": {
+							"id": "g-1",
+							"status": "paused",
+							"stopReason": "budget_limit"
+						}
+					}
+				},
+				{
+					"type": "custom",
+					"id": "g4-g3",
+					"parentId": "g4-g2",
+					"timestamp": "2026-11-10T13:04:00.000Z",
+					"customType": "goal-state",
+					"data": {
+						"goal": {
+							"id": "g-1",
+							"status": "paused",
+							"stopReason": "explicit_pause"
+						}
+					}
+				},
+				{
+					"type": "custom",
+					"id": "g4-g4",
+					"parentId": "g4-g3",
+					"timestamp": "2026-11-10T13:05:00.000Z",
+					"customType": "goal-state",
+					"data": {
+						"goal": {
+							"id": "g-1",
+							"status": "paused",
+							"stopReason": "agent_interruption"
+						}
+					}
+				},
+				{
+					"type": "message",
+					"id": "g4-a2",
+					"parentId": "g4-g4",
+					"timestamp": "2026-11-10T13:06:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "依旧只读"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			],
+			"trace": [
+				{
+					"kind": "span_end",
+					"name": "pi.session.compaction",
+					"spanId": "g4-span-1",
+					"status": "error",
+					"timestamp": "2026-11-10T13:05:00.000Z"
+				},
+				{
+					"kind": "span_end",
+					"name": "pi.session.compaction",
+					"spanId": "g4-span-2",
+					"status": "ok",
+					"timestamp": "2026-11-10T13:06:00.000Z"
+				}
+			]
+		}
+	]
+}

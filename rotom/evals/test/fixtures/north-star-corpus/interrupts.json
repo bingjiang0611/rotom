@@ -1,0 +1,522 @@
+{
+	"group": "interrupts",
+	"note": "Fictional sessions: the three triage classes, the 2000 ms boundary, and the injected / compaction / system / no-following-turn causes.",
+	"sessions": [
+		{
+			"name": "interrupt-triage",
+			"id": "corpus-interrupts-triage",
+			"startedAt": "2026-11-03T11:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "i1-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T11:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "帮我看下构建日志最后二十行，只贴关键报错",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a1",
+					"parentId": "i1-u1",
+					"timestamp": "2026-11-03T11:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 800
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u2",
+					"parentId": "i1-a1",
+					"timestamp": "2026-11-03T11:02:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "算了，先不用了，我自己看",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a2",
+					"parentId": "i1-u2",
+					"timestamp": "2026-11-03T11:03:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "好的"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u3",
+					"parentId": "i1-a2",
+					"timestamp": "2026-11-03T11:04:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 README 里的安装步骤拆成两步，只改 README",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a3",
+					"parentId": "i1-u3",
+					"timestamp": "2026-11-03T11:05:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 5000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u4",
+					"parentId": "i1-a3",
+					"timestamp": "2026-11-03T11:06:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "这个我们自己来，你先停",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a4",
+					"parentId": "i1-u4",
+					"timestamp": "2026-11-03T11:07:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已停下"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u5",
+					"parentId": "i1-a4",
+					"timestamp": "2026-11-03T11:08:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "检查一下 scripts 目录里有没有可执行的脚本",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a5",
+					"parentId": "i1-u5",
+					"timestamp": "2026-11-03T11:09:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 12000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u6",
+					"parentId": "i1-a5",
+					"timestamp": "2026-11-03T11:10:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "先放着，晚点再说",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a6",
+					"parentId": "i1-u6",
+					"timestamp": "2026-11-03T11:11:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "好"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u7",
+					"parentId": "i1-a6",
+					"timestamp": "2026-11-03T11:12:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "统计一下 evals 目录里每个测试文件的行数",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a7",
+					"parentId": "i1-u7",
+					"timestamp": "2026-11-03T11:13:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "正在统计"
+							}
+						],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 4000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u8",
+					"parentId": "i1-a7",
+					"timestamp": "2026-11-03T11:14:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "先暂停统计，别继续了",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a8",
+					"parentId": "i1-u8",
+					"timestamp": "2026-11-03T11:15:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已暂停"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u9",
+					"parentId": "i1-a8",
+					"timestamp": "2026-11-03T11:16:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "跑一下 demo-board 里的 lint 检查",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-t1",
+					"parentId": "i1-u9",
+					"timestamp": "2026-11-03T11:17:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "toolCall",
+								"id": "i1-tc1",
+								"name": "bash",
+								"arguments": {
+									"command": "npm run lint"
+								}
+							}
+						],
+						"stopReason": "toolUse",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-r1",
+					"parentId": "i1-t1",
+					"timestamp": "2026-11-03T11:18:00.000Z",
+					"message": {
+						"role": "toolResult",
+						"toolCallId": "i1-tc1",
+						"toolName": "bash",
+						"content": [
+							{
+								"type": "text",
+								"text": "Command aborted"
+							}
+						],
+						"isError": true,
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a9",
+					"parentId": "i1-r1",
+					"timestamp": "2026-11-03T11:19:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 3000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u10",
+					"parentId": "i1-a9",
+					"timestamp": "2026-11-03T11:20:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "先别跑 lint 了，换个方向",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a10",
+					"parentId": "i1-u10",
+					"timestamp": "2026-11-03T11:21:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 2000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u11",
+					"parentId": "i1-a10",
+					"timestamp": "2026-11-03T11:22:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "好，那先到这里",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u12",
+					"parentId": "i1-u11",
+					"timestamp": "2026-11-03T11:30:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把导出的时间戳格式统一成 ISO，别动别的字段",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-a11",
+					"parentId": "i1-u12",
+					"timestamp": "2026-11-03T11:31:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 5000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i1-u13",
+					"parentId": "i1-a11",
+					"timestamp": "2026-11-03T11:32:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "不是让你改字段名，我说的是只改格式",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "interrupt-excluded",
+			"id": "corpus-interrupts-excluded",
+			"startedAt": "2026-11-03T12:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "i2-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T12:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 vendor 目录里的说明文件整理成一段总结",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i2-a1",
+					"parentId": "i2-u1",
+					"timestamp": "2026-11-03T12:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 800
+					}
+				},
+				{
+					"type": "custom_message",
+					"id": "i2-c1",
+					"parentId": "i2-a1",
+					"timestamp": "2026-11-03T12:02:00.000Z",
+					"customType": "goal-contract",
+					"content": "Continue the active /goal until it is complete: 整理 vendor 说明"
+				},
+				{
+					"type": "message",
+					"id": "i2-u2",
+					"parentId": "i2-c1",
+					"timestamp": "2026-11-03T12:10:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "先停一下，等会说",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i2-a2",
+					"parentId": "i2-u2",
+					"timestamp": "2026-11-03T12:11:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 800
+					}
+				},
+				{
+					"type": "compaction",
+					"id": "i2-x1",
+					"parentId": "i2-a2",
+					"timestamp": "2026-11-03T12:12:00.000Z"
+				},
+				{
+					"type": "message",
+					"id": "i2-u3",
+					"parentId": "i2-x1",
+					"timestamp": "2026-11-03T12:20:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "回到刚才那份总结，先只读不改",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i2-a3",
+					"parentId": "i2-u3",
+					"timestamp": "2026-11-03T12:21:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 5000
+					}
+				},
+				{
+					"type": "message",
+					"id": "i2-s1",
+					"parentId": "i2-a3",
+					"timestamp": "2026-11-03T12:22:00.000Z",
+					"message": {
+						"role": "system",
+						"content": "Session state refreshed by the runtime.",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i2-u4",
+					"parentId": "i2-s1",
+					"timestamp": "2026-11-03T12:30:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "那先放着，我自己来",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "i2-a4",
+					"parentId": "i2-u4",
+					"timestamp": "2026-11-03T12:31:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [],
+						"stopReason": "aborted",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0,
+						"durationMs": 5000
+					}
+				}
+			]
+		}
+	]
+}

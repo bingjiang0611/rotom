@@ -51,6 +51,18 @@ export function detectorFingerprint(): string {
 /** The fingerprint recorded for `NORTH_STAR_METRIC_VERSION`. A mismatch means a detector moved without a version bump. */
 export const NORTH_STAR_METRIC_FINGERPRINT = "88db553dc5255d97";
 
+/**
+ * Fingerprint of what the detectors do, not only of what they read: the fictional corpus under
+ * `test/fixtures/north-star-corpus/` run through the real counting pipeline, normalized and hashed
+ * by `detectorBehaviorFingerprint()`. `detectorFingerprint` above sees a changed constant; this one
+ * sees a changed condition — which messages take part in the repeat comparison, whether signals on
+ * one turn count once, how an interrupt is classified. A mismatch means a detector changed
+ * behaviour: add a `METRIC_VERSION_HISTORY` entry, bump `NORTH_STAR_METRIC_VERSION` and pin the new
+ * value. A branch the corpus does not exercise stays invisible here, so a detector change also
+ * means adding its corpus case.
+ */
+export const NORTH_STAR_BEHAVIOR_FINGERPRINT = "7f59ff06608e9525";
+
 /** A record's metric version, or `unknown` when the field is missing (a record written before the field existed). */
 export function metricVersionOf(value: unknown): string {
 	return typeof value === "string" && value.trim().length > 0 ? value : UNKNOWN_METRIC_VERSION;

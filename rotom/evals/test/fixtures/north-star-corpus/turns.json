@@ -1,0 +1,311 @@
+{
+	"group": "turns",
+	"note": "Fictional sessions: correction, bare continue, one turn with two signals, stripped skill and goal templates. No real session was used.",
+	"sessions": [
+		{
+			"name": "correction-zh",
+			"id": "corpus-turns-correction-zh",
+			"startedAt": "2026-11-03T09:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "c1-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T09:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把收件箱里的待办按优先级排一下，只改 inbox/todo.md",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c1-a1",
+					"parentId": "c1-u1",
+					"timestamp": "2026-11-03T09:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已把三条待办按优先级排好，并顺手把公共脚本也格式化了一遍"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c1-u2",
+					"parentId": "c1-a1",
+					"timestamp": "2026-11-03T09:02:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "不是让你改公共脚本，我说的是只动 inbox/todo.md",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "correction-en",
+			"id": "corpus-turns-correction-en",
+			"startedAt": "2026-11-03T09:10:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "c2-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T09:10:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "rename the export column to finished_at",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c2-a1",
+					"parentId": "c2-u1",
+					"timestamp": "2026-11-03T09:11:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "Renamed the header and the column."
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c2-u2",
+					"parentId": "c2-a1",
+					"timestamp": "2026-11-03T09:12:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "that's not what I asked, I said the column and not the header",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "bare-continue",
+			"id": "corpus-turns-bare-continue",
+			"startedAt": "2026-11-03T09:20:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "c3-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T09:20:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "跑一下仓库里现有的单元测试，把失败的名字列出来",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c3-a1",
+					"parentId": "c3-u1",
+					"timestamp": "2026-11-03T09:21:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "单元测试 12 个，全部通过"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c3-u2",
+					"parentId": "c3-a1",
+					"timestamp": "2026-11-03T09:22:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "继续",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c3-a2",
+					"parentId": "c3-u2",
+					"timestamp": "2026-11-03T09:23:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "接着跑了集成测试，还没有结果"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c3-u3",
+					"parentId": "c3-a2",
+					"timestamp": "2026-11-03T09:24:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "continue",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "one-turn-two-signals",
+			"id": "corpus-turns-one-turn-two-signals",
+			"startedAt": "2026-11-03T09:30:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "c4-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T09:30:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "只改导出页的时间戳格式，不要动别的字段，上次还是不行",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c4-a1",
+					"parentId": "c4-u1",
+					"timestamp": "2026-11-03T09:31:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已把时间戳格式改成 ISO"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c4-u2",
+					"parentId": "c4-a1",
+					"timestamp": "2026-11-03T09:32:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "只改导出页的时间戳格式，不要动别的字段，上次还是不行",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "stripped-templates",
+			"id": "corpus-turns-stripped-templates",
+			"startedAt": "2026-11-03T09:40:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "c5-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T09:40:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "<skill name=\"demo-harvest\" location=\"/skills/demo-harvest/SKILL.md\">\n# demo-harvest\n\n继续\n\n不是让你改阈值，只读清单\n</skill>\n\n请按 skill 里的步骤读检测器清单，只读不改，最后贴出你读到的条目",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c5-a1",
+					"parentId": "c5-u1",
+					"timestamp": "2026-11-03T09:41:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "读到四个检测器：纠正、重复、继续、中断"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c5-u2",
+					"parentId": "c5-a1",
+					"timestamp": "2026-11-03T09:42:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "<!-- pi-goal-continuation: {\"goalId\":\"g-demo\"} -->\n继续推进 demo goal，完成后再停",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c5-a2",
+					"parentId": "c5-u2",
+					"timestamp": "2026-11-03T09:43:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "goal 的第一项已完成"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "c5-u3",
+					"parentId": "c5-a2",
+					"timestamp": "2026-11-03T09:44:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "继续",
+						"timestamp": 0
+					}
+				}
+			]
+		}
+	]
+}

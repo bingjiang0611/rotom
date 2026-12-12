@@ -1,0 +1,584 @@
+{
+	"group": "repeats",
+	"note": "Fictional sessions: routine re-send, one-off repeat, dispatcher template differing only by commit id, attachment-path-only pastes, a forked session.",
+	"sessions": [
+		{
+			"name": "repeat-routine",
+			"id": "corpus-repeats-routine",
+			"startedAt": "2026-11-03T10:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "r1-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T10:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "本次仅是维护验证，请只读检查两个配置，只回答采集通道与工作区名",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r1-a1",
+					"parentId": "r1-u1",
+					"timestamp": "2026-11-03T10:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "采集通道 trace、scry；工作区 demo-board"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r1-u2",
+					"parentId": "r1-a1",
+					"timestamp": "2026-11-03T10:02:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "本次仅是维护验证，请只读检查两个配置，只回答采集通道与工作区名",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r1-a2",
+					"parentId": "r1-u2",
+					"timestamp": "2026-11-03T10:03:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "采集通道 trace、scry；工作区 demo-board"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r1-u3",
+					"parentId": "r1-a2",
+					"timestamp": "2026-11-03T10:04:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "本次仅是维护验证，请只读检查两个配置，只回答采集通道与工作区名",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r1-a3",
+					"parentId": "r1-u3",
+					"timestamp": "2026-11-03T10:05:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "采集通道 trace、scry；工作区 demo-board"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "repeat-one-off",
+			"id": "corpus-repeats-one-off",
+			"startedAt": "2026-11-03T10:10:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "r2-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T10:10:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把导出文件名里的空格都换成下划线，然后跑一遍导出测试",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r2-a1",
+					"parentId": "r2-u1",
+					"timestamp": "2026-11-03T10:11:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已改好，导出测试通过"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r2-u2",
+					"parentId": "r2-a1",
+					"timestamp": "2026-11-03T10:12:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把导出文件名里的空格都换成下划线，然后跑一遍导出测试",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "repeat-after-failed-answer",
+			"id": "corpus-repeats-after-failure",
+			"startedAt": "2026-11-03T10:15:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "r5-u1",
+					"parentId": null,
+					"timestamp": "2026-11-03T10:15:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把报表脚本里的时区参数改成东八区，然后跑一遍报表测试",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r5-a1",
+					"parentId": "r5-u1",
+					"timestamp": "2026-11-03T10:16:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": ""
+							}
+						],
+						"stopReason": "error",
+						"errorMessage": "429 rate limit exceeded",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r5-u2",
+					"parentId": "r5-a1",
+					"timestamp": "2026-11-03T10:17:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把报表脚本里的时区参数改成东八区，然后跑一遍报表测试",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r5-a2",
+					"parentId": "r5-u2",
+					"timestamp": "2026-11-03T10:18:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已改好，导出测试通过"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "repeat-template-ids",
+			"id": "corpus-repeats-template-ids",
+			"startedAt": "2026-11-10T10:00:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "r3-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T10:00:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "收件箱 inbox/queue.md 有新派单（提交 1a2b3c4d5e6f）。执行 fetch 后阅读新增段落并执行，规矩在文件开头：只改 inbox 里列出的文件，跑完自带检查，按格式回报。",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-a1",
+					"parentId": "r3-u1",
+					"timestamp": "2026-11-10T10:01:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已处理 1a2b3c4d5e6f，结论见回执"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-u2",
+					"parentId": "r3-a1",
+					"timestamp": "2026-11-10T10:02:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "收件箱 inbox/queue.md 有新派单（提交 7a8b9c0d1e2f）。执行 fetch 后阅读新增段落并执行，规矩在文件开头：只改 inbox 里列出的文件，跑完自带检查，按格式回报。",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-a2",
+					"parentId": "r3-u2",
+					"timestamp": "2026-11-10T10:03:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已处理 7a8b9c0d1e2f，结论见回执"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-u3",
+					"parentId": "r3-a2",
+					"timestamp": "2026-11-10T10:04:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "收件箱 inbox/queue.md 有新派单（提交 3c4d5e6f7a8b）。执行 fetch 后阅读新增段落并执行，规矩在文件开头：只改 inbox 里列出的文件，跑完自带检查，按格式回报。",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-a3",
+					"parentId": "r3-u3",
+					"timestamp": "2026-11-10T10:05:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已处理 3c4d5e6f7a8b，结论见回执"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-u4",
+					"parentId": "r3-a3",
+					"timestamp": "2026-11-10T10:06:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "收件箱 inbox/queue.md 有新派单（提交 9e0f1a2b3c4d）。执行 fetch 后阅读新增段落并执行，规矩在文件开头：只改 inbox 里列出的文件，跑完自带检查，按格式回报。",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r3-a4",
+					"parentId": "r3-u4",
+					"timestamp": "2026-11-10T10:07:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已处理 9e0f1a2b3c4d，结论见回执"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "repeat-attachment-paths",
+			"id": "corpus-repeats-attachment-paths",
+			"startedAt": "2026-11-10T10:20:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "r4-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T10:20:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "/var/folders/xy/T/tmp.paste1/pasted-image-01.png",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r4-a1",
+					"parentId": "r4-u1",
+					"timestamp": "2026-11-10T10:21:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "看到了，这是一张表格截图"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r4-u2",
+					"parentId": "r4-a1",
+					"timestamp": "2026-11-10T10:22:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "/var/folders/xy/T/tmp.paste2/pasted-image-02.png",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "r4-a2",
+					"parentId": "r4-u2",
+					"timestamp": "2026-11-10T10:23:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "也看到了"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "fork-parent",
+			"id": "corpus-fork-parent",
+			"startedAt": "2026-11-10T10:30:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "f-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T10:30:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 demo-board 的 README 里过期的命令换成 npm --prefix 写法",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-a1",
+					"parentId": "f-u1",
+					"timestamp": "2026-11-10T10:31:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已替换三处命令"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-u2",
+					"parentId": "f-a1",
+					"timestamp": "2026-11-10T10:32:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 demo-board 的 README 里过期的命令换成 npm --prefix 写法",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-a2",
+					"parentId": "f-u2",
+					"timestamp": "2026-11-10T10:33:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已替换剩下的两处"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		},
+		{
+			"name": "fork-child",
+			"id": "corpus-fork-child",
+			"startedAt": "2026-11-10T10:40:00.000Z",
+			"cwd": "/work/demo-board",
+			"entries": [
+				{
+					"type": "message",
+					"id": "f-u1",
+					"parentId": null,
+					"timestamp": "2026-11-10T10:30:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 demo-board 的 README 里过期的命令换成 npm --prefix 写法",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-a1",
+					"parentId": "f-u1",
+					"timestamp": "2026-11-10T10:31:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已替换三处命令"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-u2",
+					"parentId": "f-a1",
+					"timestamp": "2026-11-10T10:32:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "把 demo-board 的 README 里过期的命令换成 npm --prefix 写法",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-a2",
+					"parentId": "f-u2",
+					"timestamp": "2026-11-10T10:33:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "已替换剩下的两处"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-u3",
+					"parentId": "f-a2",
+					"timestamp": "2026-11-10T10:40:00.000Z",
+					"message": {
+						"role": "user",
+						"content": "再看一遍 README 里还有没有漏掉的旧命令",
+						"timestamp": 0
+					}
+				},
+				{
+					"type": "message",
+					"id": "f-a3",
+					"parentId": "f-u3",
+					"timestamp": "2026-11-10T10:41:00.000Z",
+					"message": {
+						"role": "assistant",
+						"content": [
+							{
+								"type": "text",
+								"text": "没有漏掉的旧命令了"
+							}
+						],
+						"stopReason": "stop",
+						"provider": "qoder",
+						"model": "dfmodel",
+						"timestamp": 0
+					}
+				}
+			]
+		}
+	]
+}
