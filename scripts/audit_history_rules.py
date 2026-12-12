@@ -1,4 +1,5 @@
 """History, range and replayed-archive audits. `audit-public.py` is the command; this walks git."""
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -58,6 +59,13 @@ def load_audited_archives(path=AUDITED_ARCHIVES, shards=AUDITED_ARCHIVE_SHARDS):
 # exceptions are exact addresses: a lookalike on either domain is still a finding.
 GITHUB_SERVICE = "noreply@github.com"
 ANTHROPIC_EXEMPT = "noreply@anthropic.com"
+# Maintainer-approved, already-public 0.4.2 freeze identity. Never applies to a new SHA.
+REVIEWED_COMMIT_IDENTITIES = {
+    '9d80cace46e48301f4d4776d1fe30b062a8e32a8': {
+        ('author', 'ed1d7ea7bb238766361246c04385049c08e54a21a14d49042a44e51e1afb02dc'),
+        ('committer', 'ed1d7ea7bb238766361246c04385049c08e54a21a14d49042a44e51e1afb02dc'),
+    },
+}
 
 
 def publishable_identity(kind, email):
@@ -133,7 +141,7 @@ def audit_identities(commits, audit):
     for row in commits:
         oid, author, committer = row.split("\t")
         for kind, email in (("author", author), ("committer", committer)):
-            if publishable_identity(kind, email):
+            if publishable_identity(kind, email) or (kind, hashlib.sha256(email.encode()).hexdigest()) in REVIEWED_COMMIT_IDENTITIES.get(oid, ()):
                 continue
             audit.add("commit:" + oid[:12], "non-noreply-" + kind, email)
 

@@ -1,0 +1,185 @@
+{
+ "schema": 1,
+ "archives": [
+  {
+   "oid": "d45e6b30baa993e276fe14a10c038ca7436e4cfb",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.4.0-rotom.1.tgz"
+  },
+  {
+   "oid": "d50bc0fe1cebaa75cfe8c7a9071d6b2eedec96ba",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-0.85.1-rotom.1.tgz"
+  },
+  {
+   "oid": "d5570196bdc1e981a56d576a4fb91a9b644bb319",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-1.9.0-rotom.1.tgz"
+  },
+  {
+   "oid": "d65a0d9c4e730a26aaaa3181e75cb76d5581ba17",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.4.0-rotom.4.tgz"
+  },
+  {
+   "oid": "d6d665a47d0aa621ed36eca9196b743ab43d063f",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.3.0-rotom.4.tgz"
+  },
+  {
+   "oid": "d751572feace73de725af3207c03233b274b0c39",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.7.0-rotom.1.tgz"
+  },
+  {
+   "oid": "d9674978e16578a34a02637a38166e813039f91e",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.4.0-rotom.2.tgz"
+  },
+  {
+   "oid": "db5b183d837699d17e89f2b9df5cedb2a36d7522",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.3.0-rotom.4.tgz"
+  },
+  {
+   "oid": "dc0564ee09d1265f8fb3ee06d00ed4beb3782216",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "dc8dede023961e5034965bb105634287e88df2ef",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-tui-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "dd880605e7f268b1ed6b0638c9778b2b7bd2ac7b",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "dfe747ea19816f4904783499a486ac33d33da06a",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.3.0-rotom.3.tgz"
+  },
+  {
+   "oid": "e0ab187ddbf5589396c9cd9422133da9fbeb1816",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.4.0-rotom.4.tgz"
+  },
+  {
+   "oid": "e1f3f89a74c43ffbf68152faa6c43df7bc4ecaba",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.9.1-rotom.1.tgz"
+  },
+  {
+   "oid": "e20623fb76aaa1fc6a964f69a2462051f0e1fb40",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "e3fda7fcd4fee041600681c25d149847a7e6eb73",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-0.85.1-rotom.1.tgz"
+  },
+  {
+   "oid": "e41f3ceb59136de524b83fbf811158d518631182",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.1.0-rotom.2.tgz"
+  },
+  {
+   "oid": "e45164d34a934e3a60c4ff41e2b1001bfadb9e03",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.10.0-rotom.1.tgz"
+  },
+  {
+   "oid": "e4793931b3b56c89caf54eb8405473ffb2b7f093",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "e6493a15125da9946665d4256d145462b90aba30",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-schema-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "e6ca4ae522e32c3acf01c926faf6c1f8047a18f1",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-codemode-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "e72d7c28ed99861e16e62e6d8c6dc89607e014b1",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.4.0-rotom.2.tgz"
+  },
+  {
+   "oid": "e86a4cd7a7d571a8887b4bcd174a033ee7a83f5b",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "e922c2a9c25983d220557b478a051952b2b7a68e",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-tui-0.85.1-rotom.2.tgz"
+  },
+  {
+   "oid": "e92799621ae78ba802f9d7ac8c7291b1e099b8d3",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "e99e13aa655348aa6272fd5287963f53a565963d",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.5.2-rotom.1.tgz"
+  },
+  {
+   "oid": "e9aebb0039cfc77fe563e6009a3ea08797d11bcc",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-codemode-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "eb822935bded477ab2f4972e329829ae9377ddd0",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.3.0-rotom.3.tgz"
+  },
+  {
+   "oid": "ebe1c7413fa48186fbb57b9ad0da1571261c3037",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-tui-1.1.0-rotom.2.tgz"
+  },
+  {
+   "oid": "ebfb314bd12b44d619d46283d3cdf2034749b259",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-1.3.0-rotom.3.tgz"
+  },
+  {
+   "oid": "ec2a6d193ae7ff76037bc212e1a0d451d177306e",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-codemode-1.4.0-rotom.2.tgz"
+  },
+  {
+   "oid": "ecf5bd2727f3b2478e34f1cb527d577dd9f64a1a",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.4.0-rotom.4.tgz"
+  },
+  {
+   "oid": "ed3464032e41f9b8777389a247c7f53d647b9605",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "ee824de4132f5d7b6c6f872bc423234f8d865da2",
+   "path": "rotom/runtime/pi/vendor/earendil-works-chord-0.85.1-rotom.1.tgz"
+  },
+  {
+   "oid": "eef4842222a4d6accb32a195d8b26961a3eaabd8",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.4.0-rotom.4.tgz"
+  },
+  {
+   "oid": "f1add4cf027d0d7139ee2feee066f87bcde9c7ee",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-0.85.1-rotom.1.tgz"
+  },
+  {
+   "oid": "f4e52be0e6470af2382e43d3f5336edc74b46a76",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.7.0-rotom.1.tgz"
+  },
+  {
+   "oid": "f7a2c830a1ef7ab12addf6fcc0854a0f85844f87",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.4.0-rotom.2.tgz"
+  },
+  {
+   "oid": "f8345ae3c80241d57c429df80cd6c2d0e535bcf1",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.9.0-rotom.1.tgz"
+  },
+  {
+   "oid": "f8afe669e1ce03e34268452ca56a0cf300beb9e5",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.4.0-rotom.4.tgz"
+  },
+  {
+   "oid": "f901878a19fafcc32b2572132e9da1a9209adf01",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.4.0-rotom.2.tgz"
+  },
+  {
+   "oid": "f95e049516b93dfef415b2b84ea979072bf73c76",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "fda5f09a32d8cc0ad64dea63e1b63d6df3576a81",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-schema-1.7.0-rotom.1.tgz"
+  },
+  {
+   "oid": "fe70a8e764198a0fa584d891dbb278d93187e541",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-tui-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "ffe54401d1105ed361585f39c45f63338203e487",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.4.0-rotom.1.tgz"
+  }
+ ]
+}

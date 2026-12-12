@@ -20,9 +20,11 @@ MAX_ARCHIVE = 64 * 1024 * 1024
 # On 2026-10-09 the maintainer approved one 64 MiB increment. The Pi 1.1.0
 # fork archives (about 1169 MiB tree+history) needed a second approved 64 MiB
 # increment. The codemode nested-call cap rebuild (about 1249 MiB) needed a
-# third approved 64 MiB increment on 2026-10-11; further growth requires a new
-# budget review. Per-file, archive and detection limits are unchanged.
-MAX_EXPANDED = 1280 * 1024 * 1024
+# third approved 64 MiB increment on 2026-10-11. For the 0.5.1 release,
+# the maintainer approved 1408 MiB after measuring about 1354 MiB of coverage.
+# Further growth requires a new budget review. Per-file, archive, nesting and
+# detection limits are unchanged.
+MAX_EXPANDED = 1408 * 1024 * 1024
 # Each fork rebuild leaves another ~32 MiB archive set in history. A history
 # blob is skipped only if its exact oid is in this ledger, which only a full
 # PASS run with --record-audited-archives writes. A new or replaced archive is
@@ -39,6 +41,10 @@ EXAMPLE_USERS = {"name", "user", "me", "example", "test", "username", "your-user
 # separate exact allowlist only for AWS's documented non-secret example key.
 ROUTEROS_PUBLIC_PATHS = ("/highlight.js/es/languages/routeros.js", "/highlight.js/lib/languages/routeros.js")
 PUBLIC_EXAMPLE_LINES = {
+    # Synthetic test paths in blob cc500bd12bdfb05521eb3eb01662a39c907d174a;
+    # current fixtures were corrected by 69e47f03. No current-tree exception.
+    'd1d3cb40254fdfb86c06ce64a26b7af29a5e5dab7c0e796fadff1767b3ee17e8': ('history:cc500bd12bdf::rotom/evals/test/loop-records.test.ts',),
+    '4e7f9bdee5c8a4e5116a97d57e3a8bccf72cb32b7c5c3b9db6a5bf28ae65ca52': ('history:cc500bd12bdf::rotom/evals/test/loop-records.test.ts',),
     # pi-subagents v0.52.1, docs/configuration.md
     "779a0301e59aa5687dd4285b7825a67db5c03dc7d2c71907f817a43dca3845dd": ("::package/docs/configuration.md", "/pi-subagents/docs/configuration.md", "packages/rotom-subagents/docs/configuration.md"),
     # Pi da840b6216578c2a571d0374ac6a2091a83f9d91: exact public docs/test/build examples.

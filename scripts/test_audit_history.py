@@ -13,6 +13,42 @@ from audit_test_support import Audit, MODULE
 
 
 class HistoryAuditTests(unittest.TestCase):
+    def test_synthetic_home_paths_are_exempt_only_in_the_reviewed_historical_blob(self):
+        root = Path(__file__).resolve().parents[1]
+        blob = 'cc500bd12bdfb05521eb3eb01662a39c907d174a'
+        data = subprocess.check_output(['git', '-C', str(root), 'show', blob])
+        path = 'rotom/evals/test/loop-records.test.ts'
+        label = 'history:' + blob[:12] + '::' + path
+        audit = Audit(); audit.scan(label, data)
+        self.assertEqual(audit.findings, [])
+        self.assertEqual(audit.public_examples, 4)
+        lines = data.splitlines()
+        for line in [lines[84], lines[94]]:
+            for changed_path, changed_line in [
+                (path, line),
+                ('history:' + '0' * 12 + '::' + path, line),
+                (label + '.other', line),
+                (label, line + b' changed'),
+            ]:
+                with self.subTest(path=changed_path):
+                    changed = Audit(); changed.scan(changed_path, changed_line)
+                    self.assertTrue(any(f['rule'] == 'personal-home-path' for f in changed.findings))
+            credential = Audit(); credential.scan(label, line + b'\n' + b'ghp_' + b'z' * 36)
+            self.assertTrue(any(f['rule'] == 'credential-shape' for f in credential.findings))
+
+    def test_reviewed_legacy_identity_does_not_exempt_another_commit_or_identity(self):
+        root = Path(__file__).resolve().parents[1]
+        commit = '9d80cace46e48301f4d4776d1fe30b062a8e32a8'
+        row = subprocess.check_output(['git', '-C', str(root), 'show', '-s', '--format=%H%x09%ae%x09%ce', commit], text=True).strip()
+        audit = Audit(); MODULE['audit_identities']([row], audit)
+        self.assertEqual(audit.findings, [])
+        for changed in [
+            row.replace(commit, '0' * 40, 1),
+            commit + '\tfixture@example.invalid\tfixture@example.invalid',
+        ]:
+            rejected = Audit(); MODULE['audit_identities']([changed], rejected)
+            self.assertEqual({f['rule'] for f in rejected.findings}, {'non-noreply-author', 'non-noreply-committer'})
+
     def test_original_history_and_commit_email_are_not_hidden_by_deletion(self):
         with tempfile.TemporaryDirectory(prefix='rotom-audit-test-') as work:
             root = Path(work).resolve()
