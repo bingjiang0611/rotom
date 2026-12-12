@@ -11,5 +11,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "rotom/evals/test/loop-detector-behavior.test.ts"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-fork-repeat-key",
+		"date": "2026-12-12",
+		"title": "Count a forked session's copied turns once in the routine-repeat key, and stop claiming a system-message abort is excluded",
+		"hypothesis": "A fork copies its parent's entries with the same ids. userEntries deduped those copies, so user turns and incidents counted once, but userTextCounts kept adding the copied text, so the same request could reach the three-occurrence floor of the routine-repeat rule from material that the window already counted. A corpus case showed it: the parent's two-occurrence repeat is an intervention alone and became a routine repeat once the fork file was present, which contradicts the contract's once-per-entryId rule. Separately, the contract claimed a system-message cause is excluded from the intervention count while only injected and compaction were excluded in code.",
+		"change": "eval",
+		"measurement": "Recount on this machine over one fixed window, 2026-11-14 to 2026-12-12, 261 sessions and 4639 user turns, no model call, same session set in both runs. v2.2 (fix reverted): 144 v1 and 52 v2 events, 1.12 v2 per 100 turns. v2.3 (fix): 145 v1 and 53 v2 events, 1.14 v2 per 100 turns. Delta: one event, +0.02 per 100 turns, in one session that gained one v2 event. Corpus: the fork case now asserts interventions 1 instead of 0 and the 2026-W46 row 1/1 instead of 0/0; the behaviour fingerprint moved 7f59ff06608e9525 to a73be7aefb190049 and the constant fingerprint stayed 88db553dc5255d97, so the divergent behaviours of v2.2 still fail the lock. The system-message question was decided on data: across the twelve harvests already on this machine (about 4300 incidents) there are zero user_interrupt incidents with cause system, so no behaviour was observed to justify counting or excluding them; the contract now says only injected and compaction are excluded and system stays a label, the detector is unchanged, and no version bump rides on it.",
+		"result": "A forked session's copied turns no longer feed the routine-repeat key, so the routine rule sees the same occurrences the turn count does. The definition changed, so numbers before and after 2026-12-12 are not comparable: the same window moves from 1.12 to 1.14 v2 per 100 turns, one event, which is smaller than week-to-week noise and cannot be read as an improvement. Committed weekly records are not rewritten. The contract sentence about the system cause now matches the code instead of the code being changed to match it; that is recorded here because a future reader would otherwise expect a version entry for it.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/loop-harvest.md"
 	}
 ]

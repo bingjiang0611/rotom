@@ -23,7 +23,7 @@
 - **v1**：所有介入。
 - **v2**：纠正 + 重复 + 单独回“继续” + `quality` 中断。中断分三类：`self-retract`（还在等第一个字节且 < 2 s，多半是人自己改主意）、`quality`（Agent 已在执行工具、输出文字或发起工具调用，或等待/思考 ≥ 10 s）、`other`（其余，含没有下一条 turn 的中断）。v2 是“产品让它多做/做错”的那部分，v1 保留为完整背景，两者都要报。
 
-**口径版本**：北极星 v2 的计算口径改过两次——2026-12-04 起只有附件路径的消息不再算重复，2026-12-08 起重复计数忽略提交 id。因此 harvest 的 `summary.json`、周报与 `loop/results/weekly` 记录都带 `metricVersion`（当前 `v2.2`；更早口径为 `v2.0`、`v2.1`），已提交的历史记录不回写。只有口径相同且已知的两周数据才能直接比较；缺字段按“未知口径”，跨口径或未知时一律拒绝合并比较并打印原因（`loop status` 就跨机/跨周比较处）。改任何检测器常量或判断逻辑都必须升版本：`metric-version.ts` 钉住常量指纹与行为指纹，任一把不匹配都会让离线测试失败。
+**口径版本**：北极星 v2 的计算口径改过三次——2026-12-04 起只有附件路径的消息不再算重复，2026-12-08 起重复计数忽略提交 id，2026-12-12 起 fork 复制来的用户消息不再累加重复计数键。因此 harvest 的 `summary.json`、周报与 `loop/results/weekly` 记录都带 `metricVersion`（当前 `v2.3`；更早口径为 `v2.0`、`v2.1`、`v2.2`），已提交的历史记录不回写。只有口径相同且已知的两周数据才能直接比较；缺字段按“未知口径”，跨口径或未知时一律拒绝合并比较并打印原因（`loop status` 就跨机/跨周比较处）。改任何检测器常量或判断逻辑都必须升版本：`metric-version.ts` 钉住常量指纹与行为指纹，任一把不匹配都会让离线测试失败。
 
 周与周之间模型构成变化大，所以除周表外还按模型、runtime、产品版本和 SoL-Pi 版本分别给 v2 每百 turn 与区间：
 
@@ -35,7 +35,7 @@
 - **任务规模**：每模型附每会话 turn 数中位数与每 turn 工具调用数中位数（会话归给回答 turn 最多的模型），用来判断“难任务是否专挑某个模型”，避免把任务难度读成模型质量。
 
 
-`user_interrupt` 另记 `activity`（`waiting-first-byte` / `streaming-text` / `streaming-thinking` / `streaming-tool-call` / `tool-executing` 及工具名）、`elapsedMs` 与 `nextUser`（下一条用户消息的类别），并在结构上区分来源：助手被中断后若第一个非控制 entry 是注入的 goal 合同、压缩标记或系统消息，记 `injected` / `compaction` / `system` 并从介入计数里排除（`interruptExcluded`），剩余算 `human`；中断后没有下一条 turn 记 `no-following-turn`。`tool_error_streak` 同时记工具名与错误类别（timeout / command-failed / not-found / ambiguous-match / stale / other），所以“哪个工具在什么错误上重复”可以直接读出来。模型占比按 turn 计，逐周列出领先的 provider/model。会话自身时间戳缺失或早于 2000 年时回退到会话文件 mtime，并在 Provenance 一节写明有多少条来自回退，不生成 1970 周。
+`user_interrupt` 另记 `activity`（`waiting-first-byte` / `streaming-text` / `streaming-thinking` / `streaming-tool-call` / `tool-executing` 及工具名）、`elapsedMs` 与 `nextUser`（下一条用户消息的类别），并在结构上区分来源：助手被中断后若第一个非控制 entry 是注入的 goal 合同或压缩标记，记 `injected` / `compaction` 并从介入计数里排除（`interruptExcluded`）；若是系统消息只记 `system` 作来源标签，不改变计数；其余算 `human`；中断后没有下一条 turn 记 `no-following-turn`，仍计入。`tool_error_streak` 同时记工具名与错误类别（timeout / command-failed / not-found / ambiguous-match / stale / other），所以“哪个工具在什么错误上重复”可以直接读出来。模型占比按 turn 计，逐周列出领先的 provider/model。会话自身时间戳缺失或早于 2000 年时回退到会话文件 mtime，并在 Provenance 一节写明有多少条来自回退，不生成 1970 周。
 
 局限：`/skill:<name>` 展开的模板文本与 `/goal resume` 重新投递的 goal 合同都会被剥掉，只比较用户真正输入的部分（被剥掉的消息仍计为用户 turn）；其他经 `sendUserMessage` 注入的 user 消息仍无法与人工输入区分；关键词检测是候选排序，不是结论；单人数据有偏。同一段对话被 fork 到多个会话文件时，用户 turn 与事件按 entryId 只计一次。不把 harvest 数值写成产品质量结论，只比较同一来源的周趋势。
 
@@ -48,7 +48,7 @@
 
 两把锁不匹配时的顺序固定：加一条 `METRIC_VERSION_HISTORY`、升 `NORTH_STAR_METRIC_VERSION`、重新钉指纹。只改检测逻辑、常量不变时，只有行为锁会响。
 
-行为锁覆盖：每类检测器的入选与排除；计数规则（同一 turn 只计一次、中断单独计、v1 与 v2 各自的入选范围、fork 只计一次、被剥掉的 `/skill` 模板与 goal 合同仍算用户 turn）；2026-12-04 与 2026-12-08 两次口径变化。
+行为锁覆盖：每类检测器的入选与排除；计数规则（同一 turn 只计一次、中断单独计、v1 与 v2 各自的入选范围、fork 只计一次、被剥掉的 `/skill` 模板与 goal 合同仍算用户 turn）；2026-12-04、2026-12-08 与 2026-12-12 三次口径变化。
 
 行为锁不覆盖：语料没写到的分支（**新增检测分支必须同时加语料，否则拦不住**）；文件系统读取（时间窗、mtime 回退、跳过条目计数）；`--classify` 的模型判定与 `user_correction_model`；`report.md` 渲染与各维度拆分。新增或改名一个语料用例同样会改变指纹：这不是口径变化，但也要重新钉。
 

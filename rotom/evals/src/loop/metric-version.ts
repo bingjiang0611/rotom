@@ -24,10 +24,11 @@ export const METRIC_VERSION_HISTORY: readonly MetricVersionDefinition[] = [
 	{ version: "v2.0", since: null, change: "original north-star v2" },
 	{ version: "v2.1", since: "2026-12-04T00:00:00Z", change: "a message carrying only attachment paths no longer counts as a repeat" },
 	{ version: "v2.2", since: "2026-12-08T00:00:00Z", change: "routine-repeat key ignores commit ids and build numbers" },
+	{ version: "v2.3", since: "2026-12-12T00:00:00Z", change: "a forked session's copied user turns no longer add to the routine-repeat key, so one request counts once" },
 ];
 
 /** The definition the current detectors implement. Bump this, and add a history entry, whenever a detector changes. */
-export const NORTH_STAR_METRIC_VERSION = "v2.2";
+export const NORTH_STAR_METRIC_VERSION = "v2.3";
 
 /**
  * Fingerprint of every tunable the detectors read. Changing any of them changes this value, so the
@@ -61,7 +62,7 @@ export const NORTH_STAR_METRIC_FINGERPRINT = "88db553dc5255d97";
  * value. A branch the corpus does not exercise stays invisible here, so a detector change also
  * means adding its corpus case.
  */
-export const NORTH_STAR_BEHAVIOR_FINGERPRINT = "7f59ff06608e9525";
+export const NORTH_STAR_BEHAVIOR_FINGERPRINT = "a73be7aefb190049";
 
 /** A record's metric version, or `unknown` when the field is missing (a record written before the field existed). */
 export function metricVersionOf(value: unknown): string {

@@ -167,9 +167,11 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				}
 				const normalizedText = normalized(comparable);
 				// Counted under the key with variable ids collapsed, so one template re-sent with a new
-				// commit id is one instruction rather than N (harvest-repeat.ts).
+				// commit id is one instruction rather than N (harvest-repeat.ts). Only a new turn counts:
+				// a fork copies its parent's entries, and counting the copy again would let two
+				// occurrences of a request reach the three-occurrence floor of the routine-repeat rule.
 				const countKey = repeatKey(comparable);
-				if (normalizedText.length >= 12) shared.userTextCounts.set(countKey, (shared.userTextCounts.get(countKey) ?? 0) + 1);
+				if (isNewTurn && normalizedText.length >= 12) shared.userTextCounts.set(countKey, (shared.userTextCounts.get(countKey) ?? 0) + 1);
 				if (normalizedText.length >= 12) {
 					const repeated = recentUsers.find((previous) => similarity(previous.text, comparable) >= REPEAT_SIMILARITY_THRESHOLD);
 					// Re-sending after a provider error or an interrupt is not the agent ignoring the request.

@@ -137,14 +137,12 @@ describe("forked sessions", () => {
 		expect(eventsOf("corpus-fork-child")).toEqual([]);
 	});
 
-	it("locks the current, documented-otherwise behaviour of the copied repeat key", () => {
-		// loop-harvest.md: a conversation forked into two files has its turns and events counted once.
-		// The copy is not walked as a new turn, but `userTextCounts` still adds its text, so the two
-		// occurrences reach the three-occurrence floor and the parent's repeat is marked routine.
-		// Current behaviour: interventions 0. Recorded here, not fixed: either side changing needs a
-		// metric version bump.
-		expect(sessionOf("corpus-fork-parent").interventions).toBe(0);
-		expect(detailOf("corpus-fork-parent", "f-u2").routine).toBe(true);
+	it("keeps the copied prefix out of the routine-repeat window too", () => {
+		// A copied entry is not a new turn, so it does not add to the repeat key: two occurrences stay
+		// two, below the three-occurrence floor, and the parent's repeat stays an intervention.
+		expect(detailOf("corpus-fork-parent", "f-u2").routine).toBeUndefined();
+		expect(sessionOf("corpus-fork-parent").interventions).toBe(1);
+		expect(sessionOf("corpus-fork-parent").v2).toBe(1);
 	});
 });
 
@@ -187,9 +185,10 @@ describe("user_interrupt causes", () => {
 		expect(sessionOf("corpus-interrupts-excluded").v2).toBe(0);
 	});
 
-	it("locks the current, documented-otherwise behaviour of a system-message cause", () => {
-		// loop-harvest.md says injected, compaction and system are all excluded from the intervention
-		// count. The detector excludes the first two only, so the system one counts (v1 2, not 1).
+	it("counts a system-message cause: only injected and compaction are excluded", () => {
+		// The abort was followed by a runtime system message rather than by a person, but the recorded
+		// cause is `system` and the rule excludes the injected goal contract and the compaction marker
+		// only. No such interrupt exists in the local harvests, so the label stays informational.
 		expect(detailOf("corpus-interrupts-excluded", "i2-a3").cause).toBe("system");
 		expect(detailOf("corpus-interrupts-excluded", "i2-a4").cause).toBe("no-following-turn");
 		expect(sessionOf("corpus-interrupts-excluded").interventions).toBe(2);
@@ -227,7 +226,7 @@ describe("weekly counting", () => {
 	it("reports v1 and v2 per week over the corpus", () => {
 		expect(record.weeks).toEqual([
 			{ week: "2026-W45", turns: 36, v1: 17, v2: 11 },
-			{ week: "2026-W46", turns: 15, v1: 0, v2: 0 },
+			{ week: "2026-W46", turns: 15, v1: 1, v2: 1 },
 		]);
 	});
 });

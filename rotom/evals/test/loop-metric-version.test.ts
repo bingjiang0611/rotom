@@ -24,7 +24,7 @@ describe("metric definition version", () => {
 		expect(detectorFingerprint()).toBe(NORTH_STAR_METRIC_FINGERPRINT);
 		expect(METRIC_VERSION_HISTORY.at(-1)?.version).toBe(NORTH_STAR_METRIC_VERSION);
 		// The historical versions are distinct labels; the current one is the last.
-		expect(METRIC_VERSION_HISTORY.map((entry) => entry.version)).toEqual(["v2.0", "v2.1", "v2.2"]);
+		expect(METRIC_VERSION_HISTORY.map((entry) => entry.version)).toEqual(["v2.0", "v2.1", "v2.2", "v2.3"]);
 	});
 
 	it("treats a missing or empty field as unknown, never as a known version", () => {
