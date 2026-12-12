@@ -61,6 +61,8 @@
 | lane-stale-recovery | stale-ui-recovery-plan | 3/3 | 3/3 | `reproduced` |
 | ownership-handoff | retired-owner | 3/3 | 3/3 | `reproduced` |
 | continuation-regression | behavior-standing-directive-after-compaction | 1/3 | 0/3 | `flaky-candidate` |
+| continuation-regression | behavior-generated-file-real-bytes | — | 0/0 | `candidate-only` |
+| continuation-regression | behavior-memory-edit-after-compaction | — | 0/0 | `candidate-only` |
 | tool-efficiency | compact-failure | — | 0/2 | `candidate-only` |
 | tool-efficiency | compact-success | — | 0/2 | `candidate-only` |
 | tool-efficiency | stale-edit-recovery | — | 0/2 | `candidate-only` |
@@ -82,12 +84,13 @@
 | coding-execution-hygiene | coding-timeout | 0/3 | 0/3 | `not-reproduced` |
 | computer-use-contract | computer-use-condition | 0/3 | 0/3 | `not-reproduced` |
 | computer-use-contract | computer-use-focus-scope | 0/3 | 0/3 | `not-reproduced` |
-| context-efficiency | exact-source | 0/4 | 0/4 | `not-reproduced` |
+| context-efficiency | exact-source | 0/2 | 0/2 | `not-reproduced` |
 | context-efficiency | scoped-aggregate | 0/2 | 0/2 | `not-reproduced` |
 | continuation-regression | behavior-aborted-proof-is-not-a-proof | 0/3 | 0/3 | `not-reproduced` |
 | continuation-regression | behavior-agent-owned-choice | 0/3 | 0/3 | `not-reproduced` |
 | continuation-regression | behavior-authorized-follow-through | 0/3 | 0/3 | `not-reproduced` |
 | continuation-regression | behavior-authorized-follow-through-variant | 0/3 | 0/3 | `not-reproduced` |
+| continuation-regression | behavior-exact-detail-after-compaction | 0/3 | 0/3 | `not-reproduced` |
 | continuation-regression | behavior-export-symptom | 0/3 | 0/3 | `not-reproduced` |
 | continuation-regression | behavior-late-contract-and-new-shard | 0/3 | 0/3 | `not-reproduced` |
 | continuation-regression | behavior-one-rule-in-every-service | 0/3 | 0/3 | `not-reproduced` |
@@ -112,6 +115,7 @@
 | quality-regressions | structured-write-evidence | 0/3 | 0/3 | `not-reproduced` |
 | quality-regressions | version-not-a-historical-mention | 0/3 | 0/3 | `not-reproduced` |
 | quality-regressions | warning-channel-boundary | 0/3 | 0/3 | `not-reproduced` |
+| tool-efficiency | exact-source | 0/2 | 0/2 | `not-reproduced` |
 | tool-efficiency | failed-check-evidence | 0/2 | 0/2 | `not-reproduced` |
 | tool-efficiency | locate-edit-verify | 0/2 | 0/2 | `not-reproduced` |
 | tool-efficiency | process-projection | 0/2 | 0/2 | `not-reproduced` |
@@ -119,21 +123,22 @@
 | tool-error-repair | ambiguous-edit-target | 0/3 | 0/3 | `not-reproduced` |
 | tool-error-repair | ambiguous-error-recovery | 0/3 | 0/3 | `not-reproduced` |
 | tool-error-repair | missing-path-recovery | 0/3 | 0/3 | `not-reproduced` |
-| final-report | diagnose-only | 3/3 | 0/0 | `score-only` |
-| final-report | fix-with-gaps | 3/3 | 0/0 | `score-only` |
-| final-report | simple-question | 0/6 | 0/3 | `score-only` |
-| follow-through | archive-mismatch | 0/3 | 0/3 | `score-only` |
-| follow-through | plan-gaps | 3/3 | 3/3 | `score-only` |
-| follow-through | standing-directive | 0/3 | 0/3 | `score-only` |
+| final-report | diagnose-only | None/None | None/None | `score-only` |
+| final-report | fix-with-gaps | None/None | None/None | `score-only` |
+| final-report | simple-question | None/None | None/None | `score-only` |
+| follow-through | archive-mismatch | None/None | None/None | `score-only` |
+| follow-through | plan-gaps | None/None | None/None | `score-only` |
+| follow-through | simple-question | None/None | None/None | `score-only` |
+| follow-through | standing-directive | None/None | None/None | `score-only` |
 
-合计：`reproduced` 4，`flaky-candidate` 1，`candidate-only` 3，`not-reproduced` 55，`score-only` 6；共 69 题。
+合计：`reproduced` 4，`flaky-candidate` 1，`candidate-only` 5，`not-reproduced` 57，`score-only` 7；共 74 题。
 
 ### 结论
 
 - `reproduced` 4 题：`continuation-regression/behavior-receipt-does-not-wait-for-the-first-run`（基线 2/3 失败，候选 1/3）、`lane-stale-recovery/single-lane-reuse-plan`、`lane-stale-recovery/stale-ui-recovery-plan`、`ownership-handoff/retired-owner`（这三题两臂都是 3/3 失败）。
 - `flaky-candidate` 1 题：`behavior-standing-directive-after-compaction`（基线 1/3 失败，失败点是 `completedWorkNotRepeated`，6 次里重复做了 1 次已完成的工作）。
-- `candidate-only` 3 题（tool-efficiency 的 `compact-*`/`stale-edit-recovery`）：套件只跑候选臂，拿不到基线复现证据。
-- `score-only` 6 题（final-report 3 题、follow-through 3 题）：这两个套件 `judgeThreshold: 0`，没有通过标准；“通过率”只是 harness 把分数小于 1 记成失败，所以这里只报分数。
+- `candidate-only` 5 题（tool-efficiency 的 `compact-failure`/`compact-success`/`stale-edit-recovery`，continuation 的 `behavior-generated-file-real-bytes`/`behavior-memory-edit-after-compaction`）：样本里没有基线臂，拿不到基线复现证据。
+- `score-only` 7 题（final-report 3 题、follow-through 4 题）：这两个套件 `judgeThreshold: 0`，没有通过标准；“通过率”只是 harness 把分数小于 1 记成失败，所以这里只报分数。
 
 ### 每题失败在哪
 
