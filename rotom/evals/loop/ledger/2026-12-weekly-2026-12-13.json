@@ -37,5 +37,18 @@
 		"evidence": "unmeasured",
 		"decision": "shipped",
 		"source": "docs/agent/loop-weekly.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-13-classify-backlog-judged",
+		"date": "2026-12-13",
+		"title": "The keyword correction list was missing almost every correction the model judge finds",
+		"hypothesis": "The weekly report prints model-judged corrections beside keyword corrections, but the two had never been read side by side on a complete window: one run was always truncated, so the classifier column carried counts and no rate. Judging the whole backlog once should show whether the keyword list is a usable signal on its own or only a lower bound on something much commoner.",
+		"change": "eval",
+		"measurement": "One unbounded catch-up of the private verdict cache with qoder/dfmodel (1136 to 3980 cached verdicts, 1 hour 17 minutes at 0.5-0.6 calls per second), then one weekly run over the same 28-day window: 4814 user turns, 3980 candidate messages, 3980 judged, 0 unknown. Keyword corrections come from the same harvest's user_correction incidents.",
+		"result": "With every candidate judged, the model judge found 259 confident corrections (5.4 per 100 user turns) against 0.3 per 100 for the keyword list - about 18 times as many, from roughly 14 keyword hits. The truncated run read the other way: 155 corrections from the first 1136 candidates is 13.6 percent, against 6.5 percent across all candidates, so a capped run overstates density and its count must not be compared with a complete one. Reading this as 'users correct 18 times more often than the keyword list says' would be wrong: the keyword column is a floor on a fixed phrase list, while the classifier number depends on its own rubric and on a 15-message holdout (recall 86.7 percent, precision 92.9 percent, 95 percent lower bound 68.5 percent). The classifier column stays outside the north star; what this run settles is that the keyword column alone is not evidence that interventions are rare.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/triage-2026-12-13-mac3.md"
 	}
 ]

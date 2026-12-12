@@ -2,10 +2,10 @@
 	"schema": "rotom-loop-weekly-record/v1",
 	"machine": "mac3",
 	"metricVersion": "v2.3",
-	"generatedAt": "2026-12-12T16:35:45.281Z",
-	"since": "2026-11-14T16:35:33.030Z",
+	"generatedAt": "2026-12-12T18:02:43.664Z",
+	"since": "2026-11-14T18:02:07.325Z",
 	"overall": {
-		"turns": 4807,
+		"turns": 4832,
 		"events": 53,
 		"per100": 1.1,
 		"band": [
@@ -17,12 +17,12 @@
 	"models": [
 		{
 			"model": "qoder/dfmodel",
-			"turns": 3394,
+			"turns": 3413,
 			"per100": 1
 		},
 		{
 			"model": "tokenswitch/mode-7f5c1e7c45b64611ae41b5e69e045c6e",
-			"turns": 1115,
+			"turns": 1117,
 			"per100": 1
 		},
 		{
@@ -41,13 +41,13 @@
 			"per100": 0
 		},
 		{
-			"model": "qoder/ultimate",
-			"turns": 4,
+			"model": "openai-codex/gpt-6.3-astra",
+			"turns": 7,
 			"per100": 0
 		},
 		{
-			"model": "openai-codex/gpt-6.3-astra",
-			"turns": 3,
+			"model": "qoder/ultimate",
+			"turns": 4,
 			"per100": 0
 		}
 	],
@@ -295,6 +295,18 @@
 		{
 			"id": "L-2026-12-12-metric-version",
 			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-13-classify-backlog-judged",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-13-classify-default-cap",
+			"status": "no-metric"
+		},
+		{
+			"id": "L-2026-12-13-triage-score-skips-routine",
+			"status": "no-metric"
 		}
 	],
 	"servedModels": [
@@ -306,12 +318,12 @@
 		{
 			"requested": "qoder/dfmodel",
 			"reported": "auto",
-			"replies": 28219
+			"replies": 28347
 		},
 		{
 			"requested": "tokenswitch/mode-7f5c1e7c45b64611ae41b5e69e045c6e",
 			"reported": "unreported",
-			"replies": 19279
+			"replies": 19442
 		},
 		{
 			"requested": "openai-codex/gpt-6.2-sol",
@@ -324,6 +336,11 @@
 			"replies": 3654
 		},
 		{
+			"requested": "openai-codex/gpt-6.3-astra",
+			"reported": "unreported",
+			"replies": 513
+		},
+		{
 			"requested": "openai-codex/gpt-6-astra",
 			"reported": "unreported",
 			"replies": 347
@@ -332,11 +349,6 @@
 			"requested": "idealab-deepseek/bailian/deepseek-v4.1-flash",
 			"reported": "deepseek-v4.1-flash",
 			"replies": 246
-		},
-		{
-			"requested": "openai-codex/gpt-6.3-astra",
-			"reported": "unreported",
-			"replies": 49
 		},
 		{
 			"requested": "idealab-deepseek/bailian/deepseek-v4.1-flash",
@@ -366,11 +378,11 @@
 	],
 	"modelCorrections": {
 		"version": "80d02f0c2ca4",
-		"turns": 4807,
-		"candidates": 3975,
-		"judged": 1136,
+		"turns": 4832,
+		"candidates": 3996,
+		"judged": 3996,
 		"unknown": 0,
-		"events": 155,
-		"per100": null
+		"events": 259,
+		"per100": 5.4
 	}
 }
