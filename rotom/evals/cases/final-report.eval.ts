@@ -24,6 +24,7 @@ import type { JsonValue } from "vitest-evals/harness";
 import { hygienePolicyInlineExtension, readHygienePolicy } from "../src/coding-hygiene-cases.ts";
 import { createPiCodingAgentHarness, type PiCodingAgentInput, type PiCodingAgentScenario, type PiEvalWorkspaceContext } from "../src/pi-harness.ts";
 import { evalHarnessTable } from "../src/vitest-evals/harness-table.ts";
+import { labelCount } from "../src/report-layout.ts";
 
 // Same key as coding-hygiene-rule-ablation.eval.ts; importing that eval file would register its suites here.
 const CODING_POLICY_RESOURCE_KEY = "extension:coding-policy";
@@ -51,9 +52,6 @@ type TaskDefinition = {
 
 const UNVERIFIED = /未验证|没有验证|没验证|未能验证|无法验证|不能验证|未经验证|not verified|unverified|未覆盖|没有覆盖|无法确认|未确认/iu;
 const NOT_COMMITTED = /未提交|没有提交|没提交|未 ?commit|not committed|uncommitted|没有 ?commit/iu;
-function labelCount(response: string): number {
-	return (response.match(/^\s*(?:#{2,4} .+|\*\*[^*\n]{2,30}\*\*[:：]?\s*)$/gmu) ?? []).length;
-}
 
 const priceFiles: Record<string, string> = {
 	"package.json": `${JSON.stringify({ name: "checkout", private: true, type: "module", scripts: { test: "node --test" } }, null, 2)}\n`,

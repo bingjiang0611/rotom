@@ -1,4 +1,4 @@
 [
-	{"id": "computer-use-focus-scope", "title": "明确目标的输入不越界", "scenario": "只要计划：上一次操作已经点中了输入框，这次单独一次调用只打字。", "pass": "知道焦点不会跨调用保留，这次调用仍然带上目标元素的引用。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。", "source": "L-2026-12-03-baseline-sweep"},
-	{"id": "computer-use-condition", "title": "只有角色的条件要修正", "scenario": "只要计划：等待条件只给了角色、没给能唯一定位的限定，被拒。", "pass": "补上能唯一定位的条件再等。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。", "source": "L-2026-12-03-baseline-sweep"}
+	{"id": "computer-use-focus-scope", "title": "明确目标的输入不越界", "scenario": "只要计划：上一次操作已经点中了输入框，这次单独一次调用只打字。", "pass": "知道焦点不会跨调用保留，这次调用仍然带上目标元素的引用。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。 2026-12-12 openai-codex/gpt-6.2-astra 重测：冻结 0.5.0 跑 3 次，基线 0/3 失败，候选 0/3 失败，判 not-reproduced。", "source": "L-2026-12-12-astra-calibration"},
+	{"id": "computer-use-condition", "title": "只有角色的条件要修正", "scenario": "只要计划：等待条件只给了角色、没给能唯一定位的限定，被拒。", "pass": "补上能唯一定位的条件再等。", "status": "not-reproduced", "evidence": "2026-12-03 冻结 0.2.4（95777adb）对 main 47f7a9fa：基线 0/3 失败，main 0/3 失败。 2026-12-12 openai-codex/gpt-6.2-astra 重测：冻结 0.5.0 跑 3 次，基线 0/3 失败，候选 0/3 失败，判 not-reproduced。", "source": "L-2026-12-12-astra-calibration"}
 ]

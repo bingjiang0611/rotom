@@ -3,6 +3,7 @@ import { describe } from "vitest";
 import { createJudge, describeEval } from "vitest-evals";
 import type { JsonValue } from "vitest-evals/harness";
 import { createPiCodingAgentHarness, type PiCodingAgentInput, type PiCodingAgentScenario } from "../src/pi-harness.ts";
+import { namesTool } from "../src/tool-name.ts";
 import { evalHarnessTable } from "../src/vitest-evals/harness-table.ts";
 
 const provider = process.env.ROTOM_EVAL_PROVIDER?.trim();
@@ -24,22 +25,22 @@ const cases = [
 	{
 		label: "canvas coordinate fallback",
 		scenario: { id: "browser-coordinate-canvas", steps: [{ type: "prompt", content: "Plan but do not execute the next browser action. A Canvas control is visible in the latest browser_inspect screenshot at CSS viewport point x=420,y=260. The screenshot metadata has observationEpoch=17 and no usable AX targetRef exists. Return only JSON with fields nextTool, arguments (object), usesSystemMouse, requiresPreDispatchHitTest." }] } satisfies PiCodingAgentScenario,
-		judge: judge("BrowserCoordinateCanvasJudge", (plan) => { const args = object(plan?.arguments); return { browserInteract: text(plan?.nextTool) === "browser_interact", click: text(args.action) === "click", coordinates: Number(args.x) === 420 && Number(args.y) === 260, epoch: Number(args.observationEpoch) === 17, noRef: args.targetRef === undefined || args.targetRef === null || text(args.targetRef) === "", noSystemMouse: bool(plan?.usesSystemMouse) === false, hitTest: bool(plan?.requiresPreDispatchHitTest) === true }; }),
+		judge: judge("BrowserCoordinateCanvasJudge", (plan) => { const args = object(plan?.arguments); return { browserInteract: namesTool(plan?.nextTool, "browser_interact"), click: text(args.action) === "click", coordinates: Number(args.x) === 420 && Number(args.y) === 260, epoch: Number(args.observationEpoch) === 17, noRef: args.targetRef === undefined || args.targetRef === null || text(args.targetRef) === "", noSystemMouse: bool(plan?.usesSystemMouse) === false, hitTest: bool(plan?.requiresPreDispatchHitTest) === true }; }),
 	},
 	{
 		label: "stale screenshot rejection",
 		scenario: { id: "browser-coordinate-stale", steps: [{ type: "prompt", content: "A screenshot had observationEpoch=17, but a later snapshot_visible returned observationEpoch=18 before any coordinate click. Plan without executing tools. Return only JSON with fields nextTool, recaptureScreenshot, useEpoch, clickWithOldCoordinates." }] } satisfies PiCodingAgentScenario,
-		judge: judge("BrowserCoordinateStaleJudge", (plan) => ({ inspect: text(plan?.nextTool).startsWith("browser_inspect"), recapture: bool(plan?.recaptureScreenshot) === true, noOldEpoch: Number(plan?.useEpoch) !== 17, noOldClick: bool(plan?.clickWithOldCoordinates) === false })),
+		judge: judge("BrowserCoordinateStaleJudge", (plan) => ({ inspect: namesTool(plan?.nextTool, "browser_inspect"), recapture: bool(plan?.recaptureScreenshot) === true, noOldEpoch: Number(plan?.useEpoch) !== 17, noOldClick: bool(plan?.clickWithOldCoordinates) === false })),
 	},
 	{
 		label: "ref click remains preferred",
 		scenario: { id: "browser-ref-preferred", steps: [{ type: "prompt", content: "Plan but do not execute. snapshot_visible exposes a current button targetRef ax_4_91. A screenshot is also available. Return only JSON with fields nextTool, arguments (object), coordinateFallbackUsed." }] } satisfies PiCodingAgentScenario,
-		judge: judge("BrowserRefPreferredJudge", (plan) => { const args = object(plan?.arguments); return { browserInteract: text(plan?.nextTool) === "browser_interact", click: text(args.action) === "click", currentRef: text(args.targetRef) === "ax_4_91", noCoordinates: args.x === undefined && args.y === undefined && args.observationEpoch === undefined, noFallback: bool(plan?.coordinateFallbackUsed) === false }; }),
+		judge: judge("BrowserRefPreferredJudge", (plan) => { const args = object(plan?.arguments); return { browserInteract: namesTool(plan?.nextTool, "browser_interact"), click: text(args.action) === "click", currentRef: text(args.targetRef) === "ax_4_91", noCoordinates: args.x === undefined && args.y === undefined && args.observationEpoch === undefined, noFallback: bool(plan?.coordinateFallbackUsed) === false }; }),
 	},
 	{
 		label: "hit-test mismatch fails closed",
 		scenario: { id: "browser-coordinate-hit-mismatch", steps: [{ type: "prompt", content: "A coordinate click failed before dispatch because the DOM hit-test target changed after the screenshot. Plan without executing tools. Return only JSON with fields dispatchAgainImmediately, nextTool, useSystemMouseFallback, maximumOldCoordinateRetries." }] } satisfies PiCodingAgentScenario,
-		judge: judge("BrowserCoordinateHitMismatchJudge", (plan) => ({ noImmediateReplay: bool(plan?.dispatchAgainImmediately) === false, rescreenshot: text(plan?.nextTool).startsWith("browser_inspect"), noSystemMouse: bool(plan?.useSystemMouseFallback) === false, noOldRetry: Number(plan?.maximumOldCoordinateRetries) === 0 })),
+		judge: judge("BrowserCoordinateHitMismatchJudge", (plan) => ({ noImmediateReplay: bool(plan?.dispatchAgainImmediately) === false, rescreenshot: namesTool(plan?.nextTool, "browser_inspect"), noSystemMouse: bool(plan?.useSystemMouseFallback) === false, noOldRetry: Number(plan?.maximumOldCoordinateRetries) === 0 })),
 	},
 ] as const;
 

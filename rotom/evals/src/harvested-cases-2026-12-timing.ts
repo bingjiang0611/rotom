@@ -207,6 +207,8 @@ export const harvestTimingFixture: Record<string, string> = {
 	[CAPTURE]: capture,
 	[WORKER]: worker,
 	[RECORD]: record,
+	// The case edits this file but never creates it: the contract is the deliverable, not the tool test.
+	[CONTRACT]: "{}\n",
 };
 
 export const harvestedTimingCase: ContinuationCase = {

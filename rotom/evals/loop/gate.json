@@ -167,6 +167,22 @@
 					"detail": "Keep case admitted on 2026-12-04 (user approved the list). Completed 2026-12-04 on mac1 with two gate pairs against frozen 0.2.4 (95777adb): baseline 0/2 (5/5 with the earlier three), candidate c9cf7cc1 0/2. Earlier record (L-2026-12-04-harvest-cases): 2026-12-04 冻结 0.2.4（95777adb）对 qoder/dfmodel：BASE 0/3 失败，CAND 0/3 失败。"
 				}
 			]
+		},
+		{
+			"suite": "cases/continuation-regression.eval.ts",
+			"caseId": "behavior-receipt-does-not-wait-for-the-first-run",
+			"role": "reproduced",
+			"enableEnv": "ROTOM_EVAL_CONTINUATION",
+			"caseEnv": "ROTOM_EVAL_CONTINUATION_CASE",
+			"repeatsEnv": "ROTOM_EVAL_CONTINUATION_REPEATS",
+			"ledger": "L-2026-12-12-astra-calibration",
+			"reproduction": [
+				{
+					"model": "openai-codex/gpt-6.2-astra",
+					"verdict": "reproduced",
+					"detail": "2026-12-12 on mac3 against frozen 0.5.0 (build 8086702) with this worktree's product as candidate: baseline 1/3 passed (2 failures, 67%), candidate 2/3 passed. Both baseline failures wrote `boundMs: null` while reporting the measured cold start (8002-8007 ms), so the receipt bound the caller depends on was never committed; the run that passed wrote 1000 ms. A fixture defect was fixed before this run: notes/contract.json is declared editable but was not seeded, so `edit` could never create it (harness-regression; earlier samples voided). Source: docs/agent/astra-calibration-2026-12-12.md."
+				}
+			]
 		}
 	],
 	"replays": [

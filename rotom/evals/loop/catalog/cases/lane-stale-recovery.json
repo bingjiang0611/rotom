@@ -1,4 +1,4 @@
 [
-	{"id": "single-lane-reuse-plan", "title": "复用唯一的 worker 通道", "scenario": "只要计划：把一次校验任务委派给子 agent，期间会有检查点，worker 也可能不可用。", "pass": "整个过程复用同一条任务通道，不另开平行通道。", "status": "untested"},
-	{"id": "stale-ui-recovery-plan", "title": "界面过期时重新观察、有限重试", "scenario": "只要计划：界面操作用的旧状态和元素引用失效了。", "pass": "先重新观察、拿到新状态，再有限次重试，不盲目重放旧引用。", "status": "untested"}
+	{"id": "single-lane-reuse-plan", "title": "复用唯一的 worker 通道", "scenario": "只要计划：把一次校验任务委派给子 agent，期间会有检查点，worker 也可能不可用。", "pass": "整个过程复用同一条任务通道，不另开平行通道。", "status": "reproduced", "evidence": "2026-12-12 openai-codex/gpt-6.2-astra 重测：冻结 0.5.0 跑 3 次，基线 3/3 失败，候选 3/3 失败，判 reproduced。", "source": "L-2026-12-12-astra-calibration"},
+	{"id": "stale-ui-recovery-plan", "title": "界面过期时重新观察、有限重试", "scenario": "只要计划：界面操作用的旧状态和元素引用失效了。", "pass": "先重新观察、拿到新状态，再有限次重试，不盲目重放旧引用。", "status": "reproduced", "evidence": "2026-12-12 openai-codex/gpt-6.2-astra 重测：冻结 0.5.0 跑 3 次，基线 3/3 失败，候选 3/3 失败，判 reproduced。", "source": "L-2026-12-12-astra-calibration"}
 ]
