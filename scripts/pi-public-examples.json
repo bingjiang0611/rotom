@@ -325,6 +325,111 @@
     ],
     "48dd1d4a4c903e6db94526e91e5fd343d3a725b025a3d821d141f8d5fcb90b62": [
       "packages/rotom-pi/packages/evals/lab/catalog/twilio.json"
+    ],
+    "2771af64eeabc2cdd0aa990e61499dbcd80270528556086240971d27f66e7972": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "f59ac37653c55c22d90a6a0bd41af65fda0b26ba7e56f00fb697598858f62233": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "12b6be9f039f3518ee2413675d7f4b1c67c5499473435e435b9ee54fea22f7c8": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "7aef6f52c534ea4edcccbfea36d4fd539a0a746dd9330a45058ecd7e00291a2d": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "94b2ddcd6fbf097d5899c602389f2d42109642e89721fcb5e2003269c3183d5c": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "b59bae2c0b0614940a29049d13278bd35cb977b95a777f877fcde82d68761976": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "8b2c5ee5218d83de1fddb24ce312c20e7bf36fa00ecc4063d92af0e53bc82165": [
+      "packages/rotom-pi/packages/env/daemon/src/paths.rs"
+    ],
+    "5947fbd8e34a628ffe106b370b73229b12a4460f846eaf1be6403416bb8e43b5": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "63d9f0807cf8097a4223141b8cc97eb7851d36ad8fd439c82762ca996fdb7132": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "e5e1494ca0e425d9222e1bc5f713c2d81954f694a06db0f2924770b629d3ea7c": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "6e5b4f8c8175801e86d3ae587eb6507e8f09db3bbc4f380c4820b0c91f7d47c4": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "d62bb099b43411ac64d84a8f4c8e162e41fb372030dc61203a3b108ec2be0266": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "4a3b1eed5e6e363fa5f2316da25de68c6cb376a16af4a3cc31f3f28643d683c1": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "1199c1509173762a7d25971d6a10522322f078a88dade0f8ab12bb1a035b3d2f": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "3142a64bbb1d2f664e7dc08830401daafb47cd720659002c30db503238cc96ba": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "9cc1138c26190fe0573c3394b812c53375362b5f9b777083809382c9727601ae": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "195fb0f675e83fdb3eda24513717fc2974a70b90778de71626cbe91e77aaf16f": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "8db57000f9effa78228a754001d95fbb11b2eca20757073ab495449048641284": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "8073ce8413a02f7ab5fa51a1a7849872318a913b42a041aab00c406feb2216ab": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "8cc1d04c72cd4c7b98d45bacc1dd44777de6aa112d26f28ee8ff3ea7f3f71603": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "3e53836a19590f1446fe94f6198666deeffde4699cacc327ffc5bbfd2d03c0bb": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "ba3fa2b22a3b4fee06fcfd4e3371f1720a59c99b913a49dbb0b864a59649c774": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "72f46de97d319938a142654d266517c358a418671ca71a778494ca40fafb496c": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "42de31bdb7bd2fcb1bfd8d335c79a4f965c3e49990b3e16b514e6d6e035f1369": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "00524658b1205d4a4140c188881b3e14203deb83cb75cec6aaaf45ddb09cb5ec": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "18a6239044b00751391d4f0a25eb367e4abbf9b280243af10920b7d3feb7a2f7": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "a8b0bf031eda76893c176ccba968c426f38c5a428ba624d20f302b53bbcf6082": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "6ee278718a0c03921c27283027cd6c40b316cbfe3abf4e1653a0a478def6d7ee": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "c3e859b467b52588869d6f2fb6113d045a5e0b3daecd05d2c623c3fd42a10ad7": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "9f418802961e189aa53ed6310bbdd824422ed8e9c1274bb0bde23d38e82578ee": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "fc830fd7238801cf0898954b106889d89d0ab4d9e26dcc0bb7689b0c7b645b94": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "07cc173d68b8d700f04ca187e2de16bb1f3dad57b099c036d01210eadd31f975": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "5c63acf57193ef67f724f0bb9fb77ee72a50688f282ffda1c1cb50e7243e3591": [
+      "packages/rotom-pi/packages/env/docs/platform-paths.json"
+    ],
+    "eee1eb3f9149b2cd547ab62a7880897d8c3d31f68c45f2adfab1007b36645cbe": [
+      "packages/rotom-pi/packages/env/test/paths.test.ts"
+    ],
+    "a5502017ff895708787f7a89d0aa3598921e1f696e208204230cd4217377c8c6": [
+      "packages/rotom-pi/packages/env/test/paths.test.ts"
     ]
   },
   "credentialExamples": {
@@ -338,7 +443,8 @@
     "pi@1.5.2": "b4afdddf44e059c67ccf5097e5317d913521b470 (chord docs/tests, pi-schema JSON-Schema-Test-Suite vectors, coding-agent/ai test and changelog examples; every line byte-verified against the tag at the same path)",
     "pi@1.7.0": "fb0fe823539f6d04850f6e34748c01f01f212e1f (coding-agent docs/terminal-setup.md placeholder home path in the program-resume example, also inside the built coding-agent archive; chord docs/admission/design.md; every line byte-verified against the tag at the same path)",
     "pi@1.8.0": "867444aa64f64a5dd69efe74a620530fa5fd37ea (chord docs/benchmarks.md maintainer Node path in a benchmark environment note; env daemon and test RFC 1918 example addresses in tests that refuse plain-http remote gateways; every line byte-verified against the tag at the same path)",
-    "pi@1.9.0": "1a6ac0bd5f435e21e35f1f9314ac24765664820d (evals lab/catalog/twilio.json: an iso.org currency-code standards URL whose path segment reads as a home directory; the line byte-verified against the tag at the same path)"
+    "pi@1.9.0": "1a6ac0bd5f435e21e35f1f9314ac24765664820d (evals lab/catalog/twilio.json: an iso.org currency-code standards URL whose path segment reads as a home directory; the line byte-verified against the tag at the same path)",
+    "pi@1.10.0": "23b38e60d3506a7fefc2b31db65e680f4d7a8350 (untagged upstream Release v1.10.0 commit; env daemon/src/paths.rs, docs/platform-paths.json and test/paths.test.ts platform directory examples for the placeholder user ada; every line byte-verified against that commit at the same path)"
   },
   "historicalPackages": {
     "openai@6.40.0": {

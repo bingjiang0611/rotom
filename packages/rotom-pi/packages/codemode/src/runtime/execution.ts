@@ -21,7 +21,7 @@
  * terminated, an in-thread VM is interrupted and disposed, and a remote VM is told to stop at its
  * next exchange.
  */
-import { toCodemodeIdentifier } from "../identifier.ts";
+import { pendingNamespaceOf, toCodemodeIdentifier } from "../names.ts";
 import type {
 	CodemodeCall,
 	CodemodeCallStatus,
@@ -173,10 +173,15 @@ interface ExecutionOptions {
 	code: string;
 	tools: readonly CodemodeDeclaredTool[];
 	globals: readonly CodemodeDeclaredGlobal[];
+	pendingNamespaces: readonly string[];
 	/** Tools the caller can call itself but the script cannot; reading one on `tools` says so. */
 	directOnlyTools: readonly string[];
-	/** Run the script's calls; unused when `control` is set. */
-	executors: { tools: ReadonlyMap<string, CodemodeTool>; globals: ReadonlyMap<string, CodemodeTool> };
+	/** Run the script's calls (a pending namespace's through `pending`); unused when `control` is set. */
+	executors: {
+		tools: ReadonlyMap<string, CodemodeTool>;
+		globals: ReadonlyMap<string, CodemodeTool>;
+		pending?: CodemodeExecuteOptions["executePending"];
+	};
 	timeoutMs: number;
 	signal: AbortSignal | undefined;
 	memoryLimitBytes: number | undefined;
@@ -194,6 +199,7 @@ class Execution {
 	/** Replies produced before the launcher returned the channel. */
 	private unsent: HostToWorkerMessage[] = [];
 	private readonly executors: ExecutionOptions["executors"];
+	private readonly pendingNamespaces: readonly string[];
 	private readonly control: Control | undefined;
 	/** Result numbers `deliver()` used. */
 	private readonly delivered = new Set<number>();
@@ -210,6 +216,7 @@ class Execution {
 			this.resolveResult = resolve;
 		});
 		this.executors = options.executors;
+		this.pendingNamespaces = options.pendingNamespaces;
 		this.control = options.control;
 		this.signal = options.signal;
 
@@ -236,6 +243,7 @@ class Execution {
 				description: tool.description ?? "",
 			})),
 			globals: options.globals.map((global) => ({ name: global.name, spread: global.spread === true })),
+			pendingNamespaces: [...options.pendingNamespaces],
 			directOnlyTools: options.directOnlyTools.map((name) => ({ name, jsName: toCodemodeIdentifier(name) })),
 			memoryLimitBytes: options.memoryLimitBytes,
 			store: options.store,
@@ -390,9 +398,17 @@ class Execution {
 		let reply: HostToWorkerMessage;
 		try {
 			const tool = (isTool ? this.executors.tools : this.executors.globals).get(name);
-			if (!tool) throw new Error(`Unknown ${isTool ? "tool" : "global"} "${name}"`);
+			// A tool the script started without, under a pending namespace: the host waits for it.
+			const late =
+				isTool && pendingNamespaceOf(name, this.pendingNamespaces) !== undefined
+					? this.executors.pending
+					: undefined;
 			const args: unknown = message.args === undefined ? undefined : JSON.parse(message.args);
-			const value = await tool.execute(args, { signal: pending.controller.signal });
+			const context = { signal: pending.controller.signal };
+			let value: unknown;
+			if (tool) value = await tool.execute(args, context);
+			else if (late) value = await late(name, args, context);
+			else throw new Error(`Unknown ${isTool ? "tool" : "global"} "${name}"`);
 			reply = { type: "result", id, ok: true, payload: value === undefined ? undefined : JSON.stringify(value) };
 			status = "ok";
 		} catch (error) {
@@ -510,8 +526,9 @@ export class CodemodeSandboxBase {
 			code,
 			tools: [...tools.values()],
 			globals: [...this.globalsByName.values()],
+			pendingNamespaces: options.pendingNamespaces ?? [],
 			directOnlyTools: this.directOnlyTools,
-			executors: { tools, globals: this.globalsByName },
+			executors: { tools, globals: this.globalsByName, pending: options.executePending },
 			timeoutMs: options.timeoutMs ?? this.timeoutMs,
 			signal: options.signal,
 			memoryLimitBytes: this.memoryLimitBytes,
@@ -551,6 +568,7 @@ export class CodemodeSandboxBase {
 			code,
 			tools,
 			globals,
+			pendingNamespaces: options.pendingNamespaces ?? [],
 			// A deterministic run declares its own tools; the sandbox's direct-only list does not apply.
 			directOnlyTools: [],
 			executors: { tools: new Map(), globals: new Map() },

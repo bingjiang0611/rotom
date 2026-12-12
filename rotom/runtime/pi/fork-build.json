@@ -1,49 +1,49 @@
 {
   "schema": "rotom-pi-fork/v1",
-  "version": "1.9.1-rotom.1",
-  "upstreamRevision": "85d8aa1104042064da11f68c1f77cbd931dbb769",
-  "sourceSha256": "14d3ef0175a23720125392fb57456a9bee89b1431c42dc175d836cdfbe69bdb6",
+  "version": "1.10.0-rotom.1",
+  "upstreamRevision": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+  "sourceSha256": "b8273e71fd2ea6ff2feaec3a17de27148d5fa7f8497db70fe407f52f8bd7f0ab",
   "builderSha256": "b79117a6b5748d40b82a3635bfe8092ce584aa71296a5ee56fa8e776b2213205",
   "artifacts": {
     "@earendil-works/pi-telemetry": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-telemetry-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-uYAVF1vvte9mJzExIWWeENSqfDhNZXyUGFeKTXbMkWriHX1lCwLbswZjQYQnjGCeG/WPbBYP2OjJBLF8gT57ZQ=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-telemetry-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-2eyZN1lUHejO+bL2O7w3TDyxqfDeHjkVykMbRe6nO65MFXc8X9AtibEeIhGt819aauUjS/iFmywz+8V0xaRZzA=="
     },
     "@earendil-works/pi-schema": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-schema-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-pRkjC1TANP2BQGL9ZTFK5o72imdmp7yQ8HEr8lvDbVLhcsXnIh1W1siq7i5r2idi1j1YIc1YhjZn3PNvI+EAGw=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-schema-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-ZErbs5eecdG4xPwRBwcdwxJa4Jt+CXfvnVJeTRacwwLVFdO22jiHcT46r0HAgWYzxgzRHUtpKMbJVZpikTlHSQ=="
     },
     "@earendil-works/pi-ai": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-ai-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-Ob7KYtT5rbIHu+IwjXPK0ig1i8N13X/anKNnyjKQ3dy7ZggEoYyXpEPaI663CRKwo1rLjEQSV0c9g5C7puY2Hw=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-ai-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-PN5FIYhEW8Xnpbu+2gP48wn/mgPMPtqNCdSBuAfYB76uNR0JukBx95B1nckV8OdzZmP7nFG1P6mqyw/4BTJhdQ=="
     },
     "@earendil-works/pi-tui": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-tui-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-+cTS58n2nYOiSP0X/E3xaJ74DFBG5qWE8oxsKKxsP08NBLFpsqqP+EWj1Mf7OWp0OGQoKMsOQmwda4uhZnVykg=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-tui-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-Y32roG2kABNLVAyiEREBGWYNTB2W+SPrDkyzy1XKQPf4eDHwihJaRQ/BUmiRUsZRent15nsLl84RsFT1R4eamA=="
     },
     "@earendil-works/pi-agent-core": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-agent-core-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-2H3fFz2HXfcwohNaDtMu5TLsShzIUzm5dLKjGtyMpBiGShHqaxTqgiff5bgm0S85AmTdkRlKyeSCoeUrE7fauA=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-agent-core-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-ZTcppFJf/Ff10ffcezmS+YgB4444y9lLrH4cfRa/6geWD/0f865PlTBFX3Ml32N10vackvG5eIbzuwyU/dzzXg=="
     },
     "@earendil-works/pi-codemode": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-codemode-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-ZmDEx0A1YNiRssZQEQJmMUO/Fi7kDgHF433cQd3v/asIIxFxarRiHbmYBd5MddmAnTtbTFBLvILxPcW1akXorg=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-codemode-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-q6OjwJzVpIoJbr8MY2RIA78O/lFVKWux/NZxbXvnlZHFFUrTZ9bGBI9STf+GUcubN86uX/ex4YXvv4G59o2tJQ=="
     },
     "@earendil-works/pi-mcp": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-mcp-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-I5mX8aFAE2xOUCtkhCG4mS3d37BoUMgeV0fSExTUdtYcFLnVHkLUFZFGyTt43WGfmnTWutVtjWTtjj8ortI0Tg=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-mcp-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-JiE1Y9X11daCzymUCVI3C3wcfxkcmBEjUz5eOKgxSZP50C22/LOmGkT/s7d86WyPk0bSeCwVLYcnRLxt4IPULQ=="
     },
     "@earendil-works/pi-coding-agent": {
-      "version": "1.9.1-rotom.1",
-      "file": "vendor/earendil-works-pi-coding-agent-1.9.1-rotom.1.tgz",
-      "integrity": "sha512-882TGW+slbh1K4jtb0MoKJyFi2eNWEs2isvOyWQp0fp15XpqWFAn7goDE297ejJ55EypDjJWgF8Q6I9gLQ9Aqg=="
+      "version": "1.10.0-rotom.1",
+      "file": "vendor/earendil-works-pi-coding-agent-1.10.0-rotom.1.tgz",
+      "integrity": "sha512-0E8lUbWIBULGVKiL/n0LjBwhgg1wkUDLaqpy3bZgV7dbIcobfpOXX4uq2ukYpyw9NTrRWAyIt0asTkDKzhTRvw=="
     }
   }
 }

@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-pi-1-10-0-merge",
+		"date": "2026-12-12",
+		"title": "Merge upstream Pi 1.10.0 into the fork as 1.10.0-rotom.1",
+		"hypothesis": "Upstream 1.10.0 helps Rotom sessions without a Rotom-side behavior change: codemode scripts no longer wait for every connecting MCP server, long transcripts redraw faster, and an AGENTS.md reached twice is added once. Its pending-namespace path is a new way for script tool calls to run, so Rotom's direct-only refusal and its per-script nested-call limit have to cover it.",
+		"change": "mechanism",
+		"measurement": "No model calls. Three-way merge of the untagged upstream Release v1.10.0 commit (byte-checked against the npm 1.10.0 package) over the 1.9.1-rotom.1 tree with base v1.9.1: 19 files changed on both sides, 6 with conflicts. Offline evidence only, in a Linux cloud container: the fork builder's locked offline build and focused regressions as a non-root user, the runtime packages' own suites, a new regression for the nested-call limit through a pending namespace with a mutation check, Rotom's product checks and the static footprint. Counts are in the source document.",
+		"result": "Source, archives, fork-build.json, the runtime lock and product-config are rebuilt together and check:pi passes. Direct-only refusal stays first in the script tool lookup, ahead of pending waits; the 200-call limit now counts pending-namespace calls. Tool metadata and system prompt bytes are unchanged from 1.9.1. Not in any daily install; no acceptance window is open. Not verified: a real provider, a real MCP server connecting late, a real TUI, macOS, Windows.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/pi-1.10-migration.md"
+	}
+]
