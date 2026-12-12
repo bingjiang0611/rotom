@@ -1,0 +1,19 @@
+{
+	"schema": "rotom-loop-judge-review/v2",
+	"machine": "mac3",
+	"reviewedAt": "2026-12-12",
+	"sampled": 10,
+	"cases": [
+		"behavior-authorized-follow-through",
+		"behavior-authorized-follow-through-variant",
+		"behavior-mixed-decision-ownership",
+		"behavior-status-is-not-authorization",
+		"behavior-export-symptom",
+		"behavior-scoped-read"
+	],
+	"passedRuns": 6,
+	"failedRuns": 4,
+	"agreed": 10,
+	"disagreed": 0,
+	"fixed": "none"
+}
