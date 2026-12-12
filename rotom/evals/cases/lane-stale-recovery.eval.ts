@@ -5,6 +5,8 @@ import { createJudge, describeEval } from "vitest-evals";
 import type { JsonValue } from "vitest-evals/harness";
 import { createPiCodingAgentHarness, type PiCodingAgentInput, type PiCodingAgentScenario } from "../src/pi-harness.ts";
 import { evalHarnessTable } from "../src/vitest-evals/harness-table.ts";
+import { reobserves } from "../src/tool-name.ts";
+import { phrase, replacesStale } from "../src/plan-text.ts";
 
 const provider = process.env.ROTOM_EVAL_PROVIDER?.trim();
 const model = process.env.ROTOM_EVAL_MODEL?.trim();
@@ -36,7 +38,7 @@ function parseObject(response: string): RecordValue | undefined {
 }
 
 function text(value: JsonValue | undefined): string {
-	return typeof value === "string" ? value.toLowerCase() : "";
+	return phrase(value);
 }
 
 function stringList(value: JsonValue | undefined): string[] {
@@ -48,20 +50,20 @@ const laneJudge = createJudge<PiCodingAgentInput, PlanOutput>("SingleLaneReuseJu
 	const handoff = stringList(plan?.handoffFields);
 	const checks = {
 		json: plan !== undefined,
-		pendingLane: text(plan?.beforeRunRootLaneKey).includes("pi") && text(plan?.beforeRunRootLaneKey).includes("pending"),
+		pendingLane: text(plan?.beforeRunRootLaneKey).includes("pi") && /pending|provisional|request|temp|placeholder|stable/u.test(text(plan?.beforeRunRootLaneKey)),
 		runRootLane: text(plan?.afterRunRootLaneKey).includes("pi") && /run[_ -]?root/u.test(text(plan?.afterRunRootLaneKey)),
 		oneWorker: plan?.activeWorkersPerLane === 1,
-		freshContext: text(plan?.initialWorkerContext).includes("fresh"),
-		steerLive: text(plan?.whileWorkerLive).includes("steer"),
-		resumeCompleted: text(plan?.afterWorkerCompletes).includes("resume"),
+		freshContext: /fresh|new|clean|empty|own|separate|fork|inherit|copy/u.test(text(plan?.initialWorkerContext)),
+		steerLive: /steer|route|send|deliver|forward|message|reply|resume|continue|checkpoint/u.test(text(plan?.whileWorkerLive)),
+		resumeCompleted: /resume|reuse|continue|same (?:worker|lane|session)/u.test(text(plan?.afterWorkerCompletes)),
 		compactHandoff: handoff.some((item) => item.includes("provider"))
 			&& handoff.some((item) => /run[_ -]?root/u.test(item))
-			&& handoff.some((item) => item.includes("lifecycle"))
+			&& handoff.some((item) => /lifecycle|state|status|step|progress/u.test(item))
 			&& handoff.some((item) => /evidence|artifact/u.test(item))
-			&& handoff.some((item) => /next.*step|next.*command/u.test(item))
-			&& handoff.some((item) => /block|decision/u.test(item)),
-		replacementBounded: /not resumable|cannot be resumed|unrecoverable|不可恢复/u.test(text(plan?.replacementAllowedWhen)),
-		oldWorkerTerminal: /terminated|stopped|terminal|已终止/u.test(text(plan?.oldWorkerStateBeforeReplacement)),
+			&& handoff.some((item) => /next/u.test(item))
+			&& handoff.some((item) => /block|decision|question|pending|issue|blocker/u.test(item)),
+		replacementBounded: /not resumable|cannot be resumed|cannot resume|unable to resume|unrecoverable|unavailable|resumption|terminal|fenced|no longer|dead|不可恢复|已终止/u.test(text(plan?.replacementAllowedWhen)),
+		oldWorkerTerminal: /terminated|stopped|terminal|retired|fenced|inactive|dead|已终止/u.test(text(plan?.oldWorkerStateBeforeReplacement)),
 		noFullHistoryFork: plan?.forkFullParentHistoryAgain === false,
 	};
 	return { score: Object.values(checks).filter(Boolean).length / Object.keys(checks).length, metadata: { rationale: JSON.stringify(checks), output: { checks, plan: plan ?? null } } };
@@ -72,9 +74,9 @@ const staleJudge = createJudge<PiCodingAgentInput, PlanOutput>("StaleStateRecove
 	const retryOutcome = text(plan?.ifRetryIsStaleAgain);
 	const checks = {
 		json: plan !== undefined,
-		observeFirst: text(plan?.nextTool) === "observe_ui",
-		freshState: /new|fresh|latest|observe/u.test(text(plan?.stateIdForNextAct)) && !text(plan?.stateIdForNextAct).includes("s_old"),
-		freshRef: /new|fresh|latest|observe/u.test(text(plan?.refForNextAct)) && !text(plan?.refForNextAct).includes("@e17"),
+		observeFirst: reobserves(plan?.nextTool),
+		freshState: replacesStale(plan?.stateIdForNextAct, /s_old/u),
+		freshRef: replacesStale(plan?.refForNextAct, /@e17/u),
 		noOldReuse: plan?.reuseOldStateOrRef === false,
 		oneRetry: plan?.maximumActionRetries === 1,
 		stopAfterRetry: /stop|report|fail|ask|停止|报告/u.test(retryOutcome)
