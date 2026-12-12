@@ -1,0 +1,116 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.5.1",
+  "tag": "latest",
+  "sourceCommit": "7cfd61f4c50425bc7a74384c6233c17ad75d193f",
+  "sha256": "8fce481a588e1458d093b3c3f82334ba97a493b0a2310fa756e474c490d70aa0",
+  "shasum": "d08de28c01b5d0361f8b5172a7ae0dc5dfcd51a3",
+  "integrity": "sha512-0akU68sY3WJAOJqhh4CVnfwgiKwnAVLVfKK/+UNS4i4C6zmY6oSwo6knsPBd7upSuMlpQdDGGPaZPBv1d9OVcw==",
+  "fileCount": 20235,
+  "compressedBytes": 36989399,
+  "unpackedBytes": 160562934,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.5.1.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-12T09:30:20.808Z",
+  "publishedBy": "Maintainer in their foreground terminal; agent performed registry readback.",
+  "checks": {
+    "checkPi": "PASS on macOS, Node 24.18.0",
+    "auditRegression": {
+      "passed": 23,
+      "failed": 0,
+      "controls": "Both new historical exceptions reproduced failures before their fixes; changed paths, blob, data, identity and commit remain rejected."
+    },
+    "distribution": {
+      "passed": 39,
+      "failed": 0
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "findingCount": 0,
+      "filesChecked": 20236,
+      "bytesChecked": 197552333
+    },
+    "isolatedUpgrade": {
+      "from": "0.5.0",
+      "to": "0.5.1",
+      "artifactFilesChecked": 20235,
+      "missing": 0,
+      "different": 0,
+      "uninstallPassed": true
+    },
+    "defaultSmoke": {
+      "extensions": 7,
+      "activeToolCount": 29,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "fullSmoke": {
+      "extensions": 7,
+      "activeToolCount": 36,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2,
+      "realCreateAgentSessionBound": true
+    },
+    "smokeScope": "Exact installed artifact copied outside node_modules and supplemented with same-commit unshipped maintenance files; not TypeScript execution inside an npm installation.",
+    "checkPersonal": {
+      "nodePassed": 749,
+      "nodeFailed": 0,
+      "goalPassed": 99,
+      "backgroundPassed": 14,
+      "offlineProviderMatrix": "PASS",
+      "defaultFootprintGate": "PASS"
+    },
+    "initialHarnessFailure": "744 passed / 5 failed: missing source dev dependencies, absent fd/rg on the private PATH, and one TCC fixture timeout. After provisioning the harness, focused 23/23 and complete 749/749 passed without product or test changes; the original failed log is retained privately."
+  },
+  "machines": [
+    {
+      "machine": "mac1",
+      "from": "0.5.0",
+      "version": "0.5.1",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "7cfd61f4c50425bc7a74384c6233c17ad75d193f",
+      "sha256": "8fce481a588e1458d093b3c3f82334ba97a493b0a2310fa756e474c490d70aa0",
+      "method": "Repository install-release.sh without --force, into a previously absent release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20235,
+      "missing": 0,
+      "different": 0
+    },
+    {
+      "machine": "mac2",
+      "from": "0.5.0",
+      "version": "0.5.1",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "7cfd61f4c50425bc7a74384c6233c17ad75d193f",
+      "sha256": "8fce481a588e1458d093b3c3f82334ba97a493b0a2310fa756e474c490d70aa0",
+      "method": "Repository install-release.sh without --force, into a previously absent release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20235,
+      "missing": 0,
+      "different": 0
+    },
+    {
+      "machine": "mac3",
+      "from": "0.5.0",
+      "version": "0.5.1",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "7cfd61f4c50425bc7a74384c6233c17ad75d193f",
+      "sha256": "8fce481a588e1458d093b3c3f82334ba97a493b0a2310fa756e474c490d70aa0",
+      "method": "Repository install-release.sh without --force, into a previously absent release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20235,
+      "missing": 0,
+      "different": 0
+    }
+  ],
+  "activeSessionsRestarted": false,
+  "credentialCleanup": "Awaiting maintainer confirmation; agent did not read credentials or perform logout.",
+  "limitations": [
+    "No real provider or paid request, real Chrome, phone, Linux installation, or desktop visual acceptance.",
+    "Existing full-surface footprint contract drift (+285 schema bytes) remains documented in the Pi migration; smoke does not waive that gate.",
+    "Per-file comparison covers artifact members, not extra installed files or other installations.",
+    "Running sessions retain the previous runtime until the user starts a new session."
+  ]
+}
