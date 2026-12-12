@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-12-keep-only-gate",
+		"date": "2026-12-12",
+		"title": "Accept a keep-only gate: no climb case discriminates on dfmodel or astra, and new climbs come only from weekly triage",
+		"hypothesis": "Two full sweeps, one per authorized model, were run to find synthetic cases whose frozen baseline fails often enough to show a fix. If neither sweep produced a stable climb, then the useful next question is not another sweep but whether the loop still needs climb cases at all: a gate made of keep cases would still catch regressions, while prompt changes without improved evidence and mechanism changes under weekly acceptance keep their own routes.",
+		"change": "eval",
+		"measurement": "Not a new experiment: this records the scope decision that follows from L-2026-12-03-baseline-sweep (qoder/dfmodel) and L-2026-12-12-astra-calibration (openai-codex/gpt-6.2-astra, including the third-round review of the receipt case). Both sweeps ended with zero cases that discriminate an improvement on the model they run on; no metric is claimed for this entry, so evidence stays unmeasured.",
+		"result": "Current state: on dfmodel and astra, the number of climb cases proven to discriminate an improvement is 0. gate.json holds 9 cases - 1 climb (behavior-authorized-follow-through, flaky on its own model), 1 holdout, 7 keep. The dfmodel sweep found no stable climb; the astra sweep's 4 initial reproductions did not survive review (3 were judge or prompt defects, the fourth was a prompt defect fixed in L-2026-12-12-receipt-measurable). Consequences recorded in docs/agent/loop-ops.md: the gate only guards against regressions; a prompt-only change cannot ship without improved evidence and stays in the ledger as unmeasured; mechanism changes are accepted through the weekly report. New climb cases come only from mechanism-reproduction entries in the weekly harvest triage; no further periodic synthetic sweeps unless a new case-design reason is written down and registered as its own experiment. loop status no longer lists the empty climb set as a to-do.",
+		"evidence": "unmeasured",
+		"decision": "closed",
+		"source": "docs/agent/loop-ops.md"
+	}
+]

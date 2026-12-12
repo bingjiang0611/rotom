@@ -153,7 +153,8 @@ export function buildStatus(input: {
 		else if (daysSinceQualifiedJudgeReview >= 31) next.push(`run the monthly judge review: the last qualifying one is ${daysSinceQualifiedJudgeReview} days old`);
 	}
 	if (ready.length > 0) next.push(`update the ledger for ${ready.length} record(s) the weekly report reached a verdict on`);
-	if (proven === 0) next.push("no climb case discriminates on the model it runs on: triage the harvest queue for one reproducible failure");
+	// A climb case that discriminates is a status, not a chore: new climbs come from weekly triage of
+	// real failures, so an empty climb set is the accepted state and does not belong in Next.
 	if (!input.frozen) next.push("run `loop freeze <release commit>` so `loop gate` has a baseline");
 	for (const row of cases) if (row.kind === "holdout" && !row.pooled) next.push(`holdout ${row.caseId} has never run: pass \`--holdout\` at the next judging round`);
 	if (next.length === 0) next.push("nothing is due");

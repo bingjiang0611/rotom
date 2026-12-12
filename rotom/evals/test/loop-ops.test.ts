@@ -185,7 +185,6 @@ describe("status", () => {
 		expect(text).toContain("baseline none frozen");
 		expect(report.next).toEqual([
 			"run `loop weekly`: no weekly report has been written on this machine",
-			"no climb case discriminates on the model it runs on: triage the harvest queue for one reproducible failure",
 			"run `loop freeze <release commit>` so `loop gate` has a baseline",
 			"holdout tuned-case-variant has never run: pass `--holdout` at the next judging round",
 		]);

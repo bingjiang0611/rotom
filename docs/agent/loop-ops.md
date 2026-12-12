@@ -37,6 +37,28 @@
 
 清单与逐例标定见 [循环用例集](loop-case-set.md)：每个用例的角色、按模型的记录和移出记录都写在那里；`gate.json` 是唯一登记处。
 
+### 爬坡题的现状：现在是保持集
+
+2026-12-12 的状态：在 `qoder/dfmodel` 和 `openai-codex/gpt-6.2-astra` 上，已证实能区分改进的爬坡题都是 0。`gate.json` 里 9 道：1 道爬坡（`behavior-authorized-follow-through`，它自己的运行模型上没有 `reproduced` 记录，`loop status` 按 flaky 计）、1 道留出、7 道保持。
+
+两次全量筛选的结论：
+
+| 账本 | 模型 | 结论 |
+|---|---|---|
+| `L-2026-12-03-baseline-sweep` | `qoder/dfmodel` | 没筛出稳定的爬坡题 |
+| `L-2026-12-12-astra-calibration` | `openai-codex/gpt-6.2-astra` | 74 行样本里 4 道初判复现；复审后 3 道归因为判分或题面缺陷，剩 1 道（receipt）也是题目缺陷（题面要求数字与实测一致，取证流程却从不测量回执），修完两臂各 5/5 通过 |
+
+由此定下的范围：
+
+- 新爬坡题只从每周 harvest 分诊里出现的 `mechanism-reproduction` 来。
+- 不再定期批量筛合成题。要再开一次批量筛选，必须写清新的题型设计理由（这批题能测到什么旧题测不到的东西），并当作一次独立实验登记账本。
+
+后果，写清楚以免误读：
+
+- **gate 只防回归**。爬坡题是 0 时，`loop gate` 只能证明某次改动没变坏，不会给出 improved。
+- **纯提示词改动实际上不能上线**：拿不到 `improved` 证据的提示词改动停在账本里记 `unmeasured`，不进 `main`。
+- **机制改动走 weekly 验收**：`change: mechanism` 的条目按 weekly 记录判定，不靠 gate 的爬坡题。
+
 ## 用例台账：`loop catalog`
 
 `gate.json` 只登记进了 gate 的几个用例。全部用例（17 个套件里的 75 个代码用例，加 2 个私有回放）在 `rotom/evals/loop/catalog/` 统一登记：`index.json` 放机制族（附一句为什么要测）、套件和私有回放，`cases/<套件>.json` 放每个用例。每个用例写明所属套件、来源（手写 / harvest / 留出改写 / 回放）、用大白话写的**情境**（`scenario`，给 agent 什么任务）和**通过标准**（`pass`，它要怎么做才算过），以及在 `qoder/dfmodel` 与 `openai-codex/gpt-6.2-astra` 上走到了哪一步。新增用例时这两句必须写，缺了 `loop catalog` 拒绝运行。`--json` 还会带上每个用例的**结构**：每一轮的提示词、可用工具和命令、预置文件、两轮之间新到的文件、是否压缩上下文、评分检查。续跑、质量回归、交接、子 agent、压缩卸载五个套件直接读用例定义；其余套件的用例写在测试代码里，只读出提示词和源码行号。评分检查名称的中文解释在 `loop/catalog/checks.json`，新检查没有解释时命令拒绝运行。
@@ -105,6 +127,7 @@
 - 每个用例的 “last run” 与 “all runs” 只计该用例当前运行模型上的样本；换过模型的用例从新模型重新累计，旧模型样本仍在 gate 历史里，可用 `gate-pool` 查看。
 - 后三个数字是过程指标，“all runs” 跨所有 candidate commit 累加，不是判定；判定仍以 `loop gate` / `gate-pool` 为准。
 - “有区分度” 指 `gate.json` 里该用例至少有一条 `verdict: "reproduced"` 的按模型记录。
+- 有区分度的爬坡题是 0 时，这一项只在状态行显示，不进 Next：新爬坡题来自每周分诊，不靠定期催办。（当前状态与后果见[爬坡题的现状](#爬坡题的现状现在是保持集)。）
 
 ## CI 的范围
 
