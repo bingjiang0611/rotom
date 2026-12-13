@@ -36,48 +36,34 @@ function resource(compact: string, expanded = compact) {
 }
 
 describe("rotom startup header", () => {
-	it("keeps the Heat Rotom badge at 21 columns by 7 rows", () => {
-		expect(ROTOM_PIXELS).toHaveLength(14);
+	it("keeps the Heat Rotom badge at 28 columns by 9 rows with its 11-color palette", () => {
+		expect(ROTOM_PIXELS).toHaveLength(18);
 		for (const row of ROTOM_PIXELS) {
-			expect(row).toHaveLength(21);
-			expect(row).toMatch(/^[.robwg]+$/);
+			expect(row).toHaveLength(28);
+			expect(row).toMatch(/^[.YOoWhrkbmgc]+$/);
 		}
 		for (const name of ["dark", "light"]) {
 			setTheme(name);
 			const sprite = renderRotomSprite();
-			expect(sprite).toHaveLength(7);
-			expect(sprite.every((line) => visibleWidth(line) === 21)).toBe(true);
+			expect(sprite).toHaveLength(9);
+			expect(sprite.every((line) => visibleWidth(line) === 28)).toBe(true);
 		}
 	});
 
-	it("keeps the square legless silhouette, slanted eyes, one crest and two fan-shaped hands", () => {
-		expect(ROTOM_PIXELS[0]).toBe("..........r..........");
-		expect([...ROTOM_PIXELS[6].matchAll(/w/g)].map((match) => match.index)).toEqual([8, 12]);
-		expect([...ROTOM_PIXELS[7].matchAll(/w/g)].map((match) => match.index)).toEqual([7, 11]);
-		expect(ROTOM_PIXELS[11]).toBe(".....rrrrrrrrrrr.....");
-		expect(ROTOM_PIXELS[12]).toBe(".....................");
-		expect(ROTOM_PIXELS[13]).toBe(".....................");
-		expect(stripAnsi(renderRotomSprite()[6])).toBe("                     ");
-		for (const row of ROTOM_PIXELS.slice(4, 12)) {
-			expect(row[5]).toBe("r");
-			expect(row[15]).toBe("r");
-		}
-		expect(ROTOM_PIXELS.slice(2, 8).map((row) => row.slice(0, 6))).toEqual([
-			".rr...",
-			"rwrr..",
-			"rwwrrr",
-			".rwrrr",
-			"..rrrr",
-			"...rrr",
-		]);
-		expect(ROTOM_PIXELS.slice(2, 8).map((row) => row.slice(15).split("").reverse().join(""))).toEqual([
-			".rr...",
-			"rwrr..",
-			"rwwrrr",
-			".rwrrr",
-			"..rrrr",
-			"...rrr",
-		]);
+	it("keeps the crest, 4x4 oval eyes, smirk, smoked-glass door, plasma mittens and two feet", () => {
+		expect(ROTOM_PIXELS[0]).toBe(".............hr.............");
+		// Smooth 4x4 oval eyes (cols 8..11 & 16..19) with 2x2 red pupils and centered 2px smirk at cols 13..14.
+		expect(ROTOM_PIXELS[6].slice(8, 20)).toBe("WhrWOOOOWhrW");
+		expect(ROTOM_PIXELS[7].slice(8, 20)).toBe("WrrWOOOOWrrW");
+		expect(ROTOM_PIXELS[8].slice(8, 20)).toBe("OWWOOWWOOWWo");
+		// Wide smoked-glass oven door (cols 8..19) with diagonal reflection and two-tone feet.
+		expect(ROTOM_PIXELS[9].slice(8, 20)).toBe("bbbbbbbbbbbb");
+		expect(ROTOM_PIXELS[14].slice(8, 20)).toBe("bbbbbbbbbbbb");
+		expect(ROTOM_PIXELS[16]).toBe(".........kOOk..kOok.........");
+		expect(ROTOM_PIXELS[17]).toBe("..........kk....kk..........");
+		// Same-color vertical pixel pairs render as background-filled spaces to avoid terminal glyph seams.
+		const sprite = renderRotomSprite();
+		expect(sprite[5]).toMatch(/\x1b\[48;(?:2|5);[0-9;]+m /);
 	});
 
 	it("uses ANSI-256 sprite colors without changing the silhouette", () => {
@@ -90,7 +76,7 @@ describe("rotom startup header", () => {
 		expect(indexed.join("")).not.toMatch(/\x1b\[(?:38|48);2;/);
 	});
 
-	it.each([1, 12, 32, 39, 40, 52, 71, 72, 80, 100, 120, 180])(
+	it.each([1, 12, 32, 39, 46, 51, 52, 71, 72, 80, 100, 120, 180])(
 		"fits %i columns with long CJK/emoji resource labels",
 		(width) => {
 			const header = new RotomHeader(() => ({ ...state(), version: "0.1\n\x1b[31m\t" }));
@@ -107,7 +93,7 @@ describe("rotom startup header", () => {
 		},
 	);
 
-	it.each([46, 52, 80, 100])("keeps resources on the right at %i columns without duplicate session/tips", (width) => {
+	it.each([52, 64, 80, 100])("keeps resources on the right at %i columns without duplicate session/tips", (width) => {
 		const header = new RotomHeader(state);
 		header.setResources([
 			resource("[Context]\nAGENTS.md"),
@@ -119,12 +105,12 @@ describe("rotom startup header", () => {
 		expect(output).toContain("rotom v0.1.0-alpha.11");
 		expect(output).toContain("ctrl+o details");
 		expect(output).toContain("▀");
-		expect(lines.filter((line) => /[▀▄]/.test(line))).toHaveLength(6);
+		expect(lines.filter((line) => /[▀▄]/.test(line))).toHaveLength(9);
 		for (const label of ["[Context]", "[Skills]", "[Extensions]"]) {
-			expect(lines.find((line) => line.includes(label))?.indexOf(label)).toBe(24);
+			expect(lines.find((line) => line.includes(label))?.indexOf(label)).toBe(31);
 		}
 		expect(output).not.toMatch(/Quick start|Session|Example Model|╭|│/);
-		expect(lines).toHaveLength(11);
+		expect(lines).toHaveLength(13);
 	});
 
 	it("uses the full width for tiny panes and expanded resource paths", () => {
@@ -132,7 +118,7 @@ describe("rotom startup header", () => {
 		const section = resource("[Skills]\nexample", `[Skills]\n${path}`);
 		const header = new RotomHeader(state);
 		header.setResources([section]);
-		const narrow = stripAnsi(header.render(39).join("\n"));
+		const narrow = stripAnsi(header.render(51).join("\n"));
 		expect(narrow).not.toMatch(/[▀▄]/);
 		expect(narrow.split("\n").map((line) => line.trimEnd())).toContain("[Skills]");
 		header.setExpanded(true);

@@ -7,7 +7,9 @@ ROOT = Path(__file__).resolve().parent
 CELL, LINE, PAD = 12, 24, 24
 FONT = ImageFont.truetype('/System/Library/Fonts/Menlo.ttc', 20)
 COLORS = {'bg': '#1b1d22', 'text': '#dfe3ea', 'dim': '#9a9fa9', 'line': '#474b55', 'heading': '#e9bc72',
-          '.': '#1b1d22', 'r': '#ef7058', 'o': '#f8ab59', 'w': '#fff1d8', 'b': '#30404c', 'g': '#8dabb4'}
+          '.': '#1b1d22', 'Y': '#ffbd4a', 'O': '#f28522', 'o': '#c7481c', 'W': '#fff7e6',
+          'h': '#f54c22', 'r': '#c91f28', 'k': '#7d162c', 'b': '#1f1d2b', 'm': '#3b3a4d',
+          'g': '#6f7f8c', 'c': '#bfcdd6', 'w': '#fff1d8'}
 # Front-facing, deliberately simplified oven badge: no shaded face or oversized grin.
 SPRITE = [
     '.........r.........',
@@ -25,22 +27,26 @@ SPRITE = [
     '......rooooor......',
     '......rr...rr......',
 ]
-# Kept in sync with production ROTOM_PIXELS (rotom-header.ts), traced in D-ROTOM-STARTUP-06.
+# Kept in sync with production ROTOM_PIXELS (rotom-header.ts), traced in D-ROTOM-STARTUP-08.
 MINI = [
-    '.........ror.........',
-    '..rr...rrrorrr...rr..',
-    '..rrr.rooooooor.rrr..',
-    '..rwrrooooooooorrwr..',
-    '...wrrooooooooorrw...',
-    '...rwrrooooooorrwr...',
-    '....rrrowoooworrr....',
-    '.....rrooooooorr.....',
-    '.....robbbbbbbor.....',
-    '.....robgggggbor.....',
-    '......rbgggggbr......',
-    '.......rooooor.......',
-    '.......rooroor.......',
-    '.......ror.ror.......',
+    '.............hr.............',
+    '............hYOr............',
+    '..hhh......hYOOr.......hhh..',
+    '.hWWhh..hhhYYOOOOrrr..hrrWh.',
+    'hWWrrhhhYYYOOOOOOOOorhrrWWrh',
+    'hWWrrhhhOWWOOOOOOWWoohrrrWWr',
+    'hWrrrrhhWhrWOOOOWhrWorrrrrWr',
+    '.rrrrrhhWrrWOOOOWrrWorrrrrrk',
+    '..krrrrrOWWOOWWOOWWorrrrrkk.',
+    '...kkkrrbbbbbbbbbbbbkrkkkk..',
+    '.......hbmggggccggmbk.......',
+    '.......hbmgggccgggmbk.......',
+    '.......rbmggccggggmbk.......',
+    '.......rbmgccgggggmbk.......',
+    '.......kbbbbbbbbbbbbk.......',
+    '........kOOOOOOOOook........',
+    '.........kOOk..kOok.........',
+    '..........kk....kk..........',
 ]
 # Example labels copied from the requested categories, not a live resource query.
 SECTIONS = [

@@ -1,0 +1,6 @@
+# D-ROTOM-STARTUP-08 · Heat Rotom 像素重构
+
+- Scope / status：project:`dev-agent` / implemented（按 kalasoo 像素画八原则与宝可梦 Heat Rotom 原型重新设计启动像素，待用户桌面终端目视确认）。保留三组资源分栏、纯字符半块渲染、无图片协议/无下载/无动画及现有会话/更新合同。
+- Root cause：旧版 D-06（21×14 实际有效 21×12、5 色平涂）存在四类问题：（1）网格过小导致圆角烤箱与大眼无法展开，眼睛退化为两道斜白条且缺失红瞳；（2）每种材质仅单一平色，无色相偏移色阶，ANSI-256 下红橙接近；（3）左右死对称 + 均匀一圈纯红描边，无单一左上光源与选择性描边；（4）上下同色像素仍输出 `▀` 前景+背景，在部分终端产生细缝。
+- Applied：`ROTOM_PIXELS` 重绘为 **28×18 像素 / 28×9 终端行**，**11 色色相偏移调色板**（亮部偏暖黄、暗部偏深酒红/靛蓝黑，ANSI-256 零碰撞），严格单一左上光源与选择性描边；经独立盲评子代理挑刺后完成终版精修（窄顶角+平圆肩线、去除额头高光条带、4×4 圆润白眶+2×2 红瞳反光与居中 2px 坏笑嘴、低饱和烟熏玻璃门+单条 45° 斜反光带、双色小脚，非眼角/瞳光 8-连通噪点为 0）。`renderRotomSprite()` 对上下同色像素改用 `bgHex(" ")` 无缝填充。`leftWidth` 22→29，分栏阈值 46→52 列（右栏起始列 31，最大总宽 111）。同步更新 `test/rotom-startup.test.ts` 与 `compact-preview/render.py`。
+- Verification：`npm --prefix rotom run build:pi` 完整隔离离线构建与全套单测通过（`coding-agent` 31 文件 528 passed / 2 skipped + 3 文件 15 passed；fork source SHA-256 `5dec0b1d5fe21400fc08168637cec3751065fa85af5ebf3562497af95a23e8d7`）；`check:pi` 通过；仓库内 `rotom/runtime/pi/node_modules` 同步后以 Node 24 跑 `test:distribution` **39/39 passed**、`verify-pi-runtime.test.mjs` **41/41 passed**，已核对编译 dist 输出 28×18 / 9 行与无缝背景空格。未覆盖用户本机活跃 `0.5.1` 安装（`~/.local/share/rotom/releases/0.5.1`）且未发版；真机桌面终端字体下的最终视觉仍待用户确认。

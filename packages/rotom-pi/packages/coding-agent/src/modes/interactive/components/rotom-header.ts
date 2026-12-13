@@ -2,35 +2,46 @@ import { type Component, Text, truncateToWidth, visibleWidth } from "@earendil-w
 import { Chalk } from "chalk";
 import { theme } from "../theme/theme.ts";
 
-// Heat Rotom badge (D-ROTOM-STARTUP-06): a square orange oven with a single pointed
-// crest, two broad fan-shaped plasma hands (and their white heat streaks), two slanted cream
-// eyes and a wide dark window. The body has no legs. 21×14 pixels / 21×7 cells; two pixel
-// rows share one terminal cell; no image protocol, download or animation. Palette keys ([.robwg]).
+// Heat Rotom badge (D-ROTOM-STARTUP-08): 28×18 pixels / 28×9 cells on a strict 1:1
+// half-block grid. 11-color hue-shifted palette (highlights warm yellow, shadows cool
+// burgundy/indigo) with a single top-left light source, selective outline, smooth 4×4
+// oval eyes, smoked-glass oven door with diagonal reflection, plump plasma mittens and
+// two-tone feet. Same-color vertical pairs use solid background cells to avoid glyph seams.
 export const ROTOM_PIXELS = [
-	"..........r..........",
-	".........ror.........",
-	".rr.....rooor.....rr.",
-	"rwrr..rooooooor..rrwr",
-	"rwwrrrooooooooorrrwwr",
-	".rwrrrooooooooorrrwr.",
-	"..rrrroowooowoorrrr..",
-	"...rrrowooowooorrr...",
-	".....rbbbbbbbbbr.....",
-	".....rbbgggggbbr.....",
-	".....rbbgggggbbr.....",
-	".....rrrrrrrrrrr.....",
-	".....................",
-	".....................",
+	".............hr.............",
+	"............hYOr............",
+	"..hhh......hYOOr.......hhh..",
+	".hWWhh..hhhYYOOOOrrr..hrrWh.",
+	"hWWrrhhhYYYOOOOOOOOorhrrWWrh",
+	"hWWrrhhhOWWOOOOOOWWoohrrrWWr",
+	"hWrrrrhhWhrWOOOOWhrWorrrrrWr",
+	".rrrrrhhWrrWOOOOWrrWorrrrrrk",
+	"..krrrrrOWWOOWWOOWWorrrrrkk.",
+	"...kkkrrbbbbbbbbbbbbkrkkkk..",
+	".......hbmggggccggmbk.......",
+	".......hbmgggccgggmbk.......",
+	".......rbmggccggggmbk.......",
+	".......rbmgccgggggmbk.......",
+	".......kbbbbbbbbbbbbk.......",
+	"........kOOOOOOOOook........",
+	".........kOOk..kOok.........",
+	"..........kk....kk..........",
 ] as const;
 
 export function renderRotomSprite(): string[] {
 	const color = new Chalk({ level: theme.getColorMode() === "truecolor" ? 3 : 2 });
 	const palette: Record<string, string> = {
-		r: "#d83a22", // red plasma arms / outline
-		o: "#f28a2b", // oven shell
-		w: "#fff1d8", // eyes / flame streaks
-		b: "#242228", // oven window
-		g: "#8dabb4", // window reflection
+		Y: "#ffbd4a", // top-left sunlit orange highlight
+		O: "#f28522", // primary oven orange
+		o: "#c7481c", // shadow burnt orange
+		W: "#fff7e6", // warm cream white (eye sclera, smirk, flame core)
+		h: "#f54c22", // sunlit vermilion-red (top-left selective outline / plasma)
+		r: "#c91f28", // primary plasma red / eye irises
+		k: "#7d162c", // shaded wine-crimson selective outline (bottom-right)
+		b: "#1f1d2b", // dark indigo-charcoal oven door frame
+		m: "#3b3a4d", // muted slate door bezel
+		g: "#6f7f8c", // smoked appliance glass
+		c: "#bfcdd6", // diagonal specular glass reflection
 	};
 	const lines: string[] = [];
 	for (let y = 0; y < ROTOM_PIXELS.length; y += 2) {
@@ -40,7 +51,9 @@ export function renderRotomSprite(): string[] {
 			const bottom = palette[ROTOM_PIXELS[y + 1]?.[x] ?? "."];
 			line += top
 				? bottom
-					? color.hex(top).bgHex(bottom)("▀")
+					? top === bottom
+						? color.bgHex(top)(" ")
+						: color.hex(top).bgHex(bottom)("▀")
 					: color.hex(top)("▀")
 				: bottom
 					? color.hex(bottom)("▄")
@@ -108,12 +121,12 @@ export class RotomHeader implements Component {
 		const state = this.getState();
 		const title = `${theme.bold(theme.fg("accent", "rotom"))} ${theme.fg("muted", `v${oneLine(state.version)}`)}`;
 		const lines = [title, ""];
-		// The 21-wide badge needs room for a readable resource column, so it appears a little
-		// wider than the bare two-column threshold; narrower panes fall back to text only.
-		if (width >= 46 && !this.expanded) {
-			const leftWidth = 22;
+		// The 28-wide badge needs room for a readable resource column, so it appears at 52+
+		// columns; narrower panes fall back to text only.
+		if (width >= 52 && !this.expanded) {
+			const leftWidth = 29;
 			const left = ["", ...renderRotomSprite().map((line) => ` ${line}`)];
-			const right = this.renderResources(Math.min(width, 104) - leftWidth - 2);
+			const right = this.renderResources(Math.min(width, 111) - leftWidth - 2);
 			for (let i = 0; i < Math.max(left.length, right.length); i++) {
 				const badge = left[i] ?? "";
 				lines.push(`${badge}${" ".repeat(leftWidth - visibleWidth(badge))}  ${right[i] ?? ""}`);
