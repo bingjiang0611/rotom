@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LOCAL_TRACE_SCHEMA_V1, boundedTag, finiteNumber, record, type TraceAttributes, type TraceStatus } from "./trace-schema.ts";
 import { assistantAttributes, contextUsageAttributes, modelAttributes, providerErrorAttributes, statusFromAssistant, summaryCallAttributes, usageAttributes } from "./model-metadata.ts";
 import { CAPABILITY_GROUP_BY_TOOL, classifyFaultSide, classifyToolOutcome, opaqueDigest, toolErrorAttributes, toolLinkAttributes, toolResultMetrics } from "./tool-metadata.ts";
-import type { TraceSinkV1 } from "./trace-writer.ts";
+import type { LocalTraceWriterV1 } from "./trace-writer.ts";
 
 type ActiveSpan = {
 	traceId: string;
@@ -18,7 +18,7 @@ function randomTraceId(): string { return randomBytes(16).toString("hex"); }
 function randomSpanId(): string { return randomBytes(8).toString("hex"); }
 
 export class LocalTraceRecorderV1 {
-	private readonly writer: TraceSinkV1;
+	private readonly writer: LocalTraceWriterV1;
 	private readonly sessionId: string;
 	private sessionSpan: ActiveSpan;
 	private operationSpan?: ActiveSpan;
@@ -48,7 +48,7 @@ export class LocalTraceRecorderV1 {
 	private readonly toolSpans = new Map<string, { span: ActiveSpan; updates: number; capabilityGroup?: string }>();
 	private previousToolSchemaDigest?: string;
 
-	constructor(writer: TraceSinkV1, sessionId: string, startAttributes: TraceAttributes) {
+	constructor(writer: LocalTraceWriterV1, sessionId: string, startAttributes: TraceAttributes) {
 		this.writer = writer;
 		this.sessionId = sessionId;
 		this.sessionSpan = this.startSpan("pi.session.runtime", undefined, startAttributes);

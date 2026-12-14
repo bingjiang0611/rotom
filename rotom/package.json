@@ -54,7 +54,6 @@
     "extensions/observability/tool-metadata.ts",
     "extensions/observability/trace-writer.ts",
     "extensions/observability/trace-recorder.ts",
-    "extensions/observability/langfuse-export.ts",
     "extensions/observability/friction.ts",
     "extensions/observability/dashboard.mjs",
     "extensions/coding-policy/index.ts",

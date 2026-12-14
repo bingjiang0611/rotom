@@ -76,18 +76,5 @@
 		"evidence": "regressed",
 		"decision": "shipped",
 		"source": "docs/agent/loop-replay.md"
-	},
-	{
-		"schema": "rotom-loop-ledger/v1",
-		"id": "L-2026-12-14-langfuse-export",
-		"date": "2026-12-14",
-		"title": "Opt-in Langfuse export of the existing metadata trace",
-		"hypothesis": "The local trace already answers what a session spent on models and tools, but reading it needs a shell. An OTLP exporter that reuses the same sanitized span records gives the same evidence in the Langfuse UI without opening a second collection path, and stays off unless project keys are present.",
-		"change": "mechanism",
-		"measurement": "Offline plus one real endpoint run, macOS, Node 24. New tests: langfuse-export.test.ts 7/7 (absent keys stay off, OTLP span mapping with usage details and no path egress, tool/agent typing plus error-only ERROR status, rejected and unreachable endpoint dropped without replay, unfinished and post-close records dropped, fanout survives a throwing sink, real session writes local trace and one remote batch). Whole observability directory 28/28; runtime distribution, release-checks and quality-boundaries 38/38. Real project: one existing session trace (60 records to 30 spans) replayed to us.cloud.langfuse.com, HTTP 200, read back pi.ai.request as GENERATION with model=dfmodel and usage input/output/cache_read/cache_creation/reasoning; metadata carried no *.path or *.root attribute. Not measured: whether the export changes diagnosis time in practice, and behaviour for long sessions above the 256-span batch cap.",
-		"result": "Exporter is wired behind LANGFUSE_PUBLIC_KEY + LANGFUSE_SECRET_KEY, fans out beside the local writer, and reports spans/dropped/failed_requests through /trace. Local trace output is unchanged. The change is in the product source only; the installed 0.5.1 release does not carry it yet.",
-		"evidence": "unmeasured",
-		"decision": "open",
-		"source": "docs/agent/langfuse-export.md"
 	}
 ]

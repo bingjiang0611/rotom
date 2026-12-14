@@ -70,7 +70,6 @@ Computer Use：helper 协议已升到 11，broker 协议 2；仲裁仍为协作�
 - dashboard 只监听随机 loopback 端口，要求 Bearer token，不开放 CORS、不加载外部资源、不自动开浏览器。
 - 分页窗口中的跨页生命周期结论显示 `N/A`，不能把 partial window 冒充完整 session。
 - **唯一例外**：Computer Use trace 会记录界面操作的目标、证据与截图（用户 2026-11-03 明确要求），因为“它点了哪个控件”无法用纯 metadata 回答。例外范围写死：输入文本只存长度与 SHA-256，不存明文；不记对话、prompt 与工具结果正文；`0700`/`0600`、拒 symlink、7 天/单会话 500 MB 有界、永不上传、`ROTOM_CU_TRACE=0` 可关。细节见 [Computer Use trace](docs/agent/computer-use-trace.md)。
-- **远端导出是显式 opt-in**：`LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY` 都设置时才把同一份 metadata trace 转发到 Langfuse，并在出站前去掉 `*.path` / `*.root`。缺 key 即完全关闭；发送内容不含 prompt、回复、工具参数与结果。细节见 [Langfuse 导出](docs/agent/langfuse-export.md)。
 
 ### 6. Browser 必须 observation-bound — [完整合同](docs/agent/contracts/browser.md)
 
