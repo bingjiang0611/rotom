@@ -1,0 +1,123 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.5.2",
+  "tag": "latest",
+  "sourceCommit": "9eb234d57af4ed57725860df96198587116830d3",
+  "sha256": "05727855ef9678ee400239eb31217f4842fe2430e1db5aadd2da07926444c70f",
+  "shasum": "0f62a9d4a58c59ec6ef323d6f5a93514479daf61",
+  "integrity": "sha512-T9OgocIxr7FAx0E5hzMNHcjFjiMKgz8gKN/AKZJRVAkQMBh1C9mcbx8ukQTEmU+LUf6+OfkW8RQWeefBnLO9IQ==",
+  "fileCount": 20249,
+  "compressedBytes": 37000263,
+  "unpackedBytes": 160611316,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.5.2.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-14T15:47:19.000Z",
+  "publishedBy": "Maintainer in their foreground terminal; agent performed registry readback.",
+  "checks": {
+    "checkPi": "PASS on macOS, Node 24.18.0",
+    "distribution": {
+      "passed": 39,
+      "failed": 0,
+      "note": "First run in the clean clone failed 2/39: source notices still named pi-background 0.4.8-rotom.2, and the clone lacked locked runtime dependencies. Fixed by commit 10cc2d67 and npm ci of the locked runtime trees; full suite then passed without changing any test."
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "findingCount": 0,
+      "filesChecked": 20250,
+      "bytesChecked": 197611579
+    },
+    "isolatedUpgrade": {
+      "from": "0.5.1",
+      "to": "0.5.2",
+      "artifactFilesChecked": 20249,
+      "missing": 0,
+      "different": 0,
+      "uninstallPassed": true
+    },
+    "isolatedInstall": {
+      "home": "empty temporary HOME, empty npmrc, separate prefix, no global Pi on PATH",
+      "version": "rotom 0.5.2",
+      "piVersion": "1.10.0-rotom.1",
+      "buildInfoCommit": "9eb234d57af4ed57725860df96198587116830d3",
+      "buildInfoDirty": false,
+      "artifactFilesChecked": 20249,
+      "missing": 0,
+      "different": 0
+    },
+    "defaultSmoke": {
+      "extensions": 7,
+      "activeToolCount": 14,
+      "registeredToolCount": 36,
+      "deferredToolsEnabled": true,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2,
+      "activeToolSchemaBytes": 21144,
+      "activeToolGuidelineBytes": 8459
+    },
+    "fullSmoke": {
+      "extensions": 7,
+      "activeToolCount": 33,
+      "registeredToolCount": 36,
+      "deferredToolsEnabled": false,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2,
+      "realCreateAgentSessionBound": true,
+      "activeToolSchemaBytes": 48118,
+      "activeToolGuidelineBytes": 13210
+    },
+    "smokeScope": "Exact unpacked artifact supplemented with same-commit unshipped maintenance files (runtime/smoke-*.mjs, context-footprint.mjs and packages/rotom-subagents); not TypeScript execution inside an npm installation.",
+    "registryReadback": "handoff preflight showed targetAbsent=true; the first handoff verify attempt aborted on a registry download timeout. A manual registry metadata read plus tarball download, then a retry of handoff verify, all returned the frozen integrity, shasum, tarball URL, byte size and SHA-256 (verified=true)."
+  },
+  "machines": [
+    {
+      "machine": "mac1",
+      "from": "0.5.1",
+      "version": "0.5.2",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "9eb234d57af4ed57725860df96198587116830d3",
+      "sha256": "05727855ef9678ee400239eb31217f4842fe2430e1db5aadd2da07926444c70f",
+      "method": "Frozen-clone scripts/install-release.sh without --force, into a previously absent release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20249,
+      "missing": 0,
+      "different": 0
+    },
+    {
+      "machine": "mac2",
+      "from": "0.5.1",
+      "version": "0.5.2",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "9eb234d57af4ed57725860df96198587116830d3",
+      "sha256": "05727855ef9678ee400239eb31217f4842fe2430e1db5aadd2da07926444c70f",
+      "method": "scp of the verified tgz and install-release.sh, then install-release.sh without --force into a previously absent release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20249,
+      "missing": 0,
+      "different": 0
+    },
+    {
+      "machine": "mac3",
+      "from": "0.5.1",
+      "version": "0.5.2",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "9eb234d57af4ed57725860df96198587116830d3",
+      "sha256": "05727855ef9678ee400239eb31217f4842fe2430e1db5aadd2da07926444c70f",
+      "method": "scp of the verified tgz and install-release.sh, then install-release.sh without --force into a previously absent release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20249,
+      "missing": 0,
+      "different": 0
+    }
+  ],
+  "activeSessionsRestarted": false,
+  "credentialCleanup": "Maintainer executed publish and cleanup in their own foreground terminal; agent did not read credentials or perform logout.",
+  "limitations": [
+    "check-personal was not run for the final artifact.",
+    "No real provider or paid request, real Chrome, phone, Linux installation, or desktop visual acceptance.",
+    "Existing full-surface footprint contract drift remains documented in the Pi migration; smoke does not waive that gate.",
+    "Per-file comparison covers artifact members, not extra installed files or other installations.",
+    "Running sessions retain the previous runtime until the user starts a new session."
+  ]
+}
