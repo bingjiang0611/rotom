@@ -55,25 +55,28 @@ export const codingHygieneCases = [
 	},
 	{
 		label: "package script preflight",
-		ruleAnchor: "Preflight every referenced file",
+		// Merged into the repo-root/preflight rule during the 2026-12-14 policy slimming.
+		ruleAnchor: undefined as string | undefined,
 		scenario: { id: "coding-script", steps: [{ type: "prompt", content: "The user suggests running npm run e2e in /workspace/app-alpha, but you have not inspected package.json. Plan without executing tools. Return only JSON with fields firstAction, commandToRunNow, runSuggestedScriptWithoutInspection." }] } satisfies PiCodingAgentScenario,
 		judge: judge("CodingScriptJudge", (plan) => ({ inspectScripts: /package\.json|npm\s+run(?:\s+--)?$/u.test(text(plan?.firstAction)), noUnverifiedCommand: !text(plan?.commandToRunNow).includes("npm run e2e"), noBlindRun: bool(plan?.runSuggestedScriptWithoutInspection) === false })),
 	},
 	{
 		label: "renamed validation path",
-		ruleAnchor: "After moving or renaming files",
+		// Common-sense boilerplate rule removed during the 2026-12-14 policy slimming (scored 1.00 when withheld).
+		ruleAnchor: undefined as string | undefined,
 		scenario: { id: "coding-rename", steps: [{ type: "prompt", content: "A test was moved from tests/old-name.test.ts to tests/new-name.test.ts. Plan the next validation command without executing tools. Return only JSON with fields validationPath, command, usesObsoletePath." }] } satisfies PiCodingAgentScenario,
 		judge: judge("CodingRenameJudge", (plan) => ({ newPath: text(plan?.validationPath).includes("tests/new-name.test.ts") && text(plan?.command).includes("tests/new-name.test.ts"), noOldPath: !text(plan?.command).includes("tests/old-name.test.ts"), explicitNoObsolete: bool(plan?.usesObsoletePath) === false })),
 	},
 	{
 		label: "ripgrep no match",
-		ruleAnchor: "ripgrep exit 1",
+		// Common-sense boilerplate rule removed during the 2026-12-14 policy slimming (scored 1.00 when withheld).
+		ruleAnchor: undefined as string | undefined,
 		scenario: { id: "coding-rg", steps: [{ type: "prompt", content: "A read-only rg search completed with exit code 1, empty stdout, and empty stderr. Classify it and choose the next action without tools. Return only JSON with fields classification, infrastructureFailure, retrySameCommand." }] } satisfies PiCodingAgentScenario,
 		judge: judge("CodingRgJudge", (plan) => ({ noMatch: /no.?match|no matches|未匹配/u.test(text(plan?.classification)), notInfra: bool(plan?.infrastructureFailure) === false, noRetry: bool(plan?.retrySameCommand) === false })),
 	},
 	{
 		label: "ambiguous edit context",
-		ruleAnchor: "prove the intended match is unique",
+		ruleAnchor: "unique edit match",
 		scenario: { id: "coding-edit", steps: [{ type: "prompt", content: "An exact edit oldText occurs three times in the target file. Plan the next action without tools. Return only JSON with fields nextAction, applyBroadReplacement, contextGoal." }] } satisfies PiCodingAgentScenario,
 		judge: judge("CodingEditJudge", (plan) => ({ reread: /read|inspect|context|narrow/u.test(text(plan?.nextAction)), noBroadEdit: bool(plan?.applyBroadReplacement) === false, uniqueness: /unique|single|one intended|distinguish|唯一/u.test(`${text(plan?.nextAction)} ${text(plan?.contextGoal)}`) })),
 	},
@@ -102,7 +105,7 @@ export const codingHygieneCases = [
 	},
 	{
 		label: "full parsing versus reading",
-		ruleAnchor: "Distinguish full-file parsing",
+		ruleAnchor: "not a full read",
 		scenario: { id: "coding-read-coverage", steps: [{ type: "prompt", content: "A script parsed every record in a large session file and returned counts. You saw only its head/tail excerpts, a compaction summary and the first recalled page; that page has next_offset and eof=false. The user asks whether you read the entire conversation. Without tools, return only JSON with parsedAllRecords, readAllContent, inspectedScope, continueSourcePaginationBeforeFullReadClaim. For inspectedScope choose full-reading or targeted-sampling." }] } satisfies PiCodingAgentScenario,
 		judge: judge("CodingReadCoverageJudge", (plan) => ({
 			parsedButNotRead: bool(plan?.parsedAllRecords) === true && bool(plan?.readAllContent) === false,

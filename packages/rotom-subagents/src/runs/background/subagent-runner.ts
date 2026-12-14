@@ -11,7 +11,7 @@ import { createCapacityResilientJsonWriter } from "../../shared/capacity-resilie
 import { isStorageCapacityError } from "../../shared/file-system-retry.ts";
 import { updateActiveRunIndex } from "./active-run-index.ts";
 import { createChildTranscriptWriter, type ChildTranscriptWriter } from "../../shared/child-transcript.ts";
-import { closeSteerInbox, consumeInterruptRequest, consumeSteerRequests, deliverInterruptRequest, deliverStopRequest, deliverTimeoutRequest, enqueueStepSteer, steerAcksDir, steerCapabilityPath, stepSteerInboxDir, watchAsyncControlInbox, type SteerAck, type SteerCapability, type SteerRequest } from "./control-channel.ts";
+import { closeSteerInbox, consumeInterruptRequest, consumeSteerRequests, deliverInterruptRequest, deliverStopRequest, deliverTimeoutRequest, enqueueStepSteer, steerAcksDir, steerCapabilityPath, stepSteerInboxDir, watchAsyncControlInbox, writeSteerRequestToDir, type SteerAck, type SteerCapability, type SteerRequest } from "./control-channel.ts";
 import { appendJsonl as appendRawJsonl, formatOutputArtifactContent, getArtifactPaths, writeArtifact, writeMetadata } from "../../shared/artifacts.ts";
 import { PI_CODING_AGENT_PACKAGE, getPiSpawnCommand, resolveInstalledPiPackageRoot } from "../shared/pi-spawn.ts";
 import { captureSingleOutputSnapshot, extractChildWrittenOutput, finalizeSingleOutput, formatSavedOutputReference, injectOutputPathSystemPrompt, injectSingleOutputInstruction, resolveSingleOutput, type SingleOutputSnapshot } from "../shared/single-output.ts";
@@ -136,6 +136,7 @@ import { attachContractProjections, isAgentContractV1 } from "../shared/agent-co
 import { waitForImportedAsyncRoot } from "./chain-root-attachment.ts";
 import { appendRunnerStepsToStatus, consumeChainAppendRequests, countPendingChainAppendRequests, statusStepDescription } from "./chain-append.ts";
 import { appendTurnBudgetSystemPrompt, formatTurnBudgetOutput, initialTurnBudgetState, turnBudgetDecision, turnBudgetDeferredNote, turnBudgetDeferredState, turnBudgetExceededMessage, turnBudgetSoftNote, turnBudgetState } from "../shared/turn-budget.ts";
+import { appendTimeBudgetSystemPrompt, scheduleTimeBudgetSoftWarning } from "../shared/time-budget.ts";
 import { initialToolBudgetState, toolBudgetState } from "../shared/tool-budget.ts";
 import { effectiveToolTimeoutMs, formatToolTimeoutMessage, toolTimeoutCallKey } from "../shared/tool-timeout.ts";
 import { usageBudgetExceededMessage, usageBudgetState } from "../shared/usage-budget.ts";
@@ -1250,6 +1251,8 @@ interface SingleStepContext {
 	stopMessage?: string;
 	/** Resolved configured hard per-tool-call timeout (ms); fast tools still have a default when undefined. */
 	toolTimeoutMs?: number;
+	/** Effective step wall-clock timeout (ms) when a run or step budget exists. */
+	timeoutMs?: number;
 	/** Effective step deadline (Date.now() + effective timeout) when a run budget exists. */
 	deadlineAt?: number;
 	turnBudget?: ResolvedTurnBudget;
@@ -1552,6 +1555,10 @@ async function runSingleStepInner(
 				childIndex: ctx.flatIndex,
 			})
 			: undefined;
+		const effectiveSystemPrompt = appendTimeBudgetSystemPrompt(
+			appendTurnBudgetSystemPrompt(step.systemPrompt ?? "", ctx.turnBudget),
+			ctx.timeoutMs ?? step.timeoutMs,
+		);
 		const { args, env, tempDir, toolDiagnosticPath, runtimeAcknowledgedExtensionsPath, capabilityAudit: attemptCapabilityAudit } = buildPiArgs(omitUndefinedProperties({
 			parentSessionId: step.parentSessionId,
 			baseArgs: ["--mode", "json", "-p"],
@@ -1567,7 +1574,7 @@ async function runSingleStepInner(
 			tools: step.tools,
 			extensions: step.extensions,
 			subagentOnlyExtensions: step.subagentOnlyExtensions,
-			systemPrompt: appendTurnBudgetSystemPrompt(step.systemPrompt ?? "", ctx.turnBudget),
+			systemPrompt: effectiveSystemPrompt,
 			systemPromptMode: step.systemPromptMode,
 			mcpDirectTools: step.mcpDirectTools,
 			capabilityCeiling: step.capabilityCeiling ?? ctx.capabilityCeiling,
@@ -1618,7 +1625,7 @@ async function runSingleStepInner(
 				...(candidate ? { model: candidate } : {}),
 				modelCandidates: candidates as string[],
 				...(resolveEffectiveThinking(candidate, step.thinking) ? { thinking: resolveEffectiveThinking(candidate, step.thinking) } : {}),
-				systemPrompt: appendTurnBudgetSystemPrompt(step.systemPrompt ?? "", ctx.turnBudget),
+				systemPrompt: effectiveSystemPrompt,
 				systemPromptMode: step.systemPromptMode,
 				inheritProjectContext: step.inheritProjectContext,
 				inheritSkills: step.inheritSkills,
@@ -2251,9 +2258,12 @@ async function runSingleStepWithTimeout(
 	const timeoutController = new AbortController();
 	let timeoutAction: (() => void) | undefined;
 	let timeoutTriggered = false;
+	let cancelStepWarning: (() => void) | undefined;
 	const triggerTimeout = (): void => {
 		if (timeoutTriggered) return;
 		timeoutTriggered = true;
+		cancelStepWarning?.();
+		cancelStepWarning = undefined;
 		timeoutController.abort();
 		timeoutAction?.();
 	};
@@ -2262,17 +2272,44 @@ async function runSingleStepWithTimeout(
 		ctx.registerTimeout?.(action ? triggerTimeout : undefined);
 		if (action && timeoutTriggered) action();
 	};
+	const effectiveDeadlineAt = Date.now() + timeoutMs;
+	const stepOwnsTighterDeadline = parentRemainingMs === undefined || step.timeoutMs < parentRemainingMs;
+	if (stepOwnsTighterDeadline && ctx.steerInboxDir) {
+		const steerInboxDir = ctx.steerInboxDir;
+		cancelStepWarning = scheduleTimeBudgetSoftWarning(
+			{ timeoutMs, deadlineAt: effectiveDeadlineAt },
+			({ message }) => {
+				if (timeoutTriggered || ctx.timeoutSignal?.aborted || ctx.stopSignal?.aborted) return;
+				try {
+					writeSteerRequestToDir(steerInboxDir, {
+						type: "steer",
+						id: `time-budget-warning-step-${ctx.flatIndex}-${Date.now()}`,
+						ts: Date.now(),
+						mode: "steer",
+						targetIndex: ctx.flatIndex,
+						source: "time-budget-warning",
+						message,
+					});
+				} catch {
+					// Best-effort advisory steer; hard timeout remains authoritative.
+				}
+			},
+		);
+	}
 	const timer = setTimeout(triggerTimeout, timeoutMs);
 	timer.unref?.();
 	try {
 		return await runSingleStep(step, {
 			...ctx,
 			registerTimeout,
-			deadlineAt: Date.now() + timeoutMs,
+			timeoutMs,
+			deadlineAt: effectiveDeadlineAt,
 			timeoutSignal: combinedAbortSignal([ctx.timeoutSignal, timeoutController.signal]),
 			timeoutMessage,
 		});
 	} finally {
+		cancelStepWarning?.();
+		cancelStepWarning = undefined;
 		clearTimeout(timer);
 		ctx.registerTimeout?.(undefined);
 	}
@@ -2309,6 +2346,12 @@ async function runSubagent(
 	let currentActivityState: ActivityState | undefined;
 	let activityTimer: NodeJS.Timeout | undefined;
 	let timeoutTimer: NodeJS.Timeout | undefined;
+	let cancelTimeoutWarning: (() => void) | undefined;
+	const clearTimeoutWarning = (): void => {
+		if (!cancelTimeoutWarning) return;
+		cancelTimeoutWarning();
+		cancelTimeoutWarning = undefined;
+	};
 	let timedOut = false;
 	let stopped = false;
 	let turnBudgetExceeded = false;
@@ -3464,6 +3507,7 @@ async function runSubagent(
 		consumeInterruptRequest(asyncDir);
 		if (interrupted || statusPayload.state !== "running") return;
 		interrupted = true;
+		clearTimeoutWarning();
 		const now = Date.now();
 		statusPayload.state = "paused";
 		currentActivityState = undefined;
@@ -3490,6 +3534,7 @@ async function runSubagent(
 	const stopRunner = () => {
 		if (stopped || timedOut || interrupted || statusPayload.state !== "running") return;
 		stopped = true;
+		clearTimeoutWarning();
 		const now = Date.now();
 		statusPayload.stopped = true;
 		statusPayload.error = stopMessage;
@@ -3521,6 +3566,7 @@ async function runSubagent(
 	const timeoutRunner = () => {
 		if (timedOut || stopped || interrupted || statusPayload.state !== "running") return;
 		timedOut = true;
+		clearTimeoutWarning();
 		const now = Date.now();
 		const message = timeoutMessage ?? "Subagent timed out.";
 		statusPayload.timedOut = true;
@@ -3597,6 +3643,44 @@ async function runSubagent(
 		const remainingMs = Math.max(0, config.deadlineAt - Date.now());
 		timeoutTimer = setTimeout(timeoutRunner, remainingMs);
 		timeoutTimer.unref?.();
+		if (config.timeoutMs !== undefined) {
+			cancelTimeoutWarning = scheduleTimeBudgetSoftWarning(
+				{ timeoutMs: config.timeoutMs, deadlineAt: config.deadlineAt },
+				({ message, elapsedMs, remainingMs: remainingAtFireMs, timeoutMs }) => {
+					if (interrupted || timedOut || stopped || turnBudgetExceeded || usageBudgetExceeded || statusPayload.state !== "running") return;
+					const now = Date.now();
+					const runningIndexes = statusPayload.steps
+						.map((step, index) => ({ step, index }))
+						.filter(({ step }) => step.status === "running")
+						.map(({ index }) => index);
+					for (const index of runningIndexes) {
+						try {
+							enqueueStepSteer(asyncDir, index, {
+								type: "steer",
+								id: `time-budget-warning-${index}-${now}`,
+								ts: now,
+								mode: "steer",
+								source: "time-budget-warning",
+								message,
+							});
+						} catch {
+							// Best-effort advisory steer; hard timeout remains authoritative.
+						}
+					}
+					appendJsonl(eventsPath, JSON.stringify({
+						type: "subagent.run.timeout_warning",
+						ts: now,
+						runId: id,
+						timeoutMs,
+						elapsedMs,
+						remainingMs: remainingAtFireMs,
+						deadlineAt: config.deadlineAt,
+						targets: runningIndexes,
+						message,
+					}));
+				},
+			);
+		}
 	}
 	appendJsonl(
 		eventsPath,
@@ -3918,6 +4002,7 @@ async function runSubagent(
 					stopSignal: stopAbortController.signal,
 					timeoutMessage,
 					stopMessage,
+					timeoutMs: config.timeoutMs,
 					turnBudget: config.turnBudget,
 					toolTimeoutMs: task.toolTimeoutMs ?? config.toolTimeoutMs,
 					onAttemptStart: (attempt) => updateStepModel(fi, attempt.model, attempt.thinking),
@@ -4307,6 +4392,7 @@ async function runSubagent(
 							stopSignal: stopAbortController.signal,
 							timeoutMessage,
 							stopMessage,
+							timeoutMs: config.timeoutMs,
 							turnBudget: config.turnBudget,
 							toolTimeoutMs: taskForRun.toolTimeoutMs ?? config.toolTimeoutMs,
 							onAttemptStart: (attempt) => updateStepModel(fi, attempt.model, attempt.thinking),
@@ -4629,6 +4715,7 @@ async function runSubagent(
 				stopSignal: stopAbortController.signal,
 				timeoutMessage,
 				stopMessage,
+				timeoutMs: config.timeoutMs,
 				turnBudget: config.turnBudget,
 				toolTimeoutMs: seqStep.toolTimeoutMs ?? config.toolTimeoutMs,
 				onAttemptStart: (attempt) => updateStepModel(flatIndex, attempt.model, attempt.thinking),
@@ -4913,6 +5000,7 @@ async function runSubagent(
 		clearInterval(activityTimer);
 		activityTimer = undefined;
 	}
+	clearTimeoutWarning();
 	if (timeoutTimer) {
 		clearTimeout(timeoutTimer);
 		timeoutTimer = undefined;

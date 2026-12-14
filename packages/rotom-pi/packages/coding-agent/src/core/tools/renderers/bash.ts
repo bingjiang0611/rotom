@@ -58,6 +58,13 @@ function rebuildBashResultRenderComponent(
 	component.clear();
 
 	let output = getTextOutput(result as any, showImages).trim();
+	// The model-only elapsed note duplicates timerText and would hide the truncation footer below.
+	if (!options.isPartial) {
+		const elapsedFooter = output.match(/\n\n\[elapsed: (\d+\.\d)s\]$/);
+		if (elapsedFooter && Number(elapsedFooter[1]) >= 5) {
+			output = output.slice(0, elapsedFooter.index).trimEnd();
+		}
+	}
 	const truncation = result.details?.truncation;
 	const fullOutputPath = result.details?.fullOutputPath;
 	const fullOutputError = result.details?.fullOutputError;

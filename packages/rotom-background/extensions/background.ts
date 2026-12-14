@@ -322,7 +322,7 @@ export default function (pi: ExtensionAPI) {
 			...pisBash,
 			promptGuidelines: [
 				...(pisBash.promptGuidelines ?? []),
-				`A bash command still running after ${AUTO_BACKGROUND_SECS} seconds, or after its timeout if that is shorter, moves to the background on its own, as if started with job_start, and you get its job id instead of its output; it is not stopped. Still start a command you expect to take that long with job_start, so you choose wake_on and the turn isn't held up first.`,
+				`A bash command still running after ${AUTO_BACKGROUND_SECS}s (or its shorter timeout) moves to the background on its own, as if started with job_start, returning its job id without stopping it. Prefer job_start upfront for long commands.`,
 			],
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				// Built per call from the same settings Pi builds its own bash from

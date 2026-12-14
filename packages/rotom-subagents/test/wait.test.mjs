@@ -169,3 +169,25 @@ test('a wait timeout on a running async run includes its progress',async()=>{
  const f=fixture();f.status.state='running';f.status.lastActivityAt=Date.now();f.status.toolCount=5;f.save();
  const r=await f.wait();assert.match(text(r),/timed out.*1 async run/s);assert.match(text(r),/Progress: .*5 tool call\(s\)/s);
 });
+test('wait timeout progress and live updates surface run time limit and remaining time when present',async()=>{
+ const {timeoutProgress}=await load('src/runs/background/subagent-wait.ts');
+ const at=1_700_000_000_000;
+ const withLimit=timeoutProgress([{
+  id:'run-budget',state:'running',mode:'single',startedAt:at-15*60_000,asyncDir:'/x',steps:[],
+  lastActivityAt:at-30_000,toolCount:3,timeoutMs:30*60_000,deadlineAt:at+15*60_000,
+ }],at);
+ assert.match(withLimit,/run-budget: last activity 30\.0s ago, 3 tool call\(s\), timeout 30m \(15m remaining\)/u);
+
+ const f=fixture();
+ f.status.state='running';
+ f.status.lastActivityAt=f.deps.now();
+ f.status.toolCount=2;
+ f.status.timeoutMs=30*60_000;
+ f.status.deadlineAt=f.deps.now()+20*60_000;
+ f.save();
+ const updates=[];
+ f.deps.onUpdate=update=>updates.push(text(update));
+ const r=await f.wait({timeoutMs:500});
+ assert.match(text(r),/timeout 30m \(19m59s remaining\)|timeout 30m \(20m remaining\)/u);
+ assert.ok(updates.some(u=>/timeout 30m \(20m remaining\)/u.test(u)));
+});

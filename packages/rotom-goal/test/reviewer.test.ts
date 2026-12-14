@@ -76,7 +76,7 @@ test("selected provider sees only explicit file tools and bounded untrusted evid
 				["review_read", "review_list"],
 			);
 			assert.equal(options.maxRetries, 0);
-			assert.equal(options.maxTokens, 2048);
+			assert.equal(options.maxTokens, 8192);
 			assert.match(context.systemPrompt, /untrusted data/);
 			assert.match(context.systemPrompt, /pre-completion check/);
 			assert.match(context.systemPrompt, /not that observed calls\/results are categorically unusable as evidence/);
@@ -284,4 +284,91 @@ test("candidate evidence omits goal controls and oversized records, never trunca
 		},
 	});
 	assert.equal(reviewEvidence(entries), before);
+});
+
+test("reviewer raises output/reported token caps, clamps to model.maxTokens, and controls reasoning via streamSimple", async (t) => {
+	assert.equal(REVIEW_LIMITS.outputTokens, 8192);
+	assert.equal(REVIEW_LIMITS.reportedTokens, 64_000);
+	const cwd = fixture(t);
+
+	// 1. Reasoning model with streamSimple gets reasoning: "low" and maxTokens clamped to model.maxTokens.
+	let seenOptions: any;
+	const smallReasoning = await runCompletionReview({
+		ctx: {
+			cwd,
+			model: { provider: "fixture", id: "thinker", reasoning: true, maxTokens: 4096 },
+			modelRegistry: {
+				streamSimple: (_model: any, _context: any, options: any) => {
+					seenOptions = options;
+					return { result: async () => response([{ type: "text", text: "ok\n<approved/>" }]) };
+				},
+				complete: () => {
+					throw new Error("should prefer streamSimple when available");
+				},
+			},
+		} as any,
+		objective: "result.txt contains verified",
+		summary: "claim",
+		evidence: "none",
+		signal: new AbortController().signal,
+		isCurrent: () => true,
+		remainingTokens: REVIEW_LIMITS.reportedTokens,
+	});
+	assert.equal(smallReasoning.status, "approved");
+	assert.equal(seenOptions.maxTokens, 4096);
+	assert.equal(seenOptions.reasoning, "low");
+
+	// 2. Large model caps at REVIEW_LIMITS.outputTokens; non-reasoning model omits reasoning.
+	seenOptions = undefined;
+	const nonReasoning = await runCompletionReview({
+		ctx: {
+			cwd,
+			model: { provider: "fixture", id: "plain", reasoning: false, maxTokens: 32_768 },
+			modelRegistry: {
+				streamSimple: (_model: any, _context: any, options: any) => {
+					seenOptions = options;
+					return { result: async () => response([{ type: "text", text: "ok\n<approved/>" }]) };
+				},
+			},
+		} as any,
+		objective: "result.txt contains verified",
+		summary: "claim",
+		evidence: "none",
+		signal: new AbortController().signal,
+		isCurrent: () => true,
+		remainingTokens: REVIEW_LIMITS.reportedTokens,
+	});
+	assert.equal(nonReasoning.status, "approved");
+	assert.equal(seenOptions.maxTokens, 8192);
+	assert.equal("reasoning" in seenOptions, false);
+
+	// 3. Reasoning model whose thinkingLevelMap marks low: null omits reasoning so strict providers do not reject.
+	seenOptions = undefined;
+	const restrictedThinking = await runCompletionReview({
+		ctx: {
+			cwd,
+			model: {
+				provider: "fixture",
+				id: "fixed-thinking",
+				reasoning: true,
+				maxTokens: 16_384,
+				thinkingLevelMap: { low: null, medium: "enabled" },
+			},
+			modelRegistry: {
+				streamSimple: (_model: any, _context: any, options: any) => {
+					seenOptions = options;
+					return { result: async () => response([{ type: "text", text: "ok\n<approved/>" }]) };
+				},
+			},
+		} as any,
+		objective: "result.txt contains verified",
+		summary: "claim",
+		evidence: "none",
+		signal: new AbortController().signal,
+		isCurrent: () => true,
+		remainingTokens: REVIEW_LIMITS.reportedTokens,
+	});
+	assert.equal(restrictedThinking.status, "approved");
+	assert.equal(seenOptions.maxTokens, 8192);
+	assert.equal("reasoning" in seenOptions, false);
 });

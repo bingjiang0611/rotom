@@ -13,14 +13,13 @@ import { createHarvestShared, type HarvestShared, type RepeatCandidate, type Tur
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
 
-// Re-exported so the detectors, the report and the tests keep one import surface.
+// Re-exported so detectors, reports and tests keep one import surface.
 export { isBareContinue, isCorrection, similarity } from "./harvest-text.ts";
-// The cross-session state and its one held repeat live in their own module; re-exported here so every
-// existing importer keeps one import surface.
 export { createHarvestShared } from "./harvest-shared.ts";
 export type { HarvestShared, RepeatCandidate, TurnCandidate } from "./harvest-shared.ts";
 export { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, releaseOf, resolveStartedAt, type EntryClass } from "./harvest-signals.ts";
 export { TOOL_ERROR_CATEGORIES, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, runtimeVersionOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptFollowUp, type InterruptTriage, type ToolErrorCategory } from "./harvest-signals.ts";
+export * from "./friction-harvest.ts";
 
 export const HARVEST_SCHEMA = "rotom-loop-harvest/v1";
 import { INTERVENTION_KINDS, compactionFailuresFromTrace, northStar, type InterventionKind } from "./harvest-north-star.ts";

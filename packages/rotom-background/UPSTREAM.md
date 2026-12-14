@@ -4,7 +4,7 @@
 - Repository: <https://github.com/pringled/pi-extensions> (`packages/pi-background`), gitHead `822e576a6e00e9dcae9bb17899c007d2acf7139c`
 - Baseline: npm `0.4.8`, tarball integrity `sha512-K89z3LBYy6wyYX56dwDeyF3iit+O/CEOg9Dr9FJQiJpVsm6P1DWDG1tgLOGQ2UVox9f7ftb13SaAsFhhzaa1hA==`.
 - License: MIT, Copyright (c) 2026 Thomas van Dongen; original notice retained in `LICENSE`.
-- Maintained version: `0.4.8-rotom.1`, a private component of [rotom](https://github.com/bingjiang0611/rotom), not an upstream or npm release.
+- Maintained version: `0.4.8-rotom.2`, a private component of [rotom](https://github.com/bingjiang0611/rotom), not an upstream or npm release.
 
 ## What it does
 
@@ -26,6 +26,10 @@ Everything except the changes below: Pi's own bash definition is wrapped per cal
 ### `.rotom.1`
 
 - **Sidebar status for running jobs.** Herdr has a closed set of agent states (`idle`, `working`, `blocked`, `done`, `unknown`), and a pane whose agent is idle while jobs still run reads `idle` there. Such a pane now reports a display-only state label through `herdr pane report-metadata`: `● 1 job · job2 3m31s`, repeated every 30 s for the elapsed time and the 120 s TTL, cleared when the last job ends or the session shuts down. Labels cover `idle`, `done` and `working` only, so a blocked pane keeps saying so, and waits, notifications, and rollups keep using the semantic state. It runs only inside a Herdr pane (`HERDR_ENV=1`), and its source id `pi-background:herdr` is separate from `pi-subagents:herdr`, so neither clears the other's labels. Packed as the vendor archive `pi-background-0.4.8-rotom.1.tgz`; `runtime/product-config.mjs` pins it by integrity.
+
+### `.rotom.2`
+
+- **Concise tool prompt guidelines.** Trimmed `job_start`'s 10-item `promptGuidelines` in `extensions/tools.ts` down to 4 concise, load-bearing guidelines (use `job_start` for >30s commands, use `wake_on` only for mid-run pattern wakeups, never poll/sleep in bash, output goes to private log without redirection) and shortened the wrapped `bash` auto-background guideline in `extensions/background.ts` while preserving all runtime behavior.
 
 ## Verification
 

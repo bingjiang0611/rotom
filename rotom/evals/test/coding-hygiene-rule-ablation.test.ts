@@ -102,9 +102,11 @@ it("parses the product policy into rules that rebuild byte for byte", () => {
 	expect(hygienePolicyText(policy)).toBe(policy.body);
 });
 
-it("binds every scenario to exactly one distinct rule", () => {
-	const resolved = codingHygieneCases.map((item) => resolveHygieneRule(policy, item.ruleAnchor));
-	expect(new Set(resolved).size).toBe(codingHygieneCases.length);
+it("binds every anchored scenario to exactly one distinct rule", () => {
+	const anchored = codingHygieneCases.filter((item): item is typeof item & { ruleAnchor: string } => typeof item.ruleAnchor === "string");
+	expect(anchored.length).toBeGreaterThanOrEqual(5);
+	const resolved = anchored.map((item) => resolveHygieneRule(policy, item.ruleAnchor));
+	expect(new Set(resolved).size).toBe(anchored.length);
 	for (const rule of resolved) expect(policy.rules).toContain(rule);
 });
 
@@ -188,7 +190,8 @@ it("reconstructs a prompt byte-identical to the product path", async () => {
 });
 
 it("withholds exactly the targeted rule and keeps the rest", async () => {
-	const target = resolveHygieneRule(policy, codingHygieneCases[0].ruleAnchor);
+	const anchored = codingHygieneCases.find((item): item is typeof item & { ruleAnchor: string } => typeof item.ruleAnchor === "string")!;
+	const target = resolveHygieneRule(policy, anchored.ruleAnchor);
 	const prompt = await sentSystemPrompt({ withheldRule: target, reconstruct: true });
 	expect(prompt).not.toContain(target);
 	expect(prompt).toContain(policy.header);

@@ -40,9 +40,9 @@ it("rotom defaults compose offload, Action Fusion edits and exact recall without
 			const defaults = loadRotomSolPiConfig({ cwd: workspace, isProjectTrusted: () => true }, configDir);
 			expect(defaults).toBe(ROTOM_SOL_PI_DEFAULT_CONFIG);
 			expect(defaults).toMatchObject({ actionFusion: true, observationPack: true, compactionOffload: true,
-				evidencePreservingReducer: true, onlineContextCompact: false });
-			// Derive the real no-file defaults first. The isolated config changes only
-			// Reducer, so the normal product wrapper loads the full combination safely.
+				evidencePreservingReducer: false, onlineContextCompact: false });
+			// Derive the real no-file defaults first. The isolated config keeps Reducer off
+			// explicitly so the normal product wrapper loads the full combination safely.
 			await writeFile(join(configDir, "sol-pi.json"), JSON.stringify({ ...defaults, evidencePreservingReducer: false }));
 			await writeFile(join(configDir, "settings.json"), JSON.stringify({ retry: { enabled: false },
 				compaction: { enabled: true, reserveTokens: 256_000 - REPLAY_THRESHOLD, keepRecentTokens: REPLAY_KEEP_RECENT } }));

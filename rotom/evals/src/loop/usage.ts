@@ -97,6 +97,13 @@ export const USAGE = `Usage: npm run loop -- <command>
   ledger
       Validate every loop/ledger/<month>.json shard and print the experiment history.
 
+  unhobble [--json] [--root DIR] [--friction PATH]
+      Read-only static + ledger audit (zero model calls) surfacing five harness-debt
+      categories: shipped ledger entries with unmeasured/inconclusive evidence, hardcoded
+      small token/context caps, prompt anti-pattern signals in rotom/extensions and
+      rotom/skills, deferred-tools drift between DEFERRED_CAPABILITY_GROUPS and
+      search_tools, and a summary of unattended friction.jsonl when present.
+
   replay --incident <sessionId:entryId> [--repeats N] [--frozen DIR] [--current DIR]
          [--model provider/model] [--check COMMAND] [--origin-check [--origin-only]] [--out DIR]
       Re-run one recorded failure against a frozen product in an isolated copy of the

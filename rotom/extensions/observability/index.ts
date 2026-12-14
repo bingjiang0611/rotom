@@ -5,10 +5,14 @@ import { toolSurfaceMetrics } from "./tool-metadata.ts";
 import { LocalTraceWriterV1, TraceFanoutV1, localTracePathForSessionFile, type TraceSinkV1 } from "./trace-writer.ts";
 import { LangfuseExporterV1, langfuseConfigFromEnvironment } from "./langfuse-export.ts";
 import { LocalTraceRecorderV1 } from "./trace-recorder.ts";
-
-function enabledByEnvironment(value = process.env.ROTOM_OBSERVABILITY): boolean {
-	return value === undefined || !/^(?:0|false|no)$/iu.test(value.trim());
-}
+import {
+	FRICTION_TOOL_NAME,
+	createFrictionToolDefinition,
+	extractModelMetadata,
+	observabilityEnabledByEnvironment,
+	shouldEnableFrictionTool,
+	type FrictionSessionState,
+} from "./friction.ts";
 
 export function createObservabilityExtensionV1() {
 	return function observabilityExtension(pi: ExtensionAPI): void {
@@ -17,6 +21,37 @@ export function createObservabilityExtensionV1() {
 		let localWriter: LocalTraceWriterV1 | undefined;
 		let exporter: LangfuseExporterV1 | undefined;
 		let unavailableReason = "session-not-started";
+		let frictionToolRegistered = false;
+		let frictionDeactivated = false;
+		let frictionState: FrictionSessionState = { enabled: false };
+
+		const syncFrictionTool = (ctx: ExtensionContext) => {
+			if (shouldEnableFrictionTool(ctx, process.env)) {
+				frictionState = {
+					enabled: true,
+					sessionId: ctx.sessionManager.getSessionId(),
+					model: extractModelMetadata(ctx.model),
+				};
+				if (!frictionToolRegistered && typeof pi.registerTool === "function") {
+					pi.registerTool(createFrictionToolDefinition(() => frictionState) as Parameters<ExtensionAPI["registerTool"]>[0]);
+					frictionToolRegistered = true;
+					frictionDeactivated = false;
+				} else if (frictionDeactivated && typeof pi.getActiveTools === "function" && typeof pi.setActiveTools === "function") {
+					const active = pi.getActiveTools();
+					if (!active.includes(FRICTION_TOOL_NAME)) pi.setActiveTools([...active, FRICTION_TOOL_NAME]);
+					frictionDeactivated = false;
+				}
+				return;
+			}
+			frictionState = { enabled: false };
+			if (frictionToolRegistered && typeof pi.getActiveTools === "function" && typeof pi.setActiveTools === "function") {
+				const active = pi.getActiveTools();
+				if (active.includes(FRICTION_TOOL_NAME)) {
+					pi.setActiveTools(active.filter((name) => name !== FRICTION_TOOL_NAME));
+					frictionDeactivated = true;
+				}
+			}
+		};
 
 		pi.registerCommand("trace", {
 			description: "Show the current metadata trace paths and write status",
@@ -40,7 +75,8 @@ export function createObservabilityExtensionV1() {
 			writer = undefined;
 			localWriter = undefined;
 			exporter = undefined;
-			if (!enabledByEnvironment()) { unavailableReason = "disabled-by-ROTOM_OBSERVABILITY"; return; }
+			syncFrictionTool(ctx);
+			if (!observabilityEnabledByEnvironment()) { unavailableReason = "disabled-by-ROTOM_OBSERVABILITY"; return; }
 			const sessionFile = ctx.sessionManager.getSessionFile();
 			const sinks: TraceSinkV1[] = [];
 			if (sessionFile) {
@@ -80,6 +116,7 @@ export function createObservabilityExtensionV1() {
 		pi.on("session_compact", (event) => recorder?.compactionEnd(event, false));
 		pi.on("session_compact_failed", (event) => recorder?.compactionEnd(event, true));
 		pi.on("session_shutdown", async (event) => {
+			frictionState = { enabled: false };
 			await recorder?.shutdown(event.reason);
 			recorder = undefined;
 		});

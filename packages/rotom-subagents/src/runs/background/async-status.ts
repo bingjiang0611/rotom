@@ -8,6 +8,7 @@ import { readStatus } from "../../shared/utils.ts";
 import { attachRootChildrenToSteps, buildNestedRouteIndex, findNestedRouteForRootId, type NestedRoute, projectNestedEvents } from "../shared/nested-events.ts";
 import { formatNestedRunStatusLines } from "../shared/nested-render.ts";
 import { formatRunFanoutBudget, getRunFanoutBudgetSnapshot, readRunFanoutBudgetDescriptor } from "../shared/run-fanout-budget.ts";
+import { formatTimeLimitFact } from "../shared/time-budget.ts";
 import { flatToLogicalStepIndex, normalizeParallelGroups } from "./parallel-groups.ts";
 import { contextModeLabel, summarizeContextModes, type ContextMode, type ContextSummary } from "../shared/context-mode.ts";
 import { reconcileAsyncRun, reconcileNestedAsyncDescendants, StaleWorkflowExecutionUnknownError } from "./stale-run-reconciler.ts";
@@ -543,21 +544,22 @@ export function formatAsyncRunProgressLabel(run: Pick<AsyncRunSummary, "mode" | 
 	return run.currentStep !== undefined ? `step ${run.currentStep + 1}/${stepCount}` : `steps ${stepCount}`;
 }
 
-function formatRunHeader(run: AsyncRunSummary): string {
+function formatRunHeader(run: AsyncRunSummary, nowMs = Date.now()): string {
 	const stepLabel = formatAsyncRunProgressLabel(run);
 	const cwd = run.cwd ? shortenPath(run.cwd) : shortenPath(run.asyncDir);
 	const activity = formatActivityFacts(run);
+	const timeLimit = formatTimeLimitFact({ timeoutMs: run.timeoutMs, deadlineAt: run.deadlineAt, state: run.state, now: nowMs });
 	const pending = run.pendingAppends ? ` | ${run.pendingAppends} pending append${run.pendingAppends === 1 ? "" : "s"}` : "";
 	const context = contextModeLabel(run.context);
-	return `${run.id} | ${run.state}${activity ? ` | ${activity}` : ""} | ${run.mode}${context ? ` ${context}` : ""} | ${stepLabel}${pending} | ${cwd}`;
+	return `${run.id} | ${run.state}${activity ? ` | ${activity}` : ""}${timeLimit ? ` | ${timeLimit}` : ""} | ${run.mode}${context ? ` ${context}` : ""} | ${stepLabel}${pending} | ${cwd}`;
 }
 
-export function formatAsyncRunList(runs: AsyncRunSummary[], heading = "Active async runs"): string {
+export function formatAsyncRunList(runs: AsyncRunSummary[], heading = "Active async runs", nowMs = Date.now()): string {
 	if (runs.length === 0) return `No ${heading.toLowerCase()}.`;
 
 	const lines = [`${heading}: ${runs.length}`, ""];
 	for (const run of runs) {
-		lines.push(`- ${formatRunHeader(run)}`);
+		lines.push(`- ${formatRunHeader(run, nowMs)}`);
 		for (const step of run.steps) {
 			lines.push(`  ${formatStepLine(step)}`);
 			lines.push(...formatNestedRunStatusLines(step.children, { indent: "    ", maxLines: 12 }));

@@ -18,6 +18,7 @@ import { CLASSIFIER_VERSION, QUEUE_CONFIDENCE, readCache } from "./classifier.ts
 import { launcherComplete } from "./classifier-cli.ts";
 import { originCheck, replayIncident } from "./replay-run.ts";
 import { replayGateCommand } from "./replay-gate-commands.ts";
+import { renderUnhobbleMarkdown, runUnhobbleAudit } from "./unhobble.ts";
 import { readdirSync, statSync } from "node:fs";
 
 const evalsRoot = resolve(import.meta.dirname, "../..");
@@ -238,6 +239,20 @@ async function main(argv: string[]): Promise<number> {
 		const entries = parseLedgerDir(LEDGER, repoRoot);
 		for (const entry of entries) console.log(`${entry.date}  ${entry.change.padEnd(9)} ${entry.evidence.padEnd(15)} ${entry.decision.padEnd(8)} ${entry.title}`);
 		console.log(`${entries.length} entries; ${entries.filter((entry) => entry.evidence === "improved").length} with measured improvement`);
+		return 0;
+	}
+	if (command === "unhobble") {
+		const { values } = parseArgs({
+			args: rest,
+			options: { json: { type: "boolean" }, root: { type: "string" }, friction: { type: "string" } },
+		});
+		const targetRoot = values.root ? resolve(values.root) : repoRoot;
+		const report = await runUnhobbleAudit({
+			repoRoot: targetRoot,
+			ledgerDir: values.root ? join(targetRoot, "rotom", "evals", "loop", "ledger") : LEDGER,
+			frictionPath: values.friction ?? join(defaultLoopDir(), "friction.jsonl"),
+		});
+		process.stdout.write(values.json ? `${JSON.stringify(report, null, "\t")}\n` : renderUnhobbleMarkdown(report));
 		return 0;
 	}
 	console.error(USAGE);

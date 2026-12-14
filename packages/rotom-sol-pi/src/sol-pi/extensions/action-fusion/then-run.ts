@@ -34,8 +34,15 @@ export function createThenRunSchema(description: string) {
 	return Type.Optional(
 		Type.Object(
 			{
-				command: Type.String({ description: "Bash command to run" }),
-				timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional, no default timeout)" })),
+				command: Type.String({
+					description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
+				}),
+				timeout: Type.Optional(
+					Type.Number({
+						description:
+							"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
+					}),
+				),
 			},
 			{ description },
 		),

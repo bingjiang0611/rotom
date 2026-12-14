@@ -16,7 +16,7 @@ export const MAX_QUOTE_CHARS = 600;
 
 const DEFAULT_MIN_BYTES = 4_096;
 const DEFAULT_MAX_CHARS = 600_000;
-const DEFAULT_MAX_OUTPUT_TOKENS = 2_048;
+const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
 const DEFAULT_TIMEOUT_MS = 90_000;
 
 export const DEFAULT_REDUCER_PROVIDER = ["openai", "codex"].join("-");

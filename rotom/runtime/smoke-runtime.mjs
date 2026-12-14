@@ -13,6 +13,7 @@ import { RESOURCE_DESCRIPTORS_V1 } from "./product-config.mjs";
 import { verifyPiRuntime } from "./verify-pi-runtime.mjs";
 import { assertInactiveGoalSurface } from "./smoke-goal-surface.mjs";
 import { assertBackgroundSurface, backgroundToolNames } from "./smoke-background-surface.mjs";
+import { assertQoderSurface } from "./smoke-qoder-surface.mjs";
 
 const [piExecutable, agentDirInput] = process.argv.slice(2);
 if (!piExecutable || !agentDirInput) {
@@ -22,10 +23,14 @@ if (!piExecutable || !agentDirInput) {
 const agentDir = resolve(agentDirInput);
 const goalToolNames = ["goal_complete", "goal_blocked", "goal_wait", "goal_continue"];
 const SOL_PI_SESSION_TOOL_NAMES = ["obs_recall"];
+const SUBAGENT_SESSION_TOOL_NAMES = ["subagent_supervisor"];
 const contextLayerTools = process.env.ROTOM_CONTEXT_LAYERS === "0" ? [] : ["context_recall"];
 const backgroundTools = backgroundToolNames();
 const deferredToolsActive = deferredToolsEnabled(process.env);
 process.env[DEFERRED_DEFAULT_SURFACE_ENV] = "1";
+// smoke-runtime runs headless in print mode to measure the default interactive surface;
+// unattended report_friction registration is verified separately in observability/friction.test.ts.
+if (process.env.ROTOM_FRICTION_TOOL === undefined) process.env.ROTOM_FRICTION_TOOL = "0";
 const declarations = RESOURCE_DESCRIPTORS_V1.map((resource) => `${resource.kind}:${resolve(agentDir, resource.path)}`);
 const verified = await verifyPiRuntime({ executable: piExecutable, agentDir, resourceDeclarations: declarations });
 const pi = await import(pathToFileURL(verified.publicEntry).href);
@@ -109,8 +114,9 @@ try {
 		modelRuntime,
 		model: faux.getModel(),
 		thinkingLevel: "off",
-		// SoL-Pi registers its tools on session_start, after this load-time list.
-		tools: ["read", "bash", "edit", "write", ...SOL_PI_SESSION_TOOL_NAMES, ...extensionToolNames],
+		// Omit explicit `tools` to match the real rotom launcher: Pi activates default
+		// builtins + defaultActive extension tools while keeping defaultActive:false tools
+		// (goal_*) registered but inactive until /goal activates.
 		resourceLoader: loader,
 		sessionManager: session,
 		settingsManager,
@@ -127,30 +133,19 @@ try {
 	const codingPolicy = created.extensionsResult.extensions.find((extension) => extension.path === resolve(agentDir, "extensions/coding-policy/index.ts"));
 	const thirdParty = created.extensionsResult.extensions.find((extension) => extension.path.endsWith("/third-party"));
 	const qoder = created.extensionsResult.extensions.find((extension) => extension.path === resolve(agentDir, "extensions/qoder/index.ts"));
-	assert.equal(qoder?.tools.size, 0, "Qoder provider must not change the tool surface");
-	const qoderEnabled = process.env.ROTOM_QODER !== "0";
-	assert.equal(Boolean(modelRuntime.getModel("qoder", "lite")), qoderEnabled, "Qoder registration must default on with an explicit opt-out");
-	if (qoderEnabled) {
-		const auth = modelRuntime.getProvider("qoder").auth;
-		const browserAuth = (process.env.ROTOM_QODER_AUTH ?? "browser") === "browser";
-		assert.equal(Boolean(auth.oauth), browserAuth);
-		assert.equal(Boolean(auth.apiKey), !browserAuth);
-		assert.equal(modelRuntime.getModel("qoder", "gmodel")?.reasoning, true, "validated IDs must resolve before account discovery for explicit selection/resume");
-		assert.equal(qoder.commands.has("qoder-models"), true);
-		assert.equal(qoder.commands.has("qoder-credits"), true);
-	} else {
-		assert.equal(qoder.commands.has("qoder-models"), false);
-		assert.equal(qoder.commands.has("qoder-credits"), false);
-	}
-	assert.equal(created.session.model.provider, "runtime-smoke-faux", "Qoder must not change the selected model");
+	assertQoderSurface({ assert, modelRuntime, qoder, session: created.session });
 	assert.equal(observability?.commands.has("trace"), true, "observability 必须提供不进入模型上下文的 /trace 命令");
-	assert.equal(observability?.tools.size, 0, "observability 不得增加模型 tool schema");
+	const frictionEnabled = process.env.ROTOM_FRICTION_TOOL === "1" && process.env.ROTOM_OBSERVABILITY !== "0";
+	assert.equal(observability?.tools.size, frictionEnabled ? 1 : 0, "observability 在交互默认面不得增加模型 tool schema");
 	for (const tool of ["find_roots", "observe_ui", "act_ui", "subagent", "goal_complete", "goal_blocked", "goal_wait", "goal_continue"]) assert.equal(thirdParty?.tools.has(tool), true);
 	// Without a SoL-Pi config file rotom enables Action Fusion and Observation Pack.
 	for (const tool of ["edit", "write", ...SOL_PI_SESSION_TOOL_NAMES]) assert.equal(thirdParty?.tools.has(tool), true, `SoL-Pi 默认必须注册 ${tool}`);
 	assert.equal(thirdParty?.commands.has("context"), true, "pi-context-view 必须提供 /context 命令");
+	const loadTimeDeferredTools = DEFERRED_CAPABILITY_GROUPS
+		.flatMap((group) => [...group.toolNames])
+		.filter((name) => !SUBAGENT_SESSION_TOOL_NAMES.includes(name));
 	assert.deepEqual(new Set(extensionToolNames), new Set([
-		...RESIDENT_BROWSER_TOOL_NAMES, "ask_user_question", "codemode", ...DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames]),
+		...RESIDENT_BROWSER_TOOL_NAMES, "ask_user_question", "codemode", ...loadTimeDeferredTools,
 		...goalToolNames, ...contextLayerTools, ...backgroundTools, ...(deferredToolsActive ? [DEFERRED_TOOL_SEARCH_NAME] : []),
 	]), "公开工具面必须精确匹配保留的能力，不得加载未声明的业务平台工具");
 	assert.equal(thirdParty?.tools.has(DEFERRED_TOOL_SEARCH_NAME), deferredToolsActive, "deferred loader 默认注册且必须可显式关闭");
@@ -187,21 +182,23 @@ try {
 		contextFiles: loader.getAgentsFiles().agentsFiles,
 		skills: loader.getSkills().skills,
 	});
-	// rotom Goal keeps all four schemas stable from startup. Visibility is
-	// not Goal activation: the inactive-call rejection is checked below.
+	// rotom Goal registers its four tools with defaultActive: false so they stay out
+	// of the startup tool surface until /goal activates; inactive-call rejection is checked below.
 	if (deferredToolsActive) {
-		assert.deepEqual(new Set(activeTools), new Set([...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...goalToolNames, ...contextLayerTools, ...backgroundTools, DEFERRED_TOOL_SEARCH_NAME]), "默认初始工具面必须保留 core + Ask + Browser/Computer Use + Goal + loader");
+		assert.deepEqual(new Set(activeTools), new Set([...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...contextLayerTools, ...backgroundTools, DEFERRED_TOOL_SEARCH_NAME]), "默认初始工具面必须保留 core + Ask + Browser relay + Recall + Background + loader");
 		for (const tool of RESIDENT_BROWSER_TOOL_NAMES) assert.equal(activeTools.includes(tool), true, `默认必须预加载 ${tool}`);
 		for (const tool of DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames])) assert.equal(activeTools.includes(tool), false, `默认不得预加载 ${tool}`);
+		for (const tool of goalToolNames) assert.equal(activeTools.includes(tool), false, `未激活 Goal 时不得预加载 ${tool}`);
 	} else {
 		assert.deepEqual(new Set(activeTools), new Set([
-			...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...goalToolNames, ...contextLayerTools, ...backgroundTools,
+			...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...contextLayerTools, ...backgroundTools,
 			...DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames]),
-		]), "full opt-out 必须保留 Goal 与 Subagent，且不注册 loader");
+		]), "full opt-out 必须保留全部 deferred capability groups 且不注册 loader，Goal 仍按 /goal 激活");
+		for (const tool of goalToolNames) assert.equal(activeTools.includes(tool), false, `未激活 Goal 时不得预加载 ${tool}`);
 	}
 	// Exercise the real worker and nested tool dispatch without a provider request.
 	assert.ok(activeTools.includes("codemode"));
-	for (const name of [...goalToolNames, ...contextLayerTools, "ask_user_question", ...RESIDENT_BROWSER_TOOL_NAMES]) {
+	for (const name of [...goalToolNames, ...contextLayerTools, "ask_user_question", ...RESIDENT_BROWSER_TOOL_NAMES, ...(deferredToolsActive ? [DEFERRED_TOOL_SEARCH_NAME] : [])]) {
 		assert.equal(realToolInfos.find(tool => tool.name === name)?.exposure, "model-only");
 	}
 	const backgroundEnabled = assertBackgroundSurface({ assert, thirdParty, toolInfos: realToolInfos });

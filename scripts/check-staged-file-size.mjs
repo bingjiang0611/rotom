@@ -44,6 +44,15 @@ const oversizedByDecision = new Set([
 	// domain logic into focused sibling modules (e.g. observation-ranking.js) and keeps only
 	// orchestration wiring here. Maintainer approved keeping it exempt from forced slicing.
 	"rotom/extensions/browser/chrome-extension/service-worker.js",
+	// 2026-12-14: pre-existing upstream-derived pi-subagents run modules (30–252 KB) carry
+	// only thin wiring hooks to the focused src/runs/shared/time-budget.ts module; slicing
+	// them would heavily fork upstream pi-subagents for future merges.
+	"packages/rotom-subagents/src/runs/background/subagent-runner.ts",
+	"packages/rotom-subagents/src/runs/foreground/execution.ts",
+	"packages/rotom-subagents/src/runs/background/async-execution.ts",
+	"packages/rotom-subagents/src/runs/background/subagent-wait.ts",
+	"packages/rotom-subagents/src/runs/background/run-status.ts",
+	"packages/rotom-subagents/src/runs/background/async-status.ts",
 ]);
 
 function git(args, input) {

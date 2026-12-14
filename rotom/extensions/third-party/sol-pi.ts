@@ -2,16 +2,16 @@ import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-ag
 import { DEFAULT_CONFIG, findConfigPath, loadSolPiConfig, type SolPiConfig } from "./node_modules/sol-pi/src/sol-pi/config.ts";
 
 /**
- * rotom's default when the user has no SoL-Pi config file. It replaces
- * SoL-Pi's all-off default with the features the maintainer runs daily.
- * Only Online Context Compact stays off. An existing file
- * replaces these defaults; the explicit Reducer and offload environment overrides are last.
+ * rotom's default when the user has no SoL-Pi config file. It enables Action Fusion,
+ * Observation Pack, and Compaction Offload while keeping Evidence-Preserving Reducer
+ * and Online Context Compact off by default. An existing file replaces these defaults;
+ * explicit ROTOM_EVIDENCE_REDUCER and ROTOM_COMPACTION_OFFLOAD overrides apply last.
  */
 export const ROTOM_SOL_PI_DEFAULT_CONFIG: SolPiConfig = Object.freeze({
 	...DEFAULT_CONFIG,
 	actionFusion: true,
 	observationPack: true,
-	evidencePreservingReducer: true,
+	evidencePreservingReducer: false,
 	compactionOffload: true,
 });
 

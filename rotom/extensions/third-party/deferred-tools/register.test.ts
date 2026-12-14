@@ -88,12 +88,14 @@ test("deferred tools 默认开启，稳定 opt-out 优先并兼容旧环境变�
 });
 
 test("native defaultActive is scoped to the authorized product default", () => {
-	for (const name of ["subagent", "subagent_wait"]) {
-		assert.equal(isDeferredByDefault(name, DEFAULT_DEFERRED_ENV), true);
+	for (const name of ["subagent", "subagent_wait", "find_roots", "observe_ui", "act_ui", "launch_browser", "manage_app", "browser_devtools"]) {
+		assert.equal(isDeferredByDefault(name, DEFAULT_DEFERRED_ENV), true, name);
 		assert.equal(isDeferredByDefault(name, {}), false, "SDK and explicit CLI selections retain native defaults");
 		assert.equal(isDeferredByDefault(name, { ...DEFAULT_DEFERRED_ENV, ROTOM_DEFERRED_TOOLS: "0" }), false);
 	}
-	assert.equal(isDeferredByDefault("user_extension", DEFAULT_DEFERRED_ENV), false);
+	for (const resident of ["browser_inspect", "browser_interact", "user_extension"]) {
+		assert.equal(isDeferredByDefault(resident, DEFAULT_DEFERRED_ENV), false, resident);
+	}
 });
 
 test("missing prerequisites warn without changing tool selection or compatibility state", async (t) => {
@@ -136,7 +138,11 @@ test("中英文 capability map 只命中保留的 deferred groups", () => {
 	assert.deepEqual(matchDeferredCapabilityGroups("修复 TypeScript 单元测试"), []);
 	assert.deepEqual(matchDeferredCapabilityGroups("在页面里执行代码并做设备模拟"), ["browser"]);
 	assert.deepEqual(matchDeferredCapabilityGroups("browser devtools"), ["browser"]);
-	assert.deepEqual(DEFERRED_CAPABILITY_GROUPS.map((group) => group.id), ["computer_use_admin", "subagent", "browser"]);
+	assert.deepEqual(matchDeferredCapabilityGroups("desktop automation"), ["computer_use"]);
+	assert.deepEqual(matchDeferredCapabilityGroups("操作桌面应用并点按钮"), ["computer_use"]);
+	assert.deepEqual(matchDeferredCapabilityGroups("窗口管理"), ["computer_use_admin"]);
+	assert.deepEqual(matchDeferredCapabilityGroups("computer_use_admin"), ["computer_use_admin"]);
+	assert.deepEqual(DEFERRED_CAPABILITY_GROUPS.map((group) => group.id), ["computer_use", "computer_use_admin", "subagent", "browser"]);
 	for (const unrelated of [
 		"fix mapping parser",
 		"switch to main branch",
@@ -149,15 +155,27 @@ test("中英文 capability map 只命中保留的 deferred groups", () => {
 	]) assert.deepEqual(matchDeferredCapabilityGroups(unrelated), [], `普通工程 query 不得误加载 specialized tools: ${unrelated}`);
 });
 
-test("默认全工具面在 session_start 保留 core + Ask + Browser/Computer Use + Goal + loader", async () => {
+test("默认全工具面在 session_start 保留 core + Ask + Browser relay + Goal + loader 并延迟 Computer Use", async () => {
 	const runtime = fakeRuntime();
 	registerDeferredTools(runtime.api, {});
 	await runtime.start();
 	assert.deepEqual(new Set(runtime.active()), new Set([...RESIDENT_PRODUCT_TOOLS, DEFERRED_TOOL_SEARCH_NAME]));
-	for (const tool of RESIDENT_BROWSER_TOOL_NAMES) assert.ok(runtime.active().includes(tool), `Browser/Computer Use 常驻工具缺失：${tool}`);
+	assert.deepEqual([...RESIDENT_BROWSER_TOOL_NAMES], ["browser_inspect", "browser_interact"]);
+	for (const tool of RESIDENT_BROWSER_TOOL_NAMES) assert.ok(runtime.active().includes(tool), `Browser relay 常驻工具缺失：${tool}`);
+	for (const deferred of ["find_roots", "observe_ui", "act_ui", "launch_browser", "manage_app", "subagent", "browser_devtools"]) {
+		assert.equal(runtime.active().includes(deferred), false, `deferred 工具默认不得激活：${deferred}`);
+	}
 	const search = runtime.tools.get(DEFERRED_TOOL_SEARCH_NAME);
 	assert.deepEqual(search.promptGuidelines, [...DEFERRED_TOOL_ROUTING_GUIDELINES]);
 	assert.equal(search.executionMode, "sequential", "多个 group loader call 不得并发覆盖 active set");
+	assert.equal(search.exposure, "model-only", "search_tools 不得暴露给 codemode");
+	for (const group of DEFERRED_CAPABILITY_GROUPS) {
+		assert.ok(search.description.includes(group.label), `search_tools description 遗漏 group label: ${group.label}`);
+		assert.ok(search.description.includes(group.id), `search_tools description 遗漏 group id: ${group.id}`);
+		assert.ok(search.promptSnippet.includes(group.label), `search_tools promptSnippet 遗漏 group label: ${group.label}`);
+		assert.ok(search.promptGuidelines.join("\n").includes(group.label), `search_tools promptGuidelines 遗漏 group label: ${group.label}`);
+	}
+	assert.doesNotMatch(search.description, /Computer Use tools are already active/iu);
 	assert.doesNotMatch(JSON.stringify([search.description, search.promptSnippet, search.promptGuidelines]), /legacy-tracker|legacy-config/iu);
 });
 
@@ -169,7 +187,7 @@ test("loader 只做 additive group 激活并持久化 resume/fork 所需状态",
 	const search = runtime.tools.get(DEFERRED_TOOL_SEARCH_NAME);
 	const result = await search.execute("load-subagent", { query: "委派子代理" });
 	assert.deepEqual(result.details.matches, ["subagent"]);
-	assert.deepEqual(result.details.added, ["subagent", "subagent_wait"]);
+	assert.deepEqual(result.details.added, ["subagent", "subagent_wait", "subagent_supervisor"]);
 	assert.ok(before.every((name) => runtime.active().includes(name)), "loader 不得移除当前 active tools");
 	assert.deepEqual(runtime.entries.at(-1), { type: "custom", customType: DEFERRED_TOOL_STATE_ENTRY, data: { v: 1, groups: ["subagent"] } });
 
@@ -211,7 +229,7 @@ test("旧会话丢弃退出产品的 groups，resume/fork 仍恢复 Subagent", a
 			const legacy = fakeRuntime([{ type: "custom", customType: DEFERRED_TOOL_STATE_ENTRY, data: { v: 1, groups: ["mcp", "legacy-tracker", "legacy-config", "browser-ui", "unavailable-future-group", ...retained] } }]);
 			registerDeferredTools(legacy.api, {});
 			await legacy.start(reason);
-			assert.deepEqual(legacy.active(), [...RESIDENT_PRODUCT_TOOLS, DEFERRED_TOOL_SEARCH_NAME, ...(retained.length ? ["subagent", "subagent_wait"] : [])]);
+			assert.deepEqual(legacy.active(), [...RESIDENT_PRODUCT_TOOLS, DEFERRED_TOOL_SEARCH_NAME, ...(retained.length ? ["subagent", "subagent_wait", "subagent_supervisor"] : [])]);
 			const before = legacy.active();
 			const result = await legacy.tools.get(DEFERRED_TOOL_SEARCH_NAME).execute("retired", { query: "legacy platform" });
 			assert.deepEqual(result.details, { matches: [], added: [] });
@@ -259,6 +277,7 @@ test("中英文重复加载产生字节一致的 active tools 与持久化 state
 		DEFERRED_TOOL_SEARCH_NAME,
 		"subagent",
 		"subagent_wait",
+		"subagent_supervisor",
 	]);
 	assert.deepEqual(JSON.parse(forward.stateBytes).data.groups, ["subagent"]);
 
@@ -268,11 +287,41 @@ test("中英文重复加载产生字节一致的 active tools 与持久化 state
 	assert.equal(JSON.stringify(resumed.active()), forward.activeBytes);
 });
 
-test("loader 不重新激活被显式排除的 Goal 工具", async () => {
+test("computer_use 按需激活全部 11 个工具并与 subagent 按产品顺序 canonicalize", async () => {
+	async function loadOrder(queries: string[]) {
+		const runtime = fakeRuntime();
+		registerDeferredTools(runtime.api, {});
+		await runtime.start();
+		const search = runtime.tools.get(DEFERRED_TOOL_SEARCH_NAME);
+		for (const query of queries) await search.execute("load", { query });
+		return {
+			runtime,
+			active: runtime.active(),
+			groups: runtime.entries.at(-1).data.groups,
+		};
+	}
+	const cuFirst = await loadOrder(["操作桌面应用", "subagent"]);
+	const subFirst = await loadOrder(["subagent", "desktop automation"]);
+	assert.deepEqual(cuFirst.active, subFirst.active);
+	assert.deepEqual(cuFirst.groups, ["computer_use", "subagent"]);
+	assert.deepEqual(subFirst.groups, ["computer_use", "subagent"]);
+	for (const tool of ["find_roots", "observe_ui", "search_ui", "expand_ui", "inspect_ui", "act_ui", "read_text", "wait_for", "launch_browser", "navigate_browser", "evaluate_browser"]) {
+		assert.ok(cuFirst.active.includes(tool), `computer_use tool missing: ${tool}`);
+	}
+	const resumed = fakeRuntime(cuFirst.runtime.entries);
+	registerDeferredTools(resumed.api, {});
+	await resumed.start("resume");
+	assert.deepEqual(resumed.active(), cuFirst.active);
+});
+
+test("loader 不要求也不重新激活默认未激活或被排除的 Goal 工具", async (t) => {
+	const warning = t.mock.method(process, "emitWarning", () => {});
 	const runtime = fakeRuntime();
 	registerDeferredTools(runtime.api);
 	runtime.setActive(runtime.active().filter((name) => !GOAL_TOOL_NAMES.includes(name)));
 	await runtime.start();
+	assert.equal(warning.mock.callCount(), 0, "inactive goal_* tools must not trigger missing-prerequisite warning");
+	for (const name of GOAL_TOOL_NAMES) assert.equal(runtime.active().includes(name), false, name);
 	await runtime.tools.get(DEFERRED_TOOL_SEARCH_NAME).execute("discover", { query: "subagent" });
 	for (const name of GOAL_TOOL_NAMES) assert.equal(runtime.active().includes(name), false, name);
 });

@@ -11,8 +11,8 @@ export const REVIEW_LIMITS = {
 	calls: 4,
 	tools: 12,
 	timeoutMs: 90_000,
-	outputTokens: 2048,
-	reportedTokens: 24_000,
+	outputTokens: 8192,
+	reportedTokens: 64_000,
 	contextBytes: 96_000,
 	fileBytes: 24_000,
 } as const;
@@ -248,16 +248,33 @@ export async function runCompletionReview(input: {
 			calls++;
 			// Public registry API reuses the selected provider/auth without creating a
 			// nested AgentSession, discovering resources, or changing the parent model.
-			const response = await abortable(
-				ctx.modelRegistry.complete(model, context, {
-					signal,
-					maxTokens: REVIEW_LIMITS.outputTokens,
-					maxRetries: 0,
-					timeoutMs: REVIEW_LIMITS.timeoutMs,
-					sessionId: `goal-review-${randomUUID()}`,
-				}),
+			// Clamp output cap to model.maxTokens, and use streamSimple with bounded low
+			// reasoning when the model supports it so thinking tokens do not starve output.
+			const maxTokens =
+				typeof model.maxTokens === "number" &&
+				Number.isFinite(model.maxTokens) &&
+				model.maxTokens > 0
+					? Math.min(REVIEW_LIMITS.outputTokens, Math.floor(model.maxTokens))
+					: REVIEW_LIMITS.outputTokens;
+			const baseOptions = {
 				signal,
-			);
+				maxTokens,
+				maxRetries: 0,
+				timeoutMs: REVIEW_LIMITS.timeoutMs,
+				sessionId: `goal-review-${randomUUID()}`,
+			};
+			const request =
+				typeof ctx.modelRegistry.streamSimple === "function"
+					? ctx.modelRegistry
+							.streamSimple(model, context, {
+								...baseOptions,
+								...(model.reasoning && model.thinkingLevelMap?.low !== null
+									? { reasoning: "low" as const }
+									: {}),
+							})
+							.result()
+					: ctx.modelRegistry.complete(model, context, baseOptions);
+			const response = await abortable(request, signal);
 			const tokens =
 				response.usage.input +
 				response.usage.output +

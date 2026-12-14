@@ -105,6 +105,8 @@ import { acceptanceFailureMessage, buildSkippedAcceptanceLedger, evaluateAccepta
 import { PROMPT_REDACTED } from "../../shared/utils.ts";
 import { attachContractProjections, isAgentContractV1 } from "../shared/agent-contract.ts";
 import { appendTurnBudgetSystemPrompt, formatTurnBudgetOutput, initialTurnBudgetState, turnBudgetDecision, turnBudgetDeferredNote, turnBudgetDeferredState, turnBudgetExceededMessage, turnBudgetSoftNote, turnBudgetState } from "../shared/turn-budget.ts";
+import { appendTimeBudgetSystemPrompt, scheduleTimeBudgetSoftWarning } from "../shared/time-budget.ts";
+import { writeSteerRequestToDir } from "../background/control-channel.ts";
 import { initialToolBudgetState, toolBudgetState } from "../shared/tool-budget.ts";
 import { resolveWatchdogConfig } from "../../watchdog/settings.ts";
 import { agentDefinitionDigest, launchBindingDigest } from "../../shared/launch-contract.ts";
@@ -190,11 +192,12 @@ function formatTimeoutMessage(timeoutMs: number): string {
 	return `Subagent timed out after ${timeoutMs}ms.`;
 }
 
-function resolveAttemptTimeout(options: RunSyncOptions): { timeoutMs: number; remainingMs: number; message: string } | undefined {
+function resolveAttemptTimeout(options: RunSyncOptions): { timeoutMs: number; deadlineAt: number; remainingMs: number; message: string } | undefined {
 	if (options.timeoutMs === undefined) return undefined;
 	const deadlineAt = options.deadlineAt ?? Date.now() + options.timeoutMs;
 	return {
 		timeoutMs: options.timeoutMs,
+		deadlineAt,
 		remainingMs: Math.max(0, deadlineAt - Date.now()),
 		message: formatTimeoutMessage(options.timeoutMs),
 	};
@@ -347,6 +350,10 @@ async function runSingleAttempt(
 		if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("Invalid scoped foreground session file.");
 		ownedSessionFile = realpathSync.native(ownedSessionFile);
 	}
+	const effectiveSystemPrompt = appendTimeBudgetSystemPrompt(
+		appendTurnBudgetSystemPrompt(shared.systemPrompt, options.turnBudget),
+		options.timeoutMs,
+	);
 	const { args, env: sharedEnv, tempDir, toolDiagnosticPath, runtimeAcknowledgedExtensionsPath, capabilityAudit } = buildPiArgs({
 		baseArgs: startupGate ? ["--mode", "rpc"] : ["--mode", "json", "-p"],
 		deferTask: startupGate,
@@ -364,7 +371,7 @@ async function runSingleAttempt(
 		tools: agent.tools,
 		extensions: agent.extensions,
 		subagentOnlyExtensions: agent.subagentOnlyExtensions,
-		systemPrompt: appendTurnBudgetSystemPrompt(shared.systemPrompt, options.turnBudget),
+		systemPrompt: effectiveSystemPrompt,
 		mcpDirectTools: agent.mcpDirectTools,
 		cwd: options.cwd ?? runtimeCwd,
 		promptFileStem: agent.name,
@@ -392,7 +399,6 @@ async function runSingleAttempt(
 		capabilityCeiling: options.capabilityCeiling,
 	});
 
-	const effectiveSystemPrompt = appendTurnBudgetSystemPrompt(shared.systemPrompt, options.turnBudget);
 	const toolPlan = resolvePiLaunchToolPlan({
 		model: modelArg,
 		tools: agent.tools,
@@ -552,6 +558,7 @@ async function runSingleAttempt(
 		let removeInterruptListener: (() => void) | undefined;
 		let activityTimer: NodeJS.Timeout | undefined;
 		let timeoutTimer: NodeJS.Timeout | undefined;
+		let cancelTimeoutWarning: (() => void) | undefined;
 		let timeoutTerminationTimer: NodeJS.Timeout | undefined;
 		let timeoutHardKillTimer: NodeJS.Timeout | undefined;
 		let turnBudgetSoftReached = false;
@@ -569,6 +576,10 @@ async function runSingleAttempt(
 			}
 		};
 		const clearTimeoutTimers = () => {
+			if (cancelTimeoutWarning) {
+				cancelTimeoutWarning();
+				cancelTimeoutWarning = undefined;
+			}
 			if (timeoutTimer) {
 				clearTimeout(timeoutTimer);
 				timeoutTimer = undefined;
@@ -1152,8 +1163,35 @@ async function runSingleAttempt(
 		}
 
 		if (attemptTimeout) {
+			cancelTimeoutWarning = scheduleTimeBudgetSoftWarning(
+				{ timeoutMs: attemptTimeout.timeoutMs, deadlineAt: attemptTimeout.deadlineAt },
+				({ message }) => {
+					if (processClosed || lifecycleFinished || interruptedByControl || result.timedOut) return;
+					if (options.steerInboxDir) {
+						try {
+							writeSteerRequestToDir(options.steerInboxDir, {
+								type: "steer",
+								id: `time-budget-warning-${options.index ?? 0}-${Date.now()}`,
+								ts: Date.now(),
+								mode: "steer",
+								targetIndex: options.index ?? 0,
+								source: "time-budget-warning",
+								message,
+							});
+						} catch {
+							// Best-effort advisory steer; hard timeout remains authoritative.
+						}
+					}
+					appendRecentOutput(progress, [message]);
+					fireUpdate();
+				},
+			);
 			timeoutTimer = setTimeout(() => {
 				if (processClosed || lifecycleFinished || interruptedByControl) return;
+				if (cancelTimeoutWarning) {
+					cancelTimeoutWarning();
+					cancelTimeoutWarning = undefined;
+				}
 				result.timedOut = true;
 				startupTransport?.dispose();
 				clearAllToolTimeouts();
@@ -1395,6 +1433,7 @@ async function runSingleAttempt(
 		if (options.signal) {
 			const kill = () => {
 				if (processClosed || lifecycleFinished) return;
+				clearTimeoutTimers();
 				startupTransport?.dispose();
 				if (ownedWriterId) void cleanupOwned();
 				else {

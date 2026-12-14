@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-14-unhobble-harness",
+		"date": "2026-12-14",
+		"title": "Harness unhobbling: slim default tool surface and policy, lift small model caps, add time awareness, friction reporting, and unhobble audit",
+		"hypothesis": "Reducing startup tool bloat, disabling the extra-request SoL-Pi reducer by default, trimming repetitive policy/guideline prose, suppressing clean-turn evidence receipts, lifting 2048-token caps that starve thinking models, exposing wall-clock date/elapsed/timeout signals, and adding unattended friction reporting plus a static unhobble audit removes outdated harness scaffolding without sacrificing load-bearing safety and verification contracts.",
+		"change": "mechanism",
+		"measurement": "Offline SDK/runtime contracts and deterministic suites: rotom/bin/check-personal (including real SDK smoke-runtime.mjs and report-context-footprint.mjs on default and ROTOM_DEFERRED_TOOLS=0), npm --prefix rotom run check:pi and test:distribution, packages/rotom-{pi,goal,background,subagents,sol-pi} unit/typecheck suites, rotom/evals typecheck + vitest (including north-star v2 detector behavior lock a73be7aefb190049) + loop ledger + loop unhobble, and python3 scripts/audit-public.py. Zero live model calls; static bytes are not provider tokens.",
+		"result": "Default startup surface dropped from 29 to 14 active tools (-15, -51.7%: 11 Computer Use tools moved to deferred group computer_use, 4 goal_* tools gated behind defaultActive: false until /goal activates, and subagent_supervisor moved into deferred group subagent), 33,956 to 21,059 normalized schema bytes (-12,897, -38.0%), and 13,102 to 8,459 tool guideline bytes (-4,643, -35.4%; pi-background 0.4.8-rotom.2 trimmed 1,802 JSON guideline bytes). Full opt-out surface (ROTOM_DEFERRED_TOOLS=0) moved from 36 to 33 active tools (48,033 schema / 13,210 guideline bytes) with zero unclassified tools. CODING_POLICY_TEXT shrank from 7,376 to 3,424 bytes (-3,952, -53.6%) and tail receipts emit only on failed commands, unreadable outputs, or unchecked file changes. SoL-Pi 0.1.1-rotom.8 disables evidencePreservingReducer by default (ROTOM_EVIDENCE_REDUCER=1 opt-in) with output cap 8,192 and clarifies synchronous foreground then_run. Goal 0.54.4-rotom.12 fixes stale default completionReview copy, raises reviewer limits to 8,192 output / 64,000 reported tokens with low reasoning via streamSimple, and renders Elapsed wall-clock time. Subagent 0.52.1-rotom.16 surfaces time limits/remaining time to parents and adds child time-budget prompt + one-shot 80% soft wrap-up steer. Pi fork 1.10.0-rotom.1 adds a cache-safe <date> section and [elapsed: X.Ys] for bash commands >=5s. Observability adds unattended-only model-only report_friction with privacy/symlink guards wired into loop harvest, and loop unhobble audits 5 harness-debt categories. Qoder's 32K cap for 14 unprobed routes was verified as a deliberate contract bound and kept unchanged. Live behavioral impact remains unmeasured.",
+		"evidence": "unmeasured",
+		"decision": "shipped",
+		"source": "docs/agent/contracts/tool-surface.md"
+	}
+]

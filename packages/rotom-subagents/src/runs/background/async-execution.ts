@@ -63,6 +63,7 @@ import {
 import { nestedResultsPath, nestedSummaryFromAsyncStatus, resolveInheritedNestedRouteFromEnv, resolveNestedParentAddressFromEnv, writeNestedEvent } from "../shared/nested-events.ts";
 import { resultFilePath } from "./result-files.ts";
 import { appendTurnBudgetSystemPrompt, initialTurnBudgetState } from "../shared/turn-budget.ts";
+import { appendTimeBudgetSystemPrompt } from "../shared/time-budget.ts";
 import { validateToolBudgetConfig } from "../shared/tool-budget.ts";
 import { usageBudgetState } from "../shared/usage-budget.ts";
 import type { ImportedAsyncRoot } from "./chain-root-attachment.ts";
@@ -1527,7 +1528,10 @@ export function executeAsyncSingle(
 				const resolved = applyThinkingSuffix(candidate, effectiveThinking, params.thinkingOverride !== undefined);
 				return resolved ? [resolved] : [];
 			});
-	const effectiveSystemPrompt = appendTurnBudgetSystemPrompt(systemPrompt, params.turnBudget);
+	const effectiveSystemPrompt = appendTimeBudgetSystemPrompt(
+		appendTurnBudgetSystemPrompt(systemPrompt, params.turnBudget),
+		timeoutMs,
+	);
 	const toolPlan = resolvePiLaunchToolPlan({
 		model,
 		tools: agentConfig.tools,

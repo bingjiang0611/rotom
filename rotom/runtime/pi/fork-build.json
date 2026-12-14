@@ -2,48 +2,48 @@
   "schema": "rotom-pi-fork/v1",
   "version": "1.10.0-rotom.1",
   "upstreamRevision": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
-  "sourceSha256": "5dec0b1d5fe21400fc08168637cec3751065fa85af5ebf3562497af95a23e8d7",
+  "sourceSha256": "b2fd84adbc0cf2b4742fbe60f99899ac01c037e83a437080d232cb6be27deae4",
   "builderSha256": "b79117a6b5748d40b82a3635bfe8092ce584aa71296a5ee56fa8e776b2213205",
   "artifacts": {
     "@earendil-works/pi-telemetry": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-telemetry-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-Q0zibzc72PVDq8p2TycFdu31AsC/M7B7vbvAXriVromYQrhdEdxiI0jnEJ9k8CXqT2imWuBHZYlvVixrt64F5g=="
+      "integrity": "sha512-m0wSHJo/1rJuefnHQKCqGm2KXGn6elN+xjPVJvBurcLRubEicjeMkXYoqXAExNY4hqwS05rlVyGHu4a635SnOg=="
     },
     "@earendil-works/pi-schema": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-schema-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-ic3okOFwtdWTxao+7KE54JIlncaCFeDMRTtV2wfJX2T5nEHYd/oGSeR7U+Mig98KKjAq/4pvAbwa8ntyt3oFdw=="
+      "integrity": "sha512-ZnycW+apSNzxdNUspZnLw3j0G/N7OHfBm7lefKj/sneaU9bPyxr2TcNb0Y3lWPaPkH2+FrVgcau3Pne3FllxVw=="
     },
     "@earendil-works/pi-ai": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-ai-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-UodY6itfi7ytIAosEKeEV759YiajHIaC9z4oYyN8lJI6E5DJwS8X/3sD8d4ln17ZDwUIpSplvuyvp6cTBUz4GA=="
+      "integrity": "sha512-A1srg1F8sOh5cKw406NP0XcWUKyti96FjzOd0zn6wvSx3al/abmLT68qlP1T1l/7eK9nyvpW4iD5LLy+YzK0DQ=="
     },
     "@earendil-works/pi-tui": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-tui-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-7DGT6gZS2fJYz+98aefiarkNnyK1oOtgw6YftqJazleoTJycgop57GdaOEyG5z60O1GgexU+r9eSeoWxxSH/Qw=="
+      "integrity": "sha512-KhOq3kKTRQJdhh795JDurVSu6YI2sX5RsLf8hOTKhKgmvyFW2Bm0+/J2tlz52MrcP0H0ZfIxTcwThMpJinoI2A=="
     },
     "@earendil-works/pi-agent-core": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-agent-core-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-Ix3FvLFt271mpQO3/qyc6o3C+fX/rz/WCwzWJOAQ+lm1tgY9Qm/RoYnYciyLOzCcTm343SjljcWolTLe8G1crw=="
+      "integrity": "sha512-5K9sxoD6m8RMF39IKvCvMoa9cVMmXuCqFd6tERRTu+AYFsbybI+Ha98wjAp0a6YCDGcRbY85nTguChWdvwgBfQ=="
     },
     "@earendil-works/pi-codemode": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-codemode-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-xHYc8in2cEuteZeheMCleGA4Fy8Jtu0XOCMFhAHlQSCFnKttCR0Ez0dOrVK1NLonblOSWHylEFOlfXVElvxoUA=="
+      "integrity": "sha512-kuMKtkrXOS8SdXV5GMyhwPIlbBW20cT7xcZqMAxxvLTzngJFvkXR7kv9HE7L5EO7xc5JGtG/u4E0YTMmpPriAQ=="
     },
     "@earendil-works/pi-mcp": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-mcp-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-jWWUfjtD9rL1njwviD8npa1zQp9/gNIPED+dvNRWtKfJeWtm5S5DIlOV4+Eu+IdLoVNbRgFXst72m0aDuF9GDA=="
+      "integrity": "sha512-5aINumI7neSlJw5J/Na8e8j+e7XaeKYth62Pe4G2k+mRe2w7x2KoaEEWppcI/8woeA2PRCiXlF6fVrj2SEy37g=="
     },
     "@earendil-works/pi-coding-agent": {
       "version": "1.10.0-rotom.1",
       "file": "vendor/earendil-works-pi-coding-agent-1.10.0-rotom.1.tgz",
-      "integrity": "sha512-47vNKv6hDT2k5V4HMWhm2o4LjY5nUOzAWUsDHhJNu/fFHw87mtu1/n9Ym7+Y4FIE6DKpn1yK26/MMLtxq2CcEw=="
+      "integrity": "sha512-HmerY4+2XXLvjM4OcGQi5mBF6cpJIN1E5a1HhPj/ijmAQ3lZneRJwYfEcIPBg4iWLRuvBurI187wWVonfCgX4w=="
     }
   }
 }

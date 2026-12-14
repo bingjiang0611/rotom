@@ -52,80 +52,53 @@ export const REFERENCE_CONTEXT_FOOTPRINT_V1 = {
 // owned-process-groups-v2 SDK smoke against 1.4.0-rotom.4 on the same checkout; tool count
 // and normalized schema bytes are unchanged on all three.
 const CONTEXT_LAYERS_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 823, activeToolGuidelineBytes: 249 };
-// Background (pi-background 0.4.8-rotom.0) adds three model-only tools (job_start,
+// Background (pi-background 0.4.8-rotom.2) adds three model-only tools (job_start,
 // job_status, job_stop) and one hand-off guideline on the wrapped bash: +3 tools,
-// +1,237 normalized schema bytes and +2,783 guideline bytes, measured on the default
-// and ROTOM_DEFERRED_TOOLS=0 SDK smoke against ROTOM_BACKGROUND=0 on the same
-// checkout. Most of the guideline bytes are upstream's routing advice for job_start.
-// The scoped contract takes the same delta without a scoped measurement: that smoke
-// needs the Subagent supervisor's owned-process-groups-v2 marker, absent offline.
-const BACKGROUND_FOOTPRINT = { activeToolCount: 3, activeToolSchemaBytes: 1_237, activeToolGuidelineBytes: 2_783 };
+// +1,237 normalized schema bytes and +981 guideline bytes (down from 2,783 in .rotom.0/.1
+// after trimming job_start and bash guidelines by 64.7%), measured on default SDK smoke
+// against ROTOM_BACKGROUND=0 on the same checkout.
+const BACKGROUND_FOOTPRINT = { activeToolCount: 3, activeToolSchemaBytes: 1_237, activeToolGuidelineBytes: 981 };
 export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
-	// Browser M1 (protocol revision 22) adds the `force` escape hatch to the single call and
-	// to the repeated batch step schema, plus the one hit-test guideline the model needs to
-	// read a clean refusal instead of a broken click: +318 normalized schema bytes and +164
-	// guideline bytes, measured on the default deferred surface.
-	// Four stable Goal schemas, including optional continuation and the optional
-	// needs_user_decision blocker field. Measured by real SDK smoke, including the
-	// shared Browser expectation enum and operation parameter requirements; static
-	// bytes are not provider tokens.
-	activeToolCount: 29,
-	// +304 schema bytes for the `navigate` operation and `history: back|forward|reload`
-	// (browser-parallel T12), +421 for `console` and its filters (T13), then +419 for
-	// `network` with `failedOnly` and `resourceType` (T14), the 62-value key whitelist plus
-	// `modifiers` (T15), pointer actions and `dropRef` (T16), the `upload` action with
-	// `paths` (T17), `dialog` with `accept`/`promptText` (T18), the `actions` step
-	// schema for batches (T19), then +12 for the `downloads` operation value (T22), all in
-	// browser-parallel M3/M4. Guidelines stay effectively flat: every one of these
-	// operations is described by its schema, not by prose.
-	// M2/M3 human work (2026-12-04): `request_human` adds one operation value, the
-	// `reason` parameter and one guideline line telling the model that `continue` is a
-	// decision rather than proof the page moved on: +155 normalized schema bytes (+260 raw;
-	// the path-overhead subtraction grows too) and +265 guideline bytes, measured
-	// 32_193 / 10_118 on the default deferred surface.
-	// M2 snapshot extras (2026-12-04): `scope`/`diff`/`context` add three optional parameters
-	// and one guideline line, since a narrowed read that hides its omissions or a delta without
-	// a baseline would each be read as a complete page: +502 normalized schema and +206
-	// guideline bytes, measured 32_695 / 10_324.
-	// M2 human input (2026-12-04): one optional boolean on `browser_interact` so a caller can
-	// ask for person-like motion (and be told it costs time), default off: +211 normalized
-	// schema bytes, measured 32_906 / 10_324.
-	// Background (2026-12-07): +3 tools, +1,237 schema, +2,783 guideline bytes (BACKGROUND_FOOTPRINT).
-	// Pi 1.9.0 (2026-12-10): upstream's shorter codemode description (the callable tools move to a
-	// `codemode` system prompt section) and the fork's reworded direct-call guideline: codemode alone
-	// moves, -187 normalized schema (-218 raw) and -5 guideline bytes, measured 33_956 / 13_102.
-	activeToolSchemaBytes: 33_956,
-	activeToolGuidelineBytes: 13_102,
+	// Harness unhobbling (2026-12-14):
+	// - 11 Computer Use tools deferred into `computer_use` group; `browser_inspect` and
+	//   `browser_interact` stay resident; `search_tools` updated truthfully and marked model-only.
+	// - 4 `goal_*` tools (`@narumitw/pi-goal@0.54.4-rotom.12`) gated via `defaultActive: false`
+	//   until `/goal` activates.
+	// - `subagent_supervisor` included in deferred `subagent` group so real sessions do not leak it.
+	// - `pi-background@0.4.8-rotom.2` trims job_start and wrapped bash guidelines (-1,802 JSON bytes).
+	// - `sol-pi@0.1.1-rotom.8` clarifies synchronous foreground `then_run` in edit/write schemas.
+	// Measured on real default SDK smoke (omitting explicit `tools` allowlist to match launcher):
+	// 14 active tools (down from 29), 21_059 normalized schema bytes (down from 33_956, -12_897),
+	// 8_459 guideline bytes (down from 13_102, -4_643). Static bytes are not provider tokens.
+	activeToolCount: 14,
+	activeToolSchemaBytes: 21_059,
+	activeToolGuidelineBytes: 8_459,
 	schemaPathNormalization: "Codemode documentation path -> <pi-docs>/codemode.md; current measurements remain raw bytes",
-	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser/Computer Use, the four stable Goal schemas, Context Layers, Background job tools, and search_tools active while deferring Computer Use administration, Subagent and Browser Devtools. Visible Goal schemas do not authorize Goal execution without an active Goal. Guideline bytes include the product's observe_ui/read_text/act_ui/wait_for/search_ui contract guidelines, which state the real per-call focus scope, condition combinations, observe-first requirement, untrusted status of observed screen text, structured-interface-first routing, and the dispatch-versus-effect evidence ladder of the Computer Use package, plus the browser relay's ref-bound Enter/Tab/Escape keypress, target-state/page-alert evidence and no-replay boundary for unknown writes. Includes Relay-first launch_browser fallback metadata, HTTP-only local-page guidance, isolated-login disclosure and pre-dispatch/no-replay boundaries; measured static bytes are not provider tokens.",
+	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser relay (browser_inspect, browser_interact), Context Layers (context_recall), Background job tools (job_start, job_status, job_stop), and search_tools active while deferring Computer Use, Computer Use administration, Subagent (including subagent_supervisor) and Browser Devtools, and gating the four Goal tools behind /goal activation (defaultActive: false). Measured static bytes are not provider tokens.",
 };
 
 export const FULL_TOOL_CONTEXT_CONTRACT_V1 = {
-	activeToolCount: 36,
-	// Same browser delta as the default surface (+502 normalized schema, +206 guideline,
-	// cumulative from M2/M3 to the 2026-12-04 snapshot extras); the full surface carries
-	// identical browser tool metadata, so it moves by that: 49_343 / 12_240, plus the same
-	// +211 for human input: 49_554 / 12_240.
-	// Background (2026-12-07): the same BACKGROUND_FOOTPRINT delta: 50_791 / 15_023.
-	// Pi 1.9.0 (2026-12-10): the same codemode delta as the default surface (-187 / -5), measured
-	// as the difference between the 1.8.0 and 1.9.0 runtimes on this surface: 50_604 / 15_018.
-	activeToolSchemaBytes: 50_604,
-	activeToolGuidelineBytes: 15_018,
+	// Harness unhobbling (2026-12-14): ROTOM_DEFERRED_TOOLS=0 activates all deferred groups
+	// (including session-start `subagent_supervisor` now that smoke omits the artificial `tools`
+	// allowlist), while the 4 `goal_*` tools remain gated behind `/goal` (`defaultActive: false`):
+	// 33 active tools (down from 36), 48_033 normalized schema bytes (down from 50_604),
+	// 13_210 guideline bytes (down from 15_018).
+	activeToolCount: 33,
+	activeToolSchemaBytes: 48_033,
+	activeToolGuidelineBytes: 13_210,
 	schemaPathNormalization: CURRENT_RUNTIME_CONTEXT_CONTRACT_V1.schemaPathNormalization,
-	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for retained product tools, including the four stable Goal schemas, Context Layers and Background job tools. This contract is for an unscoped maintenance load; Measured with the Browser keypress schema, Relay-first isolated-browser fallback metadata and compact descriptions, after removing the enterprise platform extensions and bundled skills; the default deferred surface routes Computer Use administration, Subagent and Browser Devtools on demand. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
+	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for all deferred capability groups alongside Context Layers and Background job tools, while Goal tools remain gated via defaultActive: false until /goal activates. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
 };
 
 // Measured with pi-subagents .4: product-owned descriptions/guidelines replace
 // inherited metadata; scoped schemas omit unavailable fields. Not token savings.
-// The scoped surface still could not be re-measured locally this round (its owned marker
-// lives in a per-uid temp path), so the browser M1 delta is carried from the directly
-// measured full surface: the browser tool text is identical on both.
+// Carried delta (-776 schema / +635 guidelines relative to FULL_TOOL_CONTEXT_CONTRACT_V1)
+// because the scoped owned-process-groups-v2 marker is absent offline.
 export const SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	...FULL_TOOL_CONTEXT_CONTRACT_V1,
-	// Pi 1.9.0: the codemode delta carried from the full surface (-187 / -5).
-	activeToolSchemaBytes: 49_828,
-	activeToolGuidelineBytes: 15_653,
-	note: "Full startup surface under the product owned-process-groups-v2 Subagent scope, with four stable Goal schemas. Static bytes, not provider tokens.",
+	activeToolSchemaBytes: 47_257,
+	activeToolGuidelineBytes: 13_845,
+	note: "Full startup surface under the product owned-process-groups-v2 Subagent scope, with Goal tools gated until /goal activates. Static bytes, not provider tokens.",
 };
 
 function runSmoke(piExecutable, agentDir) {

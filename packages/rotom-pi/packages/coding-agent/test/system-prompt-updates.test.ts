@@ -45,7 +45,15 @@ describe("system prompt updates", () => {
 			const head = harness.session.messages[0];
 			if (head?.role !== "system") throw new Error("expected system message");
 			expect(head.content).toBe("");
-			expect(Object.keys(head.sections ?? {})).toEqual(["preamble", "tools", "rules", "docs", "model", "cwd"]);
+			expect(Object.keys(head.sections ?? {})).toEqual([
+				"preamble",
+				"tools",
+				"rules",
+				"docs",
+				"model",
+				"cwd",
+				"date",
+			]);
 			expect(head.toolsAdded?.map((tool) => tool.name)).toEqual(["read", "bash", "edit", "write"]);
 			expect(getSystemMessageText(head)).toBe(harness.session.systemPrompt);
 		} finally {
@@ -176,14 +184,29 @@ describe("system prompt updates", () => {
 	});
 
 	test("diffs sections into a patch", () => {
-		const previous = buildSystemPromptSections({ cwd: "/tmp", sections: { plan_mode: "Plan only." } });
-		const current = buildSystemPromptSections({ cwd: "/tmp", sections: { plan_mode: "Implementation allowed." } });
+		const day1 = new Date(2026, 11, 14, 9, 0, 0);
+		const day1Later = new Date(2026, 11, 14, 22, 30, 0);
+		const day2 = new Date(2026, 11, 15, 0, 1, 0);
+		const previous = buildSystemPromptSections({ cwd: "/tmp", now: day1, sections: { plan_mode: "Plan only." } });
+		const current = buildSystemPromptSections({
+			cwd: "/tmp",
+			now: day1Later,
+			sections: { plan_mode: "Implementation allowed." },
+		});
 		expect(diffSystemPromptSections(previous, current)).toEqual({
 			plan_mode: "<plan_mode>\nImplementation allowed.\n</plan_mode>",
 		});
 		expect(diffSystemPromptSections(previous, previous)).toBeUndefined();
-		expect(diffSystemPromptSections(previous, buildSystemPromptSections({ cwd: "/tmp" }))).toEqual({
+		expect(diffSystemPromptSections(previous, buildSystemPromptSections({ cwd: "/tmp", now: day1 }))).toEqual({
 			plan_mode: null,
+		});
+		expect(
+			diffSystemPromptSections(
+				buildSystemPromptSections({ cwd: "/tmp", now: day1 }),
+				buildSystemPromptSections({ cwd: "/tmp", now: day2 }),
+			),
+		).toEqual({
+			date: "<date>\nCurrent date: 2026-12-15\n</date>",
 		});
 	});
 

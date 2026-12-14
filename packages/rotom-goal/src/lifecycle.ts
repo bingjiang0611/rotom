@@ -7,7 +7,7 @@ import {
 	reconcileGoalContextContract,
 	reconcileInactiveGoalContextContract,
 } from "./goal-contract.js";
-import { type ActiveGoal, loadGoalStateFromSession } from "./persistence.js";
+import type { ActiveGoal } from "./persistence.js";
 import type { GoalRunController } from "./run-protocol.js";
 import {
 	type AssistantMessageLike,
@@ -15,28 +15,20 @@ import {
 	blocksStaleGoalToolCalls,
 	findFinalAssistantMessage,
 	type GoalRuntime,
+	GOAL_TOOL_NAMES,
 	incrementGoal,
 	isGoalContextOverflow,
 	isRetryableGoalInterruption,
 	isUsageLimitedGoalInterruption,
 	resetGoalSafetyEpoch,
-	GOAL_TOOL_NAMES,
-	STATUS_KEY,
 	type StatusContext,
-	transitionGoal,
 	truncateNotification,
 } from "./runtime.js";
 import { hasAssistantNonControlToolCall } from "./safety.js";
-import { DEFAULT_GOAL_SETTINGS, readGoalSettings } from "./settings.js";
-
-const REMOVED_QUEUE_SETTING_WARNING =
-	"Ordered goal queue has been removed. Use /goal edit to reprioritize an active objective, or start /goal <objectives> if no active goal exists.";
-const REMOVED_PERSISTED_QUEUE_WARNING =
-	"Ordered goal queue has been removed. Start /goal <objectives> to continue with one merged objective, or use /goal clear to discard the old queue state.";
-
-interface GoalLifecycleOptions {
-	settingsPath?: string;
-}
+import {
+	type GoalLifecycleOptions,
+	registerGoalSessionLifecycle,
+} from "./session-lifecycle.js";
 
 export function registerGoalLifecycle(
 	pi: ExtensionAPI,
@@ -44,192 +36,7 @@ export function registerGoalLifecycle(
 	runController: GoalRunController,
 	options: GoalLifecycleOptions = {},
 ) {
-	pi.on("session_start", async (_event, ctx) => {
-		runtime.bindWorkflowSession(ctx.sessionManager);
-		runtime.replaceMenuSession();
-		runtime.clearCompletionStatusTimer();
-		runtime.clearContinuationTracking();
-		runtime.clearGoalWaitTimer();
-		runtime.clearPendingGoalPrompts();
-		runtime.clearAgentRun();
-		runtime.guardAbortGoalId = undefined;
-		runtime.clearGoalRecovery();
-		runtime.clearBudgetWrapUp();
-		runtime.clearStaleGoalToolCallBlock();
-		runtime.legacyQueueState = undefined;
-		runtime.legacyExperimentalGoalsSetting = false;
-		runtime.clearTerminalDetails();
-		const settingsResult = readGoalSettings(options.settingsPath);
-		const loaded = loadGoalStateFromSession(ctx);
-		runtime.settings =
-			settingsResult.kind === "loaded" ? settingsResult.settings : DEFAULT_GOAL_SETTINGS;
-		runtime.settingsLoadIssue = settingsResult.kind === "invalid" ? settingsResult : undefined;
-		runtime.activeGoal = undefined;
-		runtime.legacyQueueState = loaded.legacyQueueState;
-		runtime.legacyExperimentalGoalsSetting =
-			settingsResult.kind !== "invalid" && settingsResult.legacyExperimentalGoals;
-		runController.bindSession(ctx);
-
-		if (settingsResult.kind === "invalid") {
-			notifyTerminal(
-				ctx.ui,
-				`pi-goal settings ignored: ${settingsResult.reason}. Using default settings.`,
-				"warning",
-			);
-		}
-		if (runtime.legacyExperimentalGoalsSetting && !runtime.legacyQueueState) {
-			notifyTerminal(ctx.ui, REMOVED_QUEUE_SETTING_WARNING, "warning");
-		}
-
-		if (loaded.goal?.status === "active") {
-			if (!runtime.acquireWorkflow()) {
-				runtime.activeGoal = transitionGoal(loaded.goal, "paused");
-				runtime.persistGoal(runtime.activeGoal);
-				runtime.ensureInactiveGoalContextContract(ctx);
-				runtime.updateStatus(ctx, runtime.activeGoal);
-				notifyTerminal(
-					ctx.ui,
-					"Goal was paused during restore because another workflow is active in this session. Resume it after the other workflow ends.",
-					"warning",
-				);
-				return;
-			}
-			runtime.activeGoal = loaded.goal;
-			if (runtime.activeGoal.safetyResetPending) {
-				// Resume/edit activation is persisted before its owned prompt starts. A
-				// reload must commit that promised reset before enforcing the old limits.
-				runtime.activeGoal = resetGoalSafetyEpoch(runtime.activeGoal);
-			}
-			runtime.recordGoalUsage(runtime.activeGoal, ctx);
-			if (runtime.limitActiveGoalForBudget(ctx, false)) return;
-			if (runtime.enforceAutomaticTurnLimit(ctx, false) || runtime.enforceNoProgressLimit(ctx)) {
-				return;
-			}
-			if (!runtime.goalToolsAvailable()) {
-				runtime.pauseGoalForUnavailableTools(ctx, false);
-				return;
-			}
-			if (!runtime.activeGoal.waiting) {
-				if (!runtime.settings.resumeOnRestore) {
-					runtime.stopActiveGoal(ctx, {
-						kind: "agent_interruption",
-						cause: "session_restored",
-						expectedGoalId: runtime.activeGoal.id,
-						status: "paused",
-						reason: "Session restored with resumeOnRestore disabled. Use /goal resume to continue; saved plans are not replayed.",
-					});
-					return;
-				}
-				runtime.persistGoal(runtime.activeGoal);
-				runtime.ensureGoalContextContract(ctx, runtime.activeGoal);
-				runtime.updateStatus(ctx, runtime.activeGoal);
-				if (runtime.requestContinuation(runtime.activeGoal)) {
-					runtime.scheduleContinuationDispatch(ctx, runtime.activeGoal.id);
-				}
-				return;
-			}
-			runtime.persistGoal(runtime.activeGoal);
-			if (!runtime.ownsWorkflow(runtime.activeGoal)) return;
-			const restoredGoalId = runtime.activeGoal.id;
-			runtime.ensureGoalContextContract(ctx, runtime.activeGoal);
-			if (
-				runtime.activeGoal?.id !== restoredGoalId ||
-				runtime.activeGoal.status !== "active" ||
-				!runtime.ownsWorkflow(runtime.activeGoal)
-			) {
-				return;
-			}
-			runtime.updateStatus(ctx, runtime.activeGoal);
-			runtime.restoreGoalWaitTimer(ctx);
-			return;
-		}
-
-		runtime.activeGoal = loaded.goal;
-		if (runtime.legacyQueueState) {
-			ctx.ui.setStatus(STATUS_KEY, undefined);
-			notifyTerminal(ctx.ui, REMOVED_PERSISTED_QUEUE_WARNING, "warning");
-			return;
-		}
-		if (runtime.activeGoal) {
-			runtime.persistGoal(runtime.activeGoal);
-			runtime.ensureInactiveGoalContextContract(ctx);
-			runtime.updateStatus(ctx, runtime.activeGoal);
-		} else {
-			runtime.ensureInactiveGoalContextContract(ctx);
-			ctx.ui.setStatus(STATUS_KEY, undefined);
-		}
-	});
-
-	pi.on("session_shutdown", (_event, ctx) => {
-		const shutdownSession = ctx.sessionManager;
-		runController.unbindSession();
-		runtime.closeMenuSession();
-		runtime.clearGoalWaitTimer();
-		if (runtime.activeGoal) {
-			if (runtime.activeGoal.status === "active") {
-				runtime.recordGoalUsage(runtime.activeGoal, ctx, false);
-			}
-			runtime.persistGoal(runtime.activeGoal);
-		}
-		runtime.clearContinuationTracking();
-		runtime.clearPendingGoalPrompts();
-		runtime.clearAgentRun();
-		runtime.guardAbortGoalId = undefined;
-		runtime.clearGoalRecovery();
-		runtime.clearBudgetWrapUp();
-		runtime.clearStaleGoalToolCallBlock();
-		runtime.activeGoal = undefined;
-		runtime.legacyQueueState = undefined;
-		runtime.legacyExperimentalGoalsSetting = false;
-		ctx.ui.setStatus(STATUS_KEY, undefined);
-		runtime.clearCompletionStatusTimer();
-		runtime.clearTerminalDetails();
-		runtime.releaseWorkflow();
-		runtime.unbindWorkflowSession(shutdownSession);
-	});
-
-	pi.on("session_before_compact", (event, ctx) => {
-		if (runtime.activeGoal?.status === "budget_limited") {
-			if ((event as { willRetry?: boolean }).willRetry === true) return { cancel: true as const };
-			return;
-		}
-		if (runtime.activeGoal?.status !== "active" || !runtime.ownsWorkflow(runtime.activeGoal)) {
-			return;
-		}
-		if (!runtime.recordGoalUsage(runtime.activeGoal, ctx)) return;
-		runtime.cancelContinuationWork();
-		runtime.persistGoal(runtime.activeGoal);
-		runtime.updateStatus(ctx, runtime.activeGoal);
-		if (runtime.limitActiveGoalForBudget(ctx, false)) return { cancel: true as const };
-	});
-
-	pi.on("session_compact", async (_event, ctx) => {
-		if (runtime.activeGoal?.status !== "active" || !runtime.ownsWorkflow(runtime.activeGoal)) {
-			runtime.clearGoalRecovery();
-			return;
-		}
-
-		const restoredState = loadGoalStateFromSession(ctx);
-		if (restoredState.goal?.id === runtime.activeGoal.id) {
-			// Reloading compacted history is not a new session: the live host still
-			// owns its pending retry. Persisted recovery metadata cannot grant it.
-			runtime.activeGoal = {
-				...restoredState.goal,
-				recovery: runtime.goalRecovery?.goalId === restoredState.goal.id ? runtime.goalRecovery.kind : undefined,
-			};
-		}
-		const usageRecorded = runtime.recordGoalUsage(runtime.activeGoal, ctx);
-		if (usageRecorded) {
-			runtime.persistGoal(runtime.activeGoal);
-			runtime.updateStatus(ctx, runtime.activeGoal);
-		}
-		if (runtime.limitActiveGoalForBudget(ctx, false)) return;
-		runtime.ensureGoalContextContract(ctx, runtime.activeGoal);
-		// Compaction is neither a successful model response nor a continuation
-		// decision. In particular, threshold compaction after exhausted provider
-		// retries must retain the failure until settlement pauses the Goal.
-		// Native in-run work may continue; idle work requires explicit resume.
-	});
+	registerGoalSessionLifecycle(pi, runtime, runController, options);
 
 	pi.on("input", (event, ctx) => {
 		if (event.source === "extension") {
@@ -358,7 +165,7 @@ export function registerGoalLifecycle(
 	pi.on("message_end", (event) => {
 		const message = event.message;
 		if (message.role !== "assistant") return;
-		const calls = message.content.filter(block => block.type === "toolCall");
+		const calls = message.content.filter((block) => block.type === "toolCall");
 		// Pi can dispatch siblings despite terminate:true. Terminal Goal controls
 		// still reject the whole mixed batch before the first tool starts. Optional
 		// goal_continue may coexist with ordinary work and only records next_action.
@@ -372,7 +179,11 @@ export function registerGoalLifecycle(
 		if (runtime.mixedGoalControlBatch) {
 			runtime.invalidateExecution();
 			abortCurrentTurn(ctx);
-			return { block: true, reason: "Goal lifecycle tools must be called alone; no tool in this mixed batch is authorized to execute." };
+			return {
+				block: true,
+				reason:
+					"Goal lifecycle tools must be called alone; no tool in this mixed batch is authorized to execute.",
+			};
 		}
 		if (!GOAL_TOOL_NAMES.includes(event.toolName as (typeof GOAL_TOOL_NAMES)[number])) {
 			runtime.markAgentToolAttempted();
@@ -525,7 +336,8 @@ export function registerGoalLifecycle(
 			runtime.activeGoal?.status === "active" &&
 			runtime.goalRecovery?.goalId === runtime.activeGoal.id &&
 			event.message.role === "assistant" &&
-			event.message.stopReason !== "error" && event.message.stopReason !== "aborted"
+			event.message.stopReason !== "error" &&
+			event.message.stopReason !== "aborted"
 		) {
 			runtime.clearGoalRecoveryForGoal(runtime.activeGoal.id);
 			runtime.persistGoal(runtime.activeGoal);

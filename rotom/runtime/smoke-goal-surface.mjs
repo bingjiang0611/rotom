@@ -1,13 +1,15 @@
 /**
- * Goal schemas stay visible from startup, but Goal mode is not active: every call must be
- * rejected without persisting a transition or changing the tool policy. Split out of
- * smoke-runtime.mjs so each maintenance script stays inside the commit size budget.
+ * Goal tools register with defaultActive: false so they stay out of the startup tool
+ * surface when no Goal is active, and any direct call is rejected without persisting a
+ * transition or changing the tool policy. Split out of smoke-runtime.mjs so each
+ * maintenance script stays inside the commit size budget.
  */
 export async function assertInactiveGoalSurface({ assert, goalNames, activeNames, thirdParty, manager, agentSession, context }) {
 	const activeToolNamesBefore = agentSession.getActiveToolNames();
 	for (const name of goalNames) {
-		assert.ok(activeNames.includes(name), `${name} schema must remain active without a Goal`);
+		assert.equal(activeNames.includes(name), false, `${name} must stay inactive without an active Goal`);
 		const definition = thirdParty.tools.get(name).definition;
+		assert.equal(definition.defaultActive, false, `${name} must declare defaultActive: false`);
 		assert.match(definition.description, /Tool visibility alone does not activate Goal mode/u);
 		const branchBefore = JSON.stringify(manager.getBranch());
 		const params = {

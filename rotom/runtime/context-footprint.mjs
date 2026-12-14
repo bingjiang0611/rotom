@@ -7,6 +7,7 @@ export const TOOL_FOOTPRINT_GROUPS_V1 = {
 	Codemode: ["codemode"],
 	"Deferred Tool Loader": ["search_tools"],
 	Browser: ["browser_inspect", "browser_interact"],
+	"Browser Devtools": ["browser_devtools"],
 	"Computer Use": [
 		"find_roots",
 		"observe_ui",
@@ -20,8 +21,12 @@ export const TOOL_FOOTPRINT_GROUPS_V1 = {
 		"navigate_browser",
 		"evaluate_browser",
 	],
-	Subagent: ["subagent", "subagent_wait"],
+	"Computer Use administration": ["manage_app", "manage_window", "clipboard", "system_surface", "cu_session"],
+	Subagent: ["subagent", "subagent_wait", "subagent_supervisor"],
 	Ask: ["ask_user_question"],
+	Goal: ["goal_continue", "goal_complete", "goal_blocked", "goal_wait"],
+	Background: ["job_start", "job_status", "job_stop"],
+	Recall: ["context_recall", "obs_recall"],
 };
 
 function utf8Bytes(value) {

@@ -65,11 +65,22 @@ describe("buildSystemPrompt", () => {
 				customPrompt: "You are Exact.",
 				cwd: "/tmp",
 				model: { ...model, name: model.id },
+				now: new Date(2026, 11, 14),
 			});
 			expect(custom).toBe(
-				"You are Exact.\n\n<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>\n\n<cwd>\n/tmp\n</cwd>",
+				"You are Exact.\n\n<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>\n\n<cwd>\n/tmp\n</cwd>\n\n<date>\nCurrent date: 2026-12-14\n</date>",
 			);
 			expect(buildSystemPrompt({ cwd: "/tmp" })).not.toContain("<model>");
+		});
+
+		test("includes a cache-safe YYYY-MM-DD date section stable within a calendar day", () => {
+			const morning = buildSystemPrompt({ cwd: "/tmp", now: new Date(2026, 11, 14, 0, 5, 0) });
+			const evening = buildSystemPrompt({ cwd: "/tmp", now: new Date(2026, 11, 14, 23, 59, 59) });
+			const nextDay = buildSystemPrompt({ cwd: "/tmp", now: new Date(2026, 11, 15, 0, 0, 1) });
+
+			expect(morning).toContain("<date>\nCurrent date: 2026-12-14\n</date>");
+			expect(evening).toBe(morning);
+			expect(nextDay).toContain("<date>\nCurrent date: 2026-12-15\n</date>");
 		});
 
 		test("preserves an exact forced prompt without sections", () => {

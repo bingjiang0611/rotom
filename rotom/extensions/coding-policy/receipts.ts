@@ -74,11 +74,14 @@ export function observeToolResult(result: ToolResultFacts, receipt: TurnReceipt)
 }
 
 /**
- * The line appended to the outgoing context, or `undefined` for a turn that made
- * no tool calls: there is no evidence to scope a conclusion to.
+ * The line appended to the outgoing context, or `undefined` when no tool ran or
+ * no evidence gap exists (all commands succeeded, outputs were readable, and any
+ * file changes were followed by a check).
  */
 export function receiptLine(receipt: TurnReceipt): string | undefined {
 	if (receipt.results === 0) return undefined;
+	const hasGap = receipt.failed > 0 || receipt.unreadable > 0 || (receipt.changes > 0 && !receipt.checkAfterLastChange);
+	if (!hasGap) return undefined;
 	const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 	const parts = [
 		plural(receipt.results, "tool result"),

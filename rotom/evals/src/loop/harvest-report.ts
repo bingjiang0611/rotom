@@ -3,7 +3,7 @@
  * queue. Walking sessions and writing the output directory live in `harvest-run.ts`; analysis
  * of one session lives in `harvest.ts`.
  */
-import { FAILURE_KINDS, INTERVENTION_KINDS, type Incident, type IncidentKind, type SessionSummary } from "./harvest.ts";
+import { FAILURE_KINDS, INTERVENTION_KINDS, renderFrictionSection, type FrictionSummary, type Incident, type IncidentKind, type SessionSummary } from "./harvest.ts";
 import { type CompactionObservation, renderCompactionSection } from "./compaction-harvest.ts";
 import { type ToolUseObservation, renderToolUseSection } from "./tool-use-harvest.ts";
 import { summarizeProviderErrors } from "./harvest-provider.ts";
@@ -98,7 +98,7 @@ export function triageScore(session: SessionSummary, incidents: readonly Inciden
 	return total;
 }
 
-export function renderReport(input: { generatedAt: string; metricVersion?: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[]; toolUse?: readonly ToolUseObservation[] }): string {
+export function renderReport(input: { generatedAt: string; metricVersion?: string; since: string; sessionsDir: string; sessions: readonly SessionSummary[]; incidents: readonly Incident[]; skipped: SkipCounts; compactions?: readonly CompactionObservation[]; toolUse?: readonly ToolUseObservation[]; friction?: FrictionSummary }): string {
 	const weeks = weeklyMetrics(input.sessions);
 	const providerRows = summarizeProviderErrors(input.incidents.filter((incident) => incident.kind === "provider_error"));
 	const weekOf = (session: SessionSummary) => isoWeek(session.startedAt);
@@ -249,6 +249,7 @@ export function renderReport(input: { generatedAt: string; metricVersion?: strin
 		"",
 		...renderCompactionSection(input.compactions ?? [], input.sessions),
 		...renderToolUseSection(input.toolUse ?? [], input.sessions),
+		...renderFrictionSection(input.friction),
 		"## Triage queue (top sessions)",
 		"",
 		"| Score | Session | Started | Turns | Incidents | File |",

@@ -39,7 +39,7 @@ test("truncated or result-less output counts as unreadable, and only that", () =
 	assert.equal(empty.failed, 0);
 });
 
-test("a file change without a later check is reported, and a later command clears it", () => {
+test("a file change without a later check is reported, and a later clean command suppresses the receipt", () => {
 	const edit: ToolResultFacts = { toolName: "edit", isError: false, details: {} };
 	let receipt = receiptOf(edit);
 	assert.equal(receipt.changes, 1);
@@ -47,16 +47,33 @@ test("a file change without a later check is reported, and a later command clear
 	assert.match(receiptLine(receipt) ?? "", /no check after the last file change/u);
 	receipt = receiptOf(edit, { toolName: "bash", isError: false, details: {} });
 	assert.equal(receipt.checkAfterLastChange, true);
-	assert.match(receiptLine(receipt) ?? "", /1 check after the last file change/u);
+	assert.equal(receiptLine(receipt), undefined, "clean verified edit turn emits no tail receipt");
+	// A failed check after an edit still emits the receipt because failed > 0.
+	const editThenFailed = receiptOf(edit, bashFailed());
+	assert.equal(editThenFailed.checkAfterLastChange, true);
+	assert.match(receiptLine(editThenFailed) ?? "", /1 failed.*1 check after the last file change/u);
 	// A later edit makes the earlier check stale again.
 	receipt = receiptOf(edit, { toolName: "bash", isError: false, details: {} }, edit);
 	assert.equal(receipt.checkAfterLastChange, false);
+	assert.match(receiptLine(receipt) ?? "", /no check after the last file change/u);
 	// then_run is a check that belongs to the same mutation.
 	const thenRun: ToolResultFacts = { toolName: "write", isError: false, details: { actionFusion: { version: 1, mutation: "applied", followup: "succeeded" } } };
 	assert.equal(receiptOf(thenRun).checkAfterLastChange, true);
+	assert.equal(receiptLine(receiptOf(thenRun)), undefined, "clean write+then_run emits no tail receipt");
 	const thenRunFailed: ToolResultFacts = { toolName: "write", isError: true, details: { actionFusion: { version: 1, mutation: "applied", followup: "failed" } } };
 	assert.equal(receiptOf(thenRunFailed).checkAfterLastChange, false);
 	assert.equal(receiptOf(thenRunFailed).unreadable, 0, "the applied mutation reported its own state");
+	assert.match(receiptLine(receiptOf(thenRunFailed)) ?? "", /no check after the last file change/u);
+});
+
+test("clean read-only turns return undefined instead of tail noise", () => {
+	const cleanRead = receiptOf({ toolName: "read", isError: false, details: {} });
+	assert.equal(receiptLine(cleanRead), undefined);
+	const cleanBash = receiptOf({ toolName: "bash", isError: false, details: {} });
+	assert.equal(receiptLine(cleanBash), undefined);
+	// Truncated read-only output still has an unreadable gap and emits a receipt.
+	const truncated = receiptOf({ toolName: "bash", isError: false, details: { truncation: { truncated: true } } });
+	assert.match(receiptLine(truncated) ?? "", /1 output unreadable/u);
 });
 
 test("grep without matches does not make the output unreadable", () => {
@@ -105,8 +122,8 @@ test("a turn without tool calls gets no receipt, and neither does a non-coding s
 });
 
 test("the policy states what the receipt line means", () => {
-	assert.match(CODING_EXECUTION_HYGIENE_POLICY, /^- A one-line evidence receipt is appended at the end of this turn's context/mu);
-	assert.match(CODING_EXECUTION_HYGIENE_POLICY, /When you state a conclusion, its scope cannot exceed that receipt\./u);
+	assert.match(CODING_EXECUTION_HYGIENE_POLICY, /^- When this turn has failed commands, unreadable outputs, or file changes without a later check, a one-line evidence receipt is appended at the end of context/mu);
+	assert.match(CODING_EXECUTION_HYGIENE_POLICY, /keep conclusions within that evidence\./u);
 	for (const line of CODING_EXECUTION_HYGIENE_POLICY.split("\n").slice(1)) {
 		assert.ok(line.startsWith("- "), `receipt rule must stay a flat bullet: ${line}`);
 	}

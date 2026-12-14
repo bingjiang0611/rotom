@@ -1,13 +1,13 @@
 # Locked Subagent distribution
 
-The default product selects **`pi-subagents@0.52.1-rotom.15`**, independently maintained in the repository's `packages/rotom-subagents/`. New builds consume its reviewed archive, not installed source or a patch stack. This is a Subagent fork, not a Pi fork.
+The default product selects **`pi-subagents@0.52.1-rotom.16`**, independently maintained in the repository's `packages/rotom-subagents/`. New builds consume its reviewed archive, not installed source or a patch stack. This is a Subagent fork, not a Pi fork.
 
-- Archive: `pi-subagents-0.52.1-rotom.15.tgz`
-- SHA256: `75d54d674731b6cb9be1b296acb12582ffc02abe2bda370a308494483e5c9314`
-- SHA512 SRI: `sha512-44hMxgbrF7zFfJMjZJCsFuR9HtoSFjyqiDjK7mB8Sz1ci4Dlb9kT7YJyyo/QvnFVYFYREuzvGHkRgHj6Ndrstg==`
-- Source digest: `14eaa5df802760128842d367c86bf0b1c365f0bde958eff423ed577a26d2bef5`
+- Archive: `pi-subagents-0.52.1-rotom.16.tgz`
+- SHA256: `adc74e3cd727a4bdfe7d06433381c83c5d8e492d67d8baab7e19f82ea3fdbe18`
+- SHA512 SRI: `sha512-C8idlAMdxwyTcZjR7OJKqz80Qqi/Cy5hcMnCCU5ISWcoGvgJ4DmVsrpr90/3orCW2K4LYqHHyougaEAYIzpgGQ==`
+- Source digest: `72cb463cf9b7a3cc3bf419049a757138791068df947848ce1ee727ec045b3e3e`
 
-`.rotom.15` blocks `share` (GitHub Gist upload) and `sessionDir` on the product surface, makes the builtin `scout` read-only with no default output file, bounds completion notices at 8 KB with the full text in a private store file kept for seven days, and shortens blocking `subagent_wait` to a 10-minute default and 15-minute cap. `.rotom.14` loads the product browser extension for children that request browser tools. `.rotom.12` extends store device-topology checks across restarts to all POSIX platforms.
+`.rotom.16` surfaces wall-clock time limits and remaining time in parent status/list/wait outputs, adds a static child time-budget prompt line, and schedules a one-shot 80% soft wrap-up steer (`>=60s`, cleaned up on exit/abort). `.rotom.15` blocks `share` (GitHub Gist upload) and `sessionDir` on the product surface, makes the builtin `scout` read-only with no default output file, bounds completion notices at 8 KB with the full text in a private store file kept for seven days, and shortens blocking `subagent_wait` to a 10-minute default and 15-minute cap. `.rotom.14` loads the product browser extension for children that request browser tools. `.rotom.12` extends store device-topology checks across restarts to all POSIX platforms.
 
 `.rotom.11` owns the explicitly selected ephemeral tool surface and evidence projection. Product wrappers retain only host publication fencing and product command/shortcut selection; standalone defaults remain unchanged.
 
@@ -54,34 +54,35 @@ The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.18`
 
 `.rotom.10` makes active Goal runs continue automatically when no terminal control is selected. `goal_continue` remains an optional stable schema for carrying untrusted `next_action` planning data and may share a batch with ordinary tools. The default response-count limit is Unlimited; explicit numeric limits remain effective. Three empty automatic runs pause, while repeated identical behavior receives one change-approach prompt before a later threshold pauses. Missing user-owned decisions can use the optional `goal_blocked.needs_user_decision` field. Restored active non-waiting goals default to one fresh continuation without replaying saved plans or tools. Exhausted provider recovery schedules fresh continuations after 5, 15 and 30 minute waits before the fourth exhaustion pauses; tool calls are never replayed. Completion-review unknown results do not replay the same candidate, but a genuinely new candidate may use the remaining allowance. Repeated candidates still return a rejection without review; a new candidate after the attempt or reported-token allowance is exhausted pauses with `review_exhausted` for manual acceptance and explicit clear/resume handling. Reviewer bounds are unchanged. External-write no-replay is unchanged. `.rotom.9` keeps an inactive Goal contract immediately after a compaction summary instead of appending it as the newest message. Existing installations are not modified in place; see the component README for compatibility and deterministic verification limits.
 
-`.rotom.11` makes the bounded completion reviewer **opt-in**: `"completionReview": true` in `pi-goal.json` (plus `/reload`) enables it, and the default path completes from the model's claim without spending review requests. Reviewer bounds, the persisted attempt/reported-token allowance, the `review_exhausted` pause and every no-replay rule are unchanged for opted-in users. Reason for the flip: one review can consume up to 4 model requests while the admission across a Goal's reviews is 24,000 reported tokens, so a single `unknown` review could exhaust the allowance before any judgment existed. No tool schema, persisted field or continuation limit changed, and existing installations are not modified in place.
+`.rotom.12` gates the 4 `goal_*` tools to `defaultActive: false` (activated on `/goal`, resume, or active restore, deactivated on complete/clear/stop while preserving explicit `--tools`/`--exclude-tools`), fixes stale default completion-review copy, raises `REVIEW_LIMITS` (`outputTokens: 8192` clamped to `model.maxTokens`, `reportedTokens: 64_000`) with `streamSimple` low reasoning when supported, and renders elapsed wall-clock time in dynamic continuation/resume prompts. `.rotom.11` made the bounded completion reviewer opt-in (`"completionReview": true`).
 
-The default product selects **`@narumitw/pi-goal@0.54.4-rotom.11`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
+The default product selects **`@narumitw/pi-goal@0.54.4-rotom.12`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
 
-- Archive: `narumitw-pi-goal-0.54.4-rotom.11.tgz`
-- SHA256: `145055416813393b46a7713a736375f86d3dd3d198c89030b4669a1e8feeebe5`
-- SHA512 SRI: `sha512-lq0kDQwbZgsFSTw2FHlV3/LY5CgMr5koQoZremJhxuhcaHmxcyNmLAVxE/LenQPDBZGN0O1V+9u44Bx3TN6J3Q==`
+- Archive: `narumitw-pi-goal-0.54.4-rotom.12.tgz`
+- SHA256: `8f0caac7037ea441d3ee8bbacd4f833f6d9762841a31b5d0258374f924922fc7`
+- SHA512 SRI: `sha512-FxX0/GEBL7q9hnDbj5h/gSgLyhX95WbusF71zb74x8ZW7TVt8W8oq1J0WP/yYE9A12PPWF/R/EdLNclWs6Fo3Q==`
 - Upstream: `@narumitw/pi-goal`, License MIT (original notice retained in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - Source baseline: upstream `0.54.4` source tree (22 TS files), absorbing its stable system-prefix caching, budget-stop, transient-wait quiet retry and stable tool schemas. Entry is `./src/index.ts` because upstream's tarball omits the bundler script needed to reproduce `dist/index.ts`; menus lazily load the existing `@narumitw/pi-tui-kit` dependency. The fork adds automatic continuation, deterministic safety guards, a bounded selected-model file-only completion reviewer, session-bound attempts/usage, and read-only handling of unknown external effects. Historical change details and limits are in `packages/rotom-goal/UPSTREAM.md`. Older Goal archives remain maintenance-only and are not selected by the product.
 
+## Locked Background distribution
+
+The default product selects **`pi-background@0.4.8-rotom.2`**, maintained in `packages/rotom-background/`.
+
+- Archive: `pi-background-0.4.8-rotom.2.tgz`
+- SHA256: `0afd2cf5d9c01783cf129f5a1491e0a36908220f2951e74b74513fab2e3e06fe`
+- SHA512 SRI: `sha512-UZ0/wwNMqYGgAvIC1ykxS8GIg+YpbNqoFjZWGEKO1Zq02PBNNOKY6XSd9Q9RVkqTMh7arWybznaTRhpt5j4C5w==`
+- `.rotom.2`: trims `job_start` and wrapped `bash` `promptGuidelines` by 65% (-1,784 raw bytes) while keeping core routing and auto-background rules.
+
 ## Locked SoL-Pi distribution
 
-The default product selects **`sol-pi@0.1.1-rotom.7`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
+The default product selects **`sol-pi@0.1.1-rotom.8`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
 
-- Archive: `sol-pi-0.1.1-rotom.7.tgz`
-- SHA256: `88358584635d86ce456a56c3f68d846f4cd83ce22e607d32015f5078774e1d9e`
-- SHA512 SRI: `sha512-YlHuTRppocF2m/JlhF0HFta1mkvmDJLRUAEUdkHCsFrrzq9Y2xrvYA7X3qazvA00fwF4xv8d4hUPjozAoSENDw==`
-- `.rotom.7`: three-way merge of upstream SoL-Pi `2b791687..2195680` (upstream `0.1.1`): Pi 1.x/codemode support for all four mechanisms, Observation Pack (and rotom's Compaction Offload) projecting in place so Pi keeps mid-conversation system messages and the cached prefix, Action Fusion inheriting Pi's shell settings and Windows shell drive paths, OCC economics/recovery fixes, Pi peer floor `>=0.84.2`. rotom's Action Fusion contract is kept: an applied mutation whose `then_run` fails or is skipped returns an `isError` result with `details.actionFusion`, never a throw. Details in `UPSTREAM.md`.
-- Tests: `.rotom.7` on pinned npm Pi `1.3.0`: typecheck passes, 324 tests pass, only the 2 known omitted install-guide fixtures fail. Against rotom's Pi fork `1.4.0-rotom.2`: typecheck passes; failures are limited to install-guide fixtures, the upstream compat checker's untested-version warning, and OCC test counts of `agent_settled`/summary requests that differ on the fork (the settled counts already fail for `.rotom.6`); see `UPSTREAM.md`. Archive: 39 files, 68559 bytes compressed / 230013 bytes unpacked; packing twice gives identical bytes. The superseded `.rotom.6` archive is removed.
-- `.rotom.6`: terminal `obs_recall` text cursors are `null` at EOF, with explicit stop instructions. Numeric persisted byte-end metadata stays unchanged; old EOF pages remain intact. A sanitized text-only pagination regression fails on the old implementation and passes with the fix; no live-model A/B was run.
-- `.rotom.5`: calibrates defer estimates with the chars/4 savings fraction of the projected context; threshold decisions expose metadata-only counts, bytes and native reasons. The 0.6 target and default-off behavior remain unchanged; no real-model benefit is claimed.
-- `.rotom.4`: default-off Compaction Offload requires Observation Pack, preserves recall before persisting metadata, treats append failures as unknown, and keeps observation failures independent of deferral; projection checks are cached until session start/tree changes.
-- Tests: `.rotom.6` on pinned npm Pi `1.3.0`: typecheck passes, 211 tests pass, only the 2 known omitted install-guide fixtures fail. Archive: 37 files, 54411 bytes compressed / 184910 bytes unpacked (SHA256 `7e22fea5…cd618`). The superseded `.rotom.5` archive is removed.
-- `.rotom.3`: versioned `details.actionFusion` preserves applied mutations on failed/skipped follow-ups. Pi 1.3.0 dev baseline: typecheck passes, 166 tests pass; the 2 omitted upstream installation-guide fixtures still fail. Older hosts that ignore `isError` results are no longer supported.
-- Upstream: <https://github.com/NVlabs/SoL-Pi>, License MIT (original notice in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
-- Source: up to `.rotom.6`, the maintainer's branch `b463fad` (upstream `2b791687` plus five fix/compat commits); `.rotom.7` merges upstream `2195680` into it. `.rotom.0` kept `src/` byte-identical. `.rotom.1` records each returned reducer response as a Pi `usage` entry (`sol_pi_reducer`) through the fork's `pi.appendUsage`, so the footer, session stats and Goal budgets include reducer spend; see `UPSTREAM.md`. `.rotom.2` adds a content-free `quoteDiagnostic` (cause, index, length, SHA-256, matched prefix and line, ANSI/whitespace near-match flags) to `unverifiable-quote` journal entries; acceptance is unchanged. The `.rotom.0` (rotom 0.1.24) and `.rotom.1` (rotom 0.1.25) archives are removed here.
-- Tests: `.rotom.2` passes upstream's suite plus the rotom usage and quote-diagnostic tests, 168/168, against both the Pi `1.3.0-rotom.2` packages and the pinned upstream Pi `0.85.1` devDependencies (`.rotom.1`: 167/167; `.rotom.0`: 166/166 on `1.3.0-rotom.1`). In `packages/rotom-sol-pi/` itself, the 2 `tests/install-guide.test.ts` cases fail because they read the non-imported upstream `AGENTS.md`/`CLAUDE.md`.
-- `extensions/third-party/sol-pi.ts` supplies rotom's default (Action Fusion, Observation Pack, Evidence-Preserving Reducer and Compaction Offload on; only Online Context Compact off) only when no SoL-Pi config file exists; `ROTOM_COMPACTION_OFFLOAD=1|0` overrides the latter after config loading, with Observation Pack required.
+- Archive: `sol-pi-0.1.1-rotom.8.tgz`
+- SHA256: `aa6e8f38a39942d62ea6b1f1b61d130da9b6bdd9498923da601286be2cb4a851`
+- SHA512 SRI: `sha512-aUOucjU8Dg6ZkdAkbwkSf0O+tQajMBk2rq5BcgmeeapJkB0+LzCg9CBEoVoJVgqos7JQaKWLIGlhI1i1m69XXA==`
+- `.rotom.8`: raises Reducer `DEFAULT_MAX_OUTPUT_TOKENS` to `8_192` (clamped to `model.maxTokens`) and documents the synchronous foreground `then_run` boundary (no 120s auto-background, no default timeout). `extensions/third-party/sol-pi.ts` now defaults `evidencePreservingReducer` to `false` (`ROTOM_EVIDENCE_REDUCER=1` opts in).
+- `.rotom.7`: three-way merge of upstream SoL-Pi `2b791687..2195680` (upstream `0.1.1`): Pi 1.x/codemode support, in-place Observation Pack / Compaction Offload projection, Action Fusion shell settings, OCC fixes, Pi peer floor `>=0.84.2`. Details in `UPSTREAM.md`.
+- Upstream: <https://github.com/NVlabs/SoL-Pi>, License MIT (original notice in `package/LICENSE`; provenance in `package/UPSTREAM.md`). Earlier `.rotom.0`–`.rotom.7` details live in `packages/rotom-sol-pi/UPSTREAM.md`.
 
 `pi-context-view@0.8.3` is taken unmodified from the public npm registry and pinned by its registry integrity in `package-lock.json` and `runtime/product-config.mjs`.
 

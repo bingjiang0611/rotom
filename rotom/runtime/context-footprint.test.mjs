@@ -62,6 +62,31 @@ test("footprint report is deterministic, grouped, and labels token counts as a p
 	assert.equal(first.systemPromptSha256.length, 64);
 });
 
+test("all product tools (Goal, Background, Recall, Computer Use admin, Browser Devtools) are classified", () => {
+	const productTools = [
+		"read", "bash", "edit", "write", "codemode", "search_tools",
+		"browser_inspect", "browser_interact", "browser_devtools",
+		"find_roots", "observe_ui", "search_ui", "expand_ui", "inspect_ui", "act_ui", "read_text", "wait_for", "launch_browser", "navigate_browser", "evaluate_browser",
+		"manage_app", "manage_window", "clipboard", "system_surface", "cu_session",
+		"subagent", "subagent_wait", "ask_user_question",
+		"goal_continue", "goal_complete", "goal_blocked", "goal_wait",
+		"job_start", "job_status", "job_stop",
+		"context_recall", "obs_recall",
+	];
+	const report = measureContextFootprint({
+		systemPrompt: "system prompt",
+		allTools: productTools.map((name) => ({ name, description: name, parameters: { type: "object" } })),
+		activeToolNames: productTools,
+	});
+	assert.equal(report.groups.some(({ group }) => group === "Unclassified"), false);
+	assert.equal(report.tools.find((t) => t.name === "goal_complete")?.group, "Goal");
+	assert.equal(report.tools.find((t) => t.name === "job_start")?.group, "Background");
+	assert.equal(report.tools.find((t) => t.name === "context_recall")?.group, "Recall");
+	assert.equal(report.tools.find((t) => t.name === "obs_recall")?.group, "Recall");
+	assert.equal(report.tools.find((t) => t.name === "manage_app")?.group, "Computer Use administration");
+	assert.equal(report.tools.find((t) => t.name === "browser_devtools")?.group, "Browser Devtools");
+});
+
 test("footprint identifies repeated metadata without treating it as prompt duplication or savings", () => {
 	const input = { systemPrompt: "", activeToolNames: ["read", "bash"], allTools: [
 		{ name: "read", description: "Read", parameters: {}, promptGuidelines: ["private repeated guideline"] },
@@ -161,7 +186,7 @@ test("Background job tools are required unless ROTOM_BACKGROUND=0 is reported", 
 		const contextFootprint = { ...measurement(["read"]),
 			activeToolCount: contract.activeToolCount - 3,
 			activeToolSchemaBytes: contract.activeToolSchemaBytes - 1_237,
-			activeToolGuidelineBytes: contract.activeToolGuidelineBytes - 2_783,
+			activeToolGuidelineBytes: contract.activeToolGuidelineBytes - 981,
 		};
 		const report = value => buildContextFootprintReport({ runtime: value, identity: {}, elapsedMs: 0 });
 		const runtime = { contextFootprint, deferredToolsEnabled };

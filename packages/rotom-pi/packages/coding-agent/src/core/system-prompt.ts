@@ -35,6 +35,11 @@ export interface BuildSystemPromptOptions {
 	model?: SystemPromptModel;
 	/** Working directory. */
 	cwd: string;
+	/**
+	 * Reference time used for the `<date>` section (`Current date: YYYY-MM-DD`, local calendar date).
+	 * Defaults to the current date when building the prompt; pass a fixed `Date` for deterministic tests.
+	 */
+	now?: Date;
 	/** Pre-loaded context files. */
 	contextFiles?: Array<{ path: string; content: string }>;
 	/** Pre-loaded skills. */
@@ -84,6 +89,7 @@ export function normalizeBuildSystemPromptOptions(input: BuildSystemPromptOption
 		sections: { ...(input.sections ?? {}) },
 		model: input.model ? { ...input.model } : undefined,
 		cwd: input.cwd,
+		now: input.now ? new Date(input.now.getTime()) : undefined,
 		contextFiles: (input.contextFiles ?? []).map((file) => ({ ...file })),
 		skills: (input.skills ?? []).map((skill) => ({ ...skill })),
 	};
@@ -142,6 +148,14 @@ function renderModel({ id, name, provider }: SystemPromptModel): string {
 	return `You are powered by the model ${name} (${details}).`;
 }
 
+function formatLocalDate(date: Date): string {
+	const resolved = Number.isFinite(date.getTime()) ? date : new Date();
+	const year = String(resolved.getFullYear()).padStart(4, "0");
+	const month = String(resolved.getMonth() + 1).padStart(2, "0");
+	const day = String(resolved.getDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
+}
+
 /** Build the ordered, independently replaceable sections of the structured system prompt. */
 export function buildSystemPromptSections(input: BuildSystemPromptOptions): SystemPromptSections {
 	const options = normalizeBuildSystemPromptOptions(input);
@@ -156,6 +170,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		sections: customSections,
 		model,
 		cwd,
+		now,
 		contextFiles,
 		skills,
 	} = options;
@@ -201,6 +216,8 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 	// Some models (Qwen4) reason far less on agent turns when the prompt does not name them.
 	if (model) promptSections.model = renderModel(model);
 	promptSections.cwd = cwd.replace(/\\/g, "/");
+	// Day-granularity local date keeps the prompt prefix byte-identical within a calendar day.
+	promptSections.date = `Current date: ${formatLocalDate(now ?? new Date())}`;
 	for (const [name, content] of Object.entries(customSections)) {
 		if (content) promptSections[name] = content;
 	}

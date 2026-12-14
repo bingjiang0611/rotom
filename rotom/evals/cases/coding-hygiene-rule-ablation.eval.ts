@@ -97,6 +97,7 @@ if (!enabled || !provider || !model) {
 	}
 
 	for (const item of codingHygieneCases) {
+		if (!item.ruleAnchor) continue;
 		const withheldRule = resolveHygieneRule(policy, item.ruleAnchor);
 		for (const row of rows(item.label, withheldRule)) {
 			describeEval(

@@ -27,18 +27,10 @@ export function registerJobTools(pi: ExtensionAPI, { jobs, find, startJob, forei
 			"When the command exits you automatically receive a message with its exit code and the last log lines, so do not poll or sleep waiting for it.",
 		promptSnippet: "Run long shell commands (downloads, builds, long test suites) in the background",
 		promptGuidelines: [
-			"Use job_start instead of bash for any command that may take longer than about 30 seconds, in particular: downloading large files, datasets, dumps or model weights; " +
-				"installing heavy packages (torch, tensorflow, CUDA libraries, transformers, large requirement sets) or creating environments with them; cloning large repositories; " +
-				"builds, compiles and docker builds; full test suites of non-trivial projects; training, evaluation, benchmark and data-processing scripts; and anything that sleeps, waits or polls.",
-			"Run quick checks, short scripts and test files that likely finish within a minute with bash, even when you're not sure: their result is needed now, and each job_start job reports back as a separate message.",
-			"After job_start, continue with independent work or end your turn; a message with the exit code and log tail arrives automatically when the job exits, so never sleep, poll or tail the log to wait for it.",
-			"Keep using bash for quick commands whose output you need right away, such as git, ls, cat, grep, find, file inspection and short checks.",
-			"Pass wake_on only when you must act before a job_start job ends, such as a server becoming ready to test against, or when the user asked to follow its progress. Make it a pattern for that one event, which matches once, not a line the job prints for every item, file, epoch or step. To report a job's result, leave wake_on out: the exit message already brings the exit code and last lines.",
-			"Don't redirect a job_start command's output to a file (> file, 2>&1, nohup): job_start already saves all of it to the job's log, and redirecting hides the job's progress from the user and from wake_on. If the output should be kept, tell the user where the job's log is.",
-			"job_start starts only after the other tool calls in the same reply have finished, so editing a file and starting a job that uses it in one reply is safe.",
-			"Use job_status to check progress of a job_start job and job_stop to stop one.",
-			"Unless the user explicitly asks for that bash command, never wait, poll or sleep in bash (while/until loops with sleep, watch, repeated status checks), not even as part of a larger command; start the wait with job_start and pass wake_on to be woken when the awaited output appears.",
-			"Unless the user explicitly asks otherwise, start long-running processes (training or evaluation runs, servers, watchers) with job_start, not with & or nohup in bash followed by sleep.",
+			"Use job_start instead of bash for commands expected to take >30s (builds, full test suites, downloads, heavy installs, servers, or long runs); keep quick checks on bash.",
+			"Pass wake_on only when you must act on a specific output line before exit (e.g., server ready); otherwise leave it out—an exit message with exit code and log tail arrives automatically.",
+			"Never poll, sleep, or run wait loops in bash (including & or nohup followed by sleep) to wait for a job; continue other work or end your turn, and use job_status or job_stop to inspect or cancel.",
+			"Output goes to a private job log automatically—do not redirect output (> file, 2>&1, nohup), which hides progress and breaks wake_on. job_start runs after sibling tool calls in the same reply.",
 		],
 		// Runs after the edits in the same reply, so the job starts from the code pi just wrote
 		executionMode: "sequential",

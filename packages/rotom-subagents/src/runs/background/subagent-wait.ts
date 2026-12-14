@@ -64,6 +64,7 @@ import {
 	type WaitCompletion,
 } from "../../shared/types.ts";
 import { formatDuration, shortenPath } from "../../shared/formatters.ts";
+import { formatTimeLimitFact } from "../shared/time-budget.ts";
 import { collectWaitCompletions } from "./wait-completions.ts";
 import { formatResumeFirstFailedRunsNote } from "./resume-guidance.ts";
 import { assertExecutionStore } from "../../shared/execution-store.ts";
@@ -340,6 +341,8 @@ export function activeRunsForSession(params: SubagentWaitParams, deps: SubagentW
 				...(job.pid !== undefined ? { pid: job.pid } : {}),
 				...(job.cwd ? { cwd: job.cwd } : {}),
 				...(job.steps ? { steps: job.steps } : {}),
+				...(job.timeoutMs !== undefined ? { timeoutMs: job.timeoutMs } : {}),
+				...(job.deadlineAt !== undefined ? { deadlineAt: job.deadlineAt } : {}),
 			}));
 		}
 	}
@@ -414,6 +417,8 @@ export function timeoutProgress(runs: AsyncRunSummary[], at: number): string {
 			const running = run.currentToolStartedAt !== undefined ? ` for ${formatDuration(Math.max(0, at - run.currentToolStartedAt))}` : "";
 			parts.push(`running ${run.currentTool}${running}`);
 		}
+		const timeLimit = formatTimeLimitFact({ timeoutMs: run.timeoutMs, deadlineAt: run.deadlineAt, state: run.state, now: at });
+		if (timeLimit) parts.push(timeLimit);
 		return `${run.id}: ${parts.join(", ")}`;
 	});
 	const next = quiet.length > 0
@@ -422,7 +427,7 @@ export function timeoutProgress(runs: AsyncRunSummary[], at: number): string {
 	return `\nProgress: ${lines.join("; ")}.\n${next}`;
 }
 
-function asyncWaitUpdate(runs: AsyncRunSummary[], providerCount: number, elapsedMs: number): AgentToolResult<Details> {
+function asyncWaitUpdate(runs: AsyncRunSummary[], providerCount: number, elapsedMs: number, nowMs: number): AgentToolResult<Details> {
 	const activity = runs.flatMap((run) => {
 		const activeSteps = run.steps.filter((step) => step.status === "pending" || step.status === "running");
 		if (activeSteps.length === 0) {
@@ -437,7 +442,7 @@ function asyncWaitUpdate(runs: AsyncRunSummary[], providerCount: number, elapsed
 		`Waiting ${formatDuration(elapsedMs)} for ${runs.length} async run(s) and ${providerCount} provider item(s).`,
 		...activity,
 	].join(" · ");
-	return result([headline, runs.length > 0 ? formatAsyncRunList(runs) : ""].filter(Boolean).join("\n"));
+	return result([headline, runs.length > 0 ? formatAsyncRunList(runs, "Active async runs", nowMs) : ""].filter(Boolean).join("\n"));
 }
 
 const TRANSCRIPT_TAIL_BYTES = 128 * 1024;
@@ -700,7 +705,8 @@ export async function waitForSubagents(
 			...activeInitialRuns.map((run) => `${run.id} (${run.state})`),
 			...activeInitialProviderItems.map((item) => `${item.provider}/${item.id}`),
 		].join(", ");
-		deps.onUpdate?.(asyncWaitUpdate(activeInitialRuns, activeInitialProviderItems.length, now() - startedAt));
+		const updateNow = now();
+		deps.onUpdate?.(asyncWaitUpdate(activeInitialRuns, activeInitialProviderItems.length, updateNow - startedAt, updateNow));
 		if (signal?.aborted) {
 			return result(`Wait aborted after ${formatDuration(now() - startedAt)}. Still active: ${stillActive}.`, true);
 		}

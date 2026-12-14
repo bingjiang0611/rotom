@@ -76,18 +76,22 @@ export class GoalCommandController {
 			}
 		}
 
-		// Tool registration keeps the Goal schema stable. A missing tool means another
-		// policy or allowlist intentionally removed it, so activation must not widen it.
+		// Activate registered Goal tools for this active Goal without widening an
+		// explicit allowlist or denylist; missing required tools still reject start.
 		if (isRequestCurrent && !isRequestCurrent()) return;
 		const retainedOwner = this.runtime.ownsWorkflow(existingGoal);
 		if (!this.runtime.acquireWorkflow(ctx.sessionManager)) return this.reportWorkflowBusy(ctx);
 		const acquiredForRequest = !retainedOwner;
+		this.runtime.activateGoalTools();
 		try {
 			this.runtime.assertGoalToolsAvailable();
 		} catch (error) {
 			notifyTerminal(ctx.ui, `Cannot start /goal: ${formatError(error)}`, "error");
 			if (existingGoal?.status === "active") this.runtime.pauseGoalForUnavailableTools(ctx);
-			else if (acquiredForRequest) this.runtime.releaseWorkflow();
+			else {
+				this.runtime.deactivateGoalTools();
+				if (acquiredForRequest) this.runtime.releaseWorkflow();
+			}
 			return;
 		}
 
@@ -153,6 +157,7 @@ export class GoalCommandController {
 						}
 						this.runtime.persistGoal(this.runtime.activeGoal);
 						this.runtime.updateStatus(ctx, this.runtime.activeGoal);
+						this.runtime.deactivateGoalTools();
 					}
 				} else if (legacyQueueBeforeActivation) {
 					this.runtime.activeGoal = undefined;
@@ -162,6 +167,7 @@ export class GoalCommandController {
 					this.runtime.clearBudgetWrapUp();
 					this.runtime.clearStaleGoalToolCallBlock();
 					ctx.ui.setStatus(STATUS_KEY, undefined);
+					this.runtime.deactivateGoalTools();
 				} else {
 					this.runtime.clearActiveGoal(ctx, "goal activation rolled back", false);
 				}
@@ -252,10 +258,12 @@ export class GoalCommandController {
 			this.reportWorkflowBusy(ctx);
 			return;
 		}
+		this.runtime.activateGoalTools();
 		try {
 			this.runtime.assertGoalToolsAvailable();
 		} catch (error) {
 			notifyTerminal(ctx.ui, `Cannot resume /goal: ${formatError(error)}`, "error");
+			this.runtime.deactivateGoalTools();
 			this.runtime.releaseWorkflow();
 			return;
 		}
@@ -271,6 +279,7 @@ export class GoalCommandController {
 		this.runtime.persistGoal(this.runtime.activeGoal);
 		if (this.runtime.activeGoal.status !== "active") {
 			this.runtime.updateStatus(ctx, this.runtime.activeGoal);
+			this.runtime.deactivateGoalTools();
 			this.runtime.releaseWorkflow();
 			notifyTerminal(
 				ctx.ui,
@@ -298,6 +307,7 @@ export class GoalCommandController {
 				if (blocksStaleGoalToolCalls(this.runtime.activeGoal.status)) {
 					this.runtime.blockStaleGoalToolCalls();
 				}
+				this.runtime.deactivateGoalTools();
 				this.runtime.releaseWorkflow();
 			}
 			return;
@@ -323,6 +333,7 @@ export class GoalCommandController {
 			this.reportWorkflowBusy(ctx);
 			return;
 		}
+		this.runtime.activateGoalTools();
 		try {
 			this.runtime.assertGoalToolsAvailable();
 		} catch (error) {
@@ -406,12 +417,16 @@ export class GoalCommandController {
 		}
 		const acquiredForEdit = intendsActive && !retainedOwner;
 		if (intendsActive) {
+			this.runtime.activateGoalTools();
 			try {
 				this.runtime.assertGoalToolsAvailable();
 			} catch (error) {
 				notifyTerminal(ctx.ui, `Cannot reactivate /goal: ${formatError(error)}`, "error");
 				if (currentGoal.status === "active") this.runtime.pauseGoalForUnavailableTools(ctx);
-				else if (acquiredForEdit) this.runtime.releaseWorkflow();
+				else {
+					this.runtime.deactivateGoalTools();
+					if (acquiredForEdit) this.runtime.releaseWorkflow();
+				}
 				return;
 			}
 		}
@@ -473,6 +488,7 @@ export class GoalCommandController {
 						}
 						this.runtime.persistGoal(this.runtime.activeGoal);
 						this.runtime.updateStatus(ctx, this.runtime.activeGoal);
+						this.runtime.deactivateGoalTools();
 					}
 					if (acquiredForEdit && previousStatus !== "active") {
 						this.runtime.releaseWorkflow();
@@ -486,8 +502,9 @@ export class GoalCommandController {
 		} else {
 			this.runtime.clearStaleGoalToolCallBlock();
 		}
-		if (editedGoal.status !== "active" && (retainedOwner || acquiredForEdit)) {
-			this.runtime.releaseWorkflow();
+		if (editedGoal.status !== "active") {
+			this.runtime.deactivateGoalTools();
+			if (retainedOwner || acquiredForEdit) this.runtime.releaseWorkflow();
 		}
 		notifyTerminal(ctx.ui, `Goal updated: ${objective}`, "info");
 	}

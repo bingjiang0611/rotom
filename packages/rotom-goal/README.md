@@ -27,11 +27,11 @@ These are model instructions, **not a permission interceptor**. Completion evide
 
 ## Automatic continuation (default)
 
-Four stable tool schemas are registered at startup. Visibility never activates Goal mode. Every action requires the current active Goal and matching `goal_id`:
+Four stable tool schemas are registered at startup with `defaultActive: false` and activated only while a Goal is active (respecting explicit `--tools` / `--exclude-tools` selections). Visibility never activates Goal mode. Every action requires the current active Goal and matching `goal_id`:
 
 - `goal_continue({ goal_id, next_action })`: optionally record planning data for the next automatic continuation. It does not terminate or block ordinary sibling tools, prove progress or grant external-write authorization. Omitting it does not pause Goal.
 - `goal_wait({ goal_id, reason, resume_after_ms? })`: remain active but quiet for an arranged external event; optional one-shot safety deadline, minimum 10 seconds. Not a polling facility.
-- `goal_complete({ goal_id, summary })`: submit a completion claim to the bounded reviewer below.
+- `goal_complete({ goal_id, summary })`: complete the active Goal from the model's claim by default, or submit the claim to the bounded reviewer below when `completionReview: true` is enabled.
 - `goal_blocked({ goal_id, reason, evidence, repeated_turns, needs_user_decision? })`: require user/external action. `needs_user_decision: true` permits an immediate user-owned decision stop; otherwise the same blocker must recur for at least three consecutive Goal turns. The count/evidence remain model-reported.
 
 A normal run end, including `stopReason: length`, automatically queues the next Goal-owned prompt while the Goal remains active and not waiting. Cancellation, replacement, compaction and session changes still invalidate stale prompt ownership. Persisted waits keep their existing ownership/deadline behavior. `missing_decision` remains readable for older sessions but new lifecycle logic does not produce it.
@@ -54,7 +54,7 @@ Stable `stopReason` codes are stored in the existing `goal-state` entry and show
 
 ## Completion reviewer (opt-in)
 
-`goal_complete` first checks ownership, current Goal identity and the existing completion guards. When the reviewer is enabled, it then persists a review attempt **before** requesting the selected model via Pi's public `ModelRegistry.complete` API. No nested AgentSession, resource discovery, provider change or provider-failure fallback is used. With the default settings, `goal_complete` completes from the model's claim and this section does not apply.
+`goal_complete` first checks ownership, current Goal identity and the existing completion guards. When the reviewer is enabled, it then persists a review attempt **before** requesting the selected model via Pi's public `ModelRegistry.streamSimple` API (with bounded low reasoning when supported by the model, falling back to `ModelRegistry.complete`). No nested AgentSession, resource discovery, provider change or provider-failure fallback is used. With the default settings, `goal_complete` completes from the model's claim and this section does not apply.
 
 The reviewer receives the full objective, an explicitly untrusted completion claim, bounded recent session tool records, and only `review_read` / `review_list`. Those tools read project-relative local text files/directories; they do not execute shell commands, edit files, browse pages or load project extensions/skills. Symlinks, paths outside the project, `.git`, `.pi` and `node_modules` are excluded. This limited tool surface is **not an OS sandbox**: trusted provider code still runs as the local user.
 
@@ -74,8 +74,8 @@ The reviewer must inspect requirements individually and finish with `<approved/>
 | Model requests per review | 4 |
 | Local tool calls per review | 12 |
 | Review wall deadline | 90 seconds |
-| Requested output per response | 2,048 tokens |
-| Reported-token admission across Goal reviews | 24,000 |
+| Requested output per response | 8,192 tokens (clamped to `model.maxTokens`) |
+| Reported-token admission across Goal reviews | 64,000 |
 | Serialized review context | 96,000 bytes |
 | Complete text file per read | 24,000 bytes |
 | Directory listing | 100 entries, explicitly partial beyond that |

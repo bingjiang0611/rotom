@@ -23,6 +23,7 @@ import { attachRootChildrenToSteps, findNestedRouteForRootId, projectNestedRegis
 import { readMissionBinding } from "../../missions/lifecycle.ts";
 import { formatWorkflowJsonPreview } from "../../workflows/scripted-workflow.ts";
 import { formatRunFanoutBudget, getRunFanoutBudgetSnapshot, readRunFanoutBudgetDescriptor } from "../shared/run-fanout-budget.ts";
+import { formatRunTimeLimitLine, formatTimeBudgetDuration } from "../shared/time-budget.ts";
 
 interface RunStatusParams {
 	action?: string;
@@ -84,6 +85,7 @@ function formatRunLifecycleDebug(input: { status: AsyncStatus; asyncDir: string;
 		`Session: ${status.sessionId ?? "unknown"}`,
 		`State: ${status.state}`,
 		`Mode: ${status.mode}`,
+		status.timeoutMs !== undefined ? `Timeout: ${formatTimeBudgetDuration(status.timeoutMs)}${status.deadlineAt !== undefined ? ` (deadline ${new Date(status.deadlineAt).toISOString()})` : ""}` : undefined,
 		status.parentWorkflowRunId ? `Workflow parent: ${status.parentWorkflowRunId}` : undefined,
 		status.workflowKey ? `Workflow key: ${status.workflowKey}` : undefined,
 		`Status process terminal: ${formatProcessTerminal(overlayProcessTerminal)}`,
@@ -306,9 +308,10 @@ export function inspectSubagentStatus(params: RunStatusParams, deps: RunStatusDe
 					details: { mode: "single", results: [] },
 				};
 			}
-			const waitSubscriptions = deps.state ? formatWaitSubscriptions(deps.state, deps.now?.() ?? Date.now()) : undefined;
+			const nowMs = deps.now?.() ?? Date.now();
+			const waitSubscriptions = deps.state ? formatWaitSubscriptions(deps.state, nowMs) : undefined;
 			return {
-				content: [{ type: "text", text: [formatAsyncRunList(runs), waitSubscriptions].filter(Boolean).join("\n\n") }],
+				content: [{ type: "text", text: [formatAsyncRunList(runs, "Active async runs", nowMs), waitSubscriptions].filter(Boolean).join("\n\n") }],
 				details: { mode: "single", results: [] },
 			};
 		} catch (error) {
@@ -465,6 +468,12 @@ export function inspectSubagentStatus(params: RunStatusParams, deps: RunStatusDe
 			});
 			const started = new Date(status.startedAt).toISOString();
 			const updated = status.lastUpdate ? new Date(status.lastUpdate).toISOString() : "n/a";
+			const timeLimitLine = formatRunTimeLimitLine({
+				timeoutMs: status.timeoutMs,
+				deadlineAt: status.deadlineAt,
+				state: status.state,
+				now: deps.now?.() ?? Date.now(),
+			});
 			const statusActivityText = status.state === "running" ? formatActivityLabel(status.lastActivityAt, status.activityState) : undefined;
 			const steeringText = formatSteeringSummary(status);
 			const processTerminal = readProcessTerminal(asyncDir, { runId: status.runId, runnerProcessInstanceId: status.processTerminal?.runnerProcessInstanceId })
@@ -501,6 +510,7 @@ export function inspectSubagentStatus(params: RunStatusParams, deps: RunStatusDe
 				status.pendingAppends ? `Pending appends: ${status.pendingAppends}` : undefined,
 				`Started: ${started}`,
 				`Updated: ${updated}`,
+				timeLimitLine,
 				status.turnBudget ? `Turn budget: ${status.turnBudget.turnCount}/${status.turnBudget.maxTurns}+${status.turnBudget.graceTurns} (${status.turnBudget.outcome})` : undefined,
 				`Dir: ${asyncDir}`,
 				outputPath ? `Output: ${outputPath}` : undefined,

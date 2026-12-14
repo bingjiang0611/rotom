@@ -8,7 +8,7 @@ import type { ClassifySummary } from "./weekly.ts";
 import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { type CompactionObservation, analyzeCompactions, compactionMetrics } from "./compaction-harvest.ts";
-import { HARVEST_SCHEMA, type Incident, type SessionSummary, type TurnCandidate, analyzeSession, createHarvestShared } from "./harvest.ts";
+import { HARVEST_SCHEMA, type FrictionSummary, type Incident, type SessionSummary, type TurnCandidate, analyzeSession, createHarvestShared, readFrictionSummary } from "./harvest.ts";
 import { applyRoutineRepeats, markRoutineRepeats } from "./harvest-repeat.ts";
 import { renderReport, type SkipCounts, type SkipReason } from "./harvest-report.ts";
 import { NORTH_STAR_METRIC_VERSION } from "./metric-version.ts";
@@ -92,11 +92,13 @@ export type HarvestOptions = {
 	since: Date;
 	now?: Date;
 	excerpts: boolean;
+	/** Optional override path to `friction.jsonl`; defaults to `<outRoot>/friction.jsonl`. */
+	frictionPath?: string;
 	/** Judge every turn after a finished reply with the correction classifier; off unless asked. */
 	classify?: { complete: Complete; cachePath: string; limit?: number; only?: ReadonlySet<string> };
 };
 
-export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; toolUse: ToolUseObservation[]; skipped: SkipCounts; classify?: ClassifySummary }> {
+export async function harvest(options: HarvestOptions): Promise<{ outDir: string; sessions: SessionSummary[]; incidents: Incident[]; compactions: CompactionObservation[]; toolUse: ToolUseObservation[]; skipped: SkipCounts; friction?: FrictionSummary; classify?: ClassifySummary }> {
 	const now = options.now ?? new Date();
 	const sessionsDir = resolve(options.sessionsDir);
 	const rootInfo = await lstat(sessionsDir).catch(() => undefined);
@@ -143,6 +145,8 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 
 	const stamp = now.toISOString().replace(/[:.]/gu, "-");
 	const outRoot = resolve(options.outRoot);
+	const frictionResult = await readFrictionSummary(options.frictionPath ?? join(outRoot, "friction.jsonl"), { since: options.since });
+	const friction = frictionResult.present && frictionResult.summary.total > 0 ? frictionResult.summary : undefined;
 	await ensurePrivateDirectory(outRoot);
 	const outDir = join(outRoot, `harvest-${stamp}`);
 	await ensurePrivateDirectory(outDir);
@@ -160,7 +164,7 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 	await write("tool-use.jsonl", toolUse.map((observation) => JSON.stringify(observation)).join("\n") + (toolUse.length ? "\n" : ""));
 	await write(
 		"summary.json",
-		`${JSON.stringify({ schema: HARVEST_SCHEMA, generatedAt: now.toISOString(), metricVersion: NORTH_STAR_METRIC_VERSION, since, sessionsDir, excerpts: options.excerpts, sessions: sessions.length, incidents: incidents.length, skipped, weeks: weeklyMetrics(sessions), compactions: compactionMetrics(compactions), toolUse: toolUseMetrics(toolUse) }, null, 2)}\n`,
+		`${JSON.stringify({ schema: HARVEST_SCHEMA, generatedAt: now.toISOString(), metricVersion: NORTH_STAR_METRIC_VERSION, since, sessionsDir, excerpts: options.excerpts, sessions: sessions.length, incidents: incidents.length, skipped, weeks: weeklyMetrics(sessions), compactions: compactionMetrics(compactions), toolUse: toolUseMetrics(toolUse), ...(friction ? { friction } : {}) }, null, 2)}\n`,
 	);
 	await write(
 		"report.md",
@@ -174,9 +178,10 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 			skipped,
 			compactions,
 			toolUse,
+			friction,
 		}),
 	);
-	return { outDir, sessions, incidents, compactions, toolUse, skipped, ...(classified ? { classify: classified.summary } : {}) };
+	return { outDir, sessions, incidents, compactions, toolUse, skipped, ...(friction ? { friction } : {}), ...(classified ? { classify: classified.summary } : {}) };
 }
 
 /** Runs the classifier over the window's candidates and adds a model-judged incident per confident correction. */

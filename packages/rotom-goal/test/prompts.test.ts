@@ -8,6 +8,7 @@ import {
 	buildObjectiveUpdatedPrompt,
 	buildResumePrompt,
 	buildWaitingResumePrompt,
+	formatElapsedDuration,
 	REVIEW_REJECTION_GUIDANCE,
 	type GoalPromptContext,
 } from "../src/prompts.js";
@@ -87,4 +88,45 @@ for (const [entry, prompt] of Object.entries(prompts)) {
 		assert.match(prompt, /every remaining requirement depends on unavailable evidence or a user-owned decision, call goal_blocked/);
 		assert.doesNotMatch(prompt, /gather stronger evidence and keep working\./);
 	});
+
+	test(`${entry}: truthfully states completionReview is off by default`, () => {
+		assert.match(prompt, /Completion review is off by default/);
+		assert.match(prompt, /When completionReview is enabled/);
+		assert.doesNotMatch(prompt, /completion reviewer by default/i);
+	});
 }
+
+test("dynamic prompts surface elapsed wall-clock time without mutating the static contract", () => {
+	assert.equal(formatElapsedDuration(0), "0s");
+	assert.equal(formatElapsedDuration(59), "59s");
+	assert.equal(formatElapsedDuration(60), "1m");
+	assert.equal(formatElapsedDuration(750), "12m 30s");
+	assert.equal(formatElapsedDuration(3600), "1h");
+	assert.equal(formatElapsedDuration(3665), "1h 1m 5s");
+
+	const elapsedGoal: GoalPromptContext = {
+		...goal,
+		iteration: 3,
+		timeUsedSeconds: 750,
+		tokenBudget: 100_000,
+		tokensUsed: 25_000,
+	};
+	const cont = buildContinuePrompt(elapsedGoal, "marker");
+	const resume = buildResumePrompt(elapsedGoal, "paused");
+	const waitResume = buildWaitingResumePrompt(elapsedGoal, "Awaiting job");
+
+	assert.match(cont, /Elapsed: 12m 30s\./);
+	assert.match(cont, /automatic continuation #3/);
+	assert.match(cont, /Token budget: 25k\/100k used\./);
+
+	assert.match(resume, /Iteration: 3\. Elapsed: 12m 30s\./);
+	assert.match(resume, /Token budget: 25k\/100k used\./);
+
+	assert.match(waitResume, /Iteration: 3\. Elapsed: 12m 30s\./);
+	assert.match(waitResume, /Token budget: 25k\/100k used\./);
+
+	// Static context contract must not embed dynamic elapsed time (keeps prefix cache stable).
+	assert.equal(buildGoalContextPrompt(elapsedGoal), buildGoalContextPrompt(goal));
+	assert.equal(createGoalContextContract(elapsedGoal).content, createGoalContextContract(goal).content);
+	assert.doesNotMatch(createGoalContextContract(elapsedGoal).content, /Elapsed:/);
+});

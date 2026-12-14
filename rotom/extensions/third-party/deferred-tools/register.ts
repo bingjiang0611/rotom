@@ -10,17 +10,6 @@ export const DEFERRED_TOOL_STATE_ENTRY = "dev-agent-deferred-tools-state";
 export const RESIDENT_BROWSER_TOOL_NAMES = [
 	"browser_inspect",
 	"browser_interact",
-	"find_roots",
-	"observe_ui",
-	"search_ui",
-	"expand_ui",
-	"inspect_ui",
-	"act_ui",
-	"read_text",
-	"wait_for",
-	"launch_browser",
-	"navigate_browser",
-	"evaluate_browser",
 ] as const;
 
 export const DEFERRED_INITIAL_TOOL_NAMES = [
@@ -34,28 +23,52 @@ export const DEFERRED_INITIAL_TOOL_NAMES = [
 ] as const;
 
 export const DEFERRED_TOOL_ROUTING_GUIDELINES = [
-	"Specialized Subagent tools are available on demand; call search_tools once before using the needed capability.",
+	"Deferred tool groups (Computer Use, Computer Use administration, Subagent, Browser Devtools) are available on demand; call search_tools once before using them.",
 ] as const;
 
 export const DEFERRED_CAPABILITY_GROUPS = [
 	{
+		id: "computer_use",
+		label: "Computer Use",
+		aliases: [
+			"computer use", "computer_use", "desktop", "desktop automation", "gui", "gui automation",
+			"screenshot", "screen automation", "ui automation", "click ui", "accessibility tree",
+			"macos app", "native app", "observe_ui", "act_ui", "find_roots", "launch_browser", "cdp browser",
+			"桌面操作", "桌面自动化", "屏幕操作", "截屏", "截图", "操作桌面", "操作应用",
+			"点按钮", "点击界面", "界面操作", "桌面应用", "辅助功能", "电脑操作", "控制电脑", "独立浏览器",
+		],
+		toolNames: [
+			"find_roots",
+			"observe_ui",
+			"search_ui",
+			"expand_ui",
+			"inspect_ui",
+			"act_ui",
+			"read_text",
+			"wait_for",
+			"launch_browser",
+			"navigate_browser",
+			"evaluate_browser",
+		],
+	},
+	{
 		id: "computer_use_admin",
 		label: "Computer Use administration",
-		aliases: ["computer use admin", "app management", "window management", "clipboard", "system surface", "session control", "应用管理", "窗口管理", "剪贴板", "系统界面", "会话控制", "停止 agent"],
+		aliases: ["computer use admin", "computer_use_admin", "app management", "window management", "clipboard", "system surface", "session control", "应用管理", "窗口管理", "剪贴板", "系统界面", "会话控制", "停止 agent"],
 		toolNames: ["manage_app", "manage_window", "clipboard", "system_surface", "cu_session"],
 	},
 	{
 		id: "subagent",
 		label: "Subagent",
 		aliases: ["subagent", "sub-agent", "agent delegation", "opus subagent", "子agent", "子 agent", "子代理", "委派子代理", "评审子代理"],
-		toolNames: ["subagent", "subagent_wait"],
+		toolNames: ["subagent", "subagent_wait", "subagent_supervisor"],
 	},
 	{
 		// Browser devtools stay off the default surface: page code, emulation and tracing
 		// are occasional, and ROTOM_BROWSER_DEVTOOLS=0 removes the tool entirely.
 		id: "browser",
 		label: "Browser Devtools",
-		aliases: ["browser devtools", "devtools", "evaluate in page", "device emulation", "viewport", "页面执行代码", "设备模拟"],
+		aliases: ["browser devtools", "browser_devtools", "devtools", "evaluate in page", "device emulation", "viewport", "页面执行代码", "设备模拟"],
 		toolNames: ["browser_devtools"],
 	},
 ] as const;
@@ -175,10 +188,11 @@ export function registerDeferredTools(pi: ExtensionAPI, environment: NodeJS.Proc
 	pi.registerTool({
 		name: DEFERRED_TOOL_SEARCH_NAME,
 		label: "Search Tools",
-		description: "Search for and add specialized Subagent tools. Supports English and Chinese queries. Browser and Computer Use tools are already active. Added tools remain active for the session.",
-		promptSnippet: "Search for specialized tools before using Subagent capabilities; Browser and Computer Use tools are already active",
+		description: "Search for and activate deferred tool groups: Computer Use (computer_use), Computer Use administration (computer_use_admin), Subagent (subagent), and Browser Devtools (browser_devtools / browser). Supports English and Chinese queries. Browser relay tools (browser_inspect, browser_interact) are already active. Added tools remain active for the session.",
+		promptSnippet: "Search and activate deferred tools (Computer Use, Computer Use administration, Subagent, Browser Devtools); browser_inspect and browser_interact are already active",
 		promptGuidelines: [...DEFERRED_TOOL_ROUTING_GUIDELINES],
 		executionMode: "sequential",
+		exposure: "model-only",
 		parameters: Type.Object({
 			query: Type.String({ minLength: 1, description: "Capability or task to search for; Chinese and English are supported" }),
 			limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 3 })),

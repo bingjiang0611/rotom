@@ -163,3 +163,105 @@ test('parent supervisor tool offers only answering actions',async()=>{
   assert.deepEqual(tool.parameters.properties.action.enum,['list','reply','pending','status']);
  } finally { channel.dispose(); }
 });
+
+test('status and async list surface timeout and remaining time only when present and active',async()=>{
+ const {formatAsyncRunList}=await load('src/runs/background/async-status.ts');
+ const f=fixture();
+ const now=1_700_000_000_000;
+ f.status.startedAt=now-20*60_000;f.status.lastUpdate=now-30_000;
+ f.save();
+ assert.doesNotMatch(f.inspect({},{now:()=>now}),/Time limit:/u);
+
+ f.status.state='running';f.status.steps[0].status='running';
+ f.status.timeoutMs=30*60_000;f.status.deadlineAt=now+10*60_000;
+ f.save();
+ const activeDetail=f.inspect({},{now:()=>now});
+ assert.match(activeDetail,/Time limit: 30m \(10m remaining\)/u);
+
+ const listOut=formatAsyncRunList([{
+  id:f.id,asyncDir:f.dir,state:'running',mode:'single',startedAt:f.status.startedAt,
+  timeoutMs:30*60_000,deadlineAt:now+10*60_000,steps:[{index:0,agent:'scout',status:'running'}],
+ }],'Active async runs',now);
+ assert.match(listOut,/timeout 30m \(10m remaining\)/u);
+
+ f.status.state='complete';f.status.steps[0].status='complete';f.save();
+ const terminalDetail=f.inspect({},{now:()=>now+60*60_000});
+ assert.match(terminalDetail,/Time limit: 30m$/mu);
+ assert.doesNotMatch(terminalDetail,/remaining/u);
+});
+
+test('time budget startup prompt line and one-shot 80% soft warning schedule and clean up',async()=>{
+ const {
+  appendTimeBudgetSystemPrompt,
+  computeTimeBudgetSoftWarning,
+  scheduleTimeBudgetSoftWarning,
+ }=await load('src/runs/shared/time-budget.ts');
+
+ assert.equal(appendTimeBudgetSystemPrompt('Base prompt.',undefined),'Base prompt.');
+ assert.equal(
+  appendTimeBudgetSystemPrompt('Base prompt.',30*60_000),
+  'Base prompt.\n\nTime budget: 30m wall-clock timeout; wrap up with partial findings before timeout.',
+ );
+ assert.equal(
+  appendTimeBudgetSystemPrompt('',90_000),
+  'Time budget: 1m30s wall-clock timeout; wrap up with partial findings before timeout.',
+ );
+ const {buildPiArgs,cleanupTempDir}=await load('src/runs/shared/pi-args.ts');
+ const built=buildPiArgs({
+  baseArgs:['--mode','json','-p'],task:'inspect',sessionEnabled:false,inheritProjectContext:false,inheritSkills:false,
+  systemPrompt:appendTimeBudgetSystemPrompt('You are a scout.',30*60_000),promptFileStem:'scout',childAgentName:'scout',
+ });
+ try {
+  const flagIdx=built.args.indexOf('--append-system-prompt');
+  assert.ok(flagIdx>=0,'expected prompt file arg');
+  const promptBody=fs.readFileSync(built.args[flagIdx+1],'utf-8');
+  assert.match(promptBody,/Time budget: 30m wall-clock timeout; wrap up with partial findings before timeout\./u);
+ } finally { cleanupTempDir(built.tempDir); }
+
+ const now=1_700_000_000_000;
+ assert.equal(computeTimeBudgetSoftWarning({timeoutMs:59_999,deadlineAt:now+59_999,now}),undefined);
+ assert.equal(computeTimeBudgetSoftWarning({timeoutMs:30_000,deadlineAt:now+30_000,now}),undefined);
+ assert.deepEqual(computeTimeBudgetSoftWarning({timeoutMs:60_000,deadlineAt:now+60_000,now}),{
+  delayMs:48_000,elapsedAtFireMs:48_000,remainingAtFireMs:12_000,timeoutMs:60_000,
+ });
+ assert.deepEqual(computeTimeBudgetSoftWarning({timeoutMs:30*60_000,deadlineAt:now+30*60_000,now}),{
+  delayMs:24*60_000,elapsedAtFireMs:24*60_000,remainingAtFireMs:6*60_000,timeoutMs:30*60_000,
+ });
+ // Already inside the final 20% window: do not emit an immediate warning on startup.
+ assert.equal(computeTimeBudgetSoftWarning({timeoutMs:30*60_000,deadlineAt:now+5*60_000,now}),undefined);
+
+ // Verify one-shot firing, unref, and cancellation cleanup without leaking handles.
+ let scheduledFn,scheduledDelay,unrefCalled=false,clearedHandle;
+ const fakeHandle={unref(){unrefCalled=true;}};
+ const fired=[];
+ const cancel=scheduleTimeBudgetSoftWarning({
+  timeoutMs:30*60_000,
+  deadlineAt:now+30*60_000,
+  now,
+  setTimeoutFn:(cb,ms)=>{scheduledFn=cb;scheduledDelay=ms;return fakeHandle;},
+  clearTimeoutFn:(handle)=>{clearedHandle=handle;},
+ },details=>fired.push(details));
+ assert.equal(typeof cancel,'function');
+ assert.equal(scheduledDelay,24*60_000);
+ assert.equal(unrefCalled,true);
+ scheduledFn();
+ scheduledFn(); // one-shot guard
+ assert.equal(fired.length,1);
+ assert.match(fired[0].message,/24m of 30m wall-clock limit elapsed \(6m remaining\)/u);
+
+ // Cancel before firing clears the timer handle and suppresses the callback.
+ let cancelledCb,cancelledCleared;
+ const cancelHandle={unref(){}};
+ const firedAfterCancel=[];
+ const cancelEarly=scheduleTimeBudgetSoftWarning({
+  timeoutMs:60_000,
+  deadlineAt:now+60_000,
+  now,
+  setTimeoutFn:(cb)=>{cancelledCb=cb;return cancelHandle;},
+  clearTimeoutFn:(handle)=>{cancelledCleared=handle;},
+ },details=>firedAfterCancel.push(details));
+ cancelEarly();
+ assert.equal(cancelledCleared,cancelHandle);
+ cancelledCb();
+ assert.equal(firedAfterCancel.length,0);
+});

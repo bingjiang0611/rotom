@@ -3,237 +3,44 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, relative } from "node:path";
-import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
-import { createBashToolDefinition, SessionManager, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { readFile, stat } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
+import type { Model } from "@earendil-works/pi-ai";
+import { SessionManager, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	createEvidencePreservingReducerExtension,
 	DIAGNOSTIC_COMMAND,
 	loadReducerConfig,
 	REDUCER_RECEIPT_SCHEMA,
-	validateReceipt,
 } from "../src/sol-pi/extensions/evidence-preserving-reducer/index.ts";
 import { archiveBody } from "../src/sol-pi/extensions/evidence-preserving-reducer/archive.ts";
-import { detailsFullOutputPath } from "../src/sol-pi/extensions/evidence-preserving-reducer/candidate.ts";
 import {
 	callReducer,
 	type CompatComplete,
 } from "../src/sol-pi/extensions/evidence-preserving-reducer/provider.ts";
 import { runtimeRoot } from "../src/sol-pi/runtime-paths.ts";
-import { FakePi, FakeSessionManager, fakeContext, fakeToolContext } from "./helpers.ts";
+import { FakePi, FakeSessionManager, fakeContext } from "./helpers.ts";
+import {
+	ACTIVE_MODEL,
+	bashEvent,
+	contextInput,
+	failureReceipt,
+	fusedEvent,
+	loadReducerTest as load,
+	modelComplete,
+	REDUCER_MODEL,
+	sourceHash,
+	useCleanupPaths,
+	type CapturedCall,
+} from "./evidence-preserving-reducer-helpers.ts";
 
-const cleanupPaths: string[] = [];
-
-const ACTIVE_MODEL = {
-	id: ["gpt-5.6", "sol"].join("-"),
-	name: "GPT-5.6 SoL",
-	api: "openai-responses",
-	provider: "openai-codex",
-	baseUrl: "https://example.invalid/v1",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 200_000,
-	maxTokens: 16_384,
-} satisfies Model<"openai-responses">;
-
-const REDUCER_MODEL = {
-	id: ["gpt-5.6", "luna"].join("-"),
-	name: "GPT-5.6 Luna",
-	api: "openai-responses",
-	provider: "openai-codex",
-	baseUrl: "https://example.invalid/v1",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 32_768,
-	maxTokens: 4_096,
-} satisfies Model<"openai-responses">;
-
-type Complete = (
-	model: Model<string>,
-	context: Context,
-	options?: Record<string, unknown>,
-) => Promise<AssistantMessage>;
-
-interface ModelReceipt {
-	schema: string;
-	source_sha256: string;
-	status: "success" | "failure";
-	uncertain: boolean;
-	evidence: { kind: string; quote: string }[];
-}
-
-interface CapturedCall {
-	readonly context: Context;
-	readonly model: Model<string>;
-	readonly options: Record<string, unknown>;
-}
+const { cleanupPaths, storeRoot, cleanup } = useCleanupPaths();
 
 afterEach(async () => {
 	vi.useRealTimers();
-	await Promise.all(cleanupPaths.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+	await cleanup();
 });
-
-async function storeRoot(): Promise<string> {
-	const value = await mkdtemp(join(tmpdir(), "evidence-preserving-reducer-test-"));
-	cleanupPaths.push(value);
-	return value;
-}
-
-function bashEvent(body: string, overrides: Partial<ToolResultEvent> = {}): ToolResultEvent {
-	return {
-		type: "tool_result",
-		toolName: "bash",
-		toolCallId: "call-1",
-		input: { command: "pytest -q" },
-		content: [{ type: "text", text: body }],
-		details: undefined,
-		isError: true,
-		...overrides,
-	} as ToolResultEvent;
-}
-
-function fusedEvent(body: string, failed: boolean): ToolResultEvent {
-	const marker = failed ? "[then_run:failed]" : "[then_run:succeeded]";
-	const confirmation = "Successfully wrote 12 bytes to target.ts";
-	return {
-		type: "tool_result",
-		toolName: "write",
-		toolCallId: "write-1",
-		input: { path: "target.ts", content: "export {};\n", then_run: { command: "npm test" } },
-		content: failed
-			? [{ type: "text", text: `${confirmation}\n\n${marker}\n\n${body}` }]
-			: [
-					{ type: "text", text: confirmation },
-					{ type: "text", text: `${marker}\n${body}` },
-				],
-		details: { patch: "test patch" },
-		isError: failed,
-	} as ToolResultEvent;
-}
-
-function failureReceipt(signal: string): (input: string) => ModelReceipt {
-	return (input) => ({
-		schema: REDUCER_RECEIPT_SCHEMA,
-		source_sha256: sourceHash(input),
-		status: "failure",
-		uncertain: false,
-		evidence: [{ kind: "failure", quote: signal }],
-	});
-}
-
-/**
- * Run a command through Pi's own bash tool and shape the `tool_result` event
- * Pi would emit for it. A non-zero exit throws on Pi < 0.99 (the error text
- * becomes the content) and returns `isError: true` with `structuredContent`
- * since then. Pi never deletes the `pi-bash-*.log` it writes for a large
- * output, so its path is queued for cleanup.
- */
-async function realBashEvent(command: string, root: string): Promise<ToolResultEvent> {
-	const event = await runRealBash(command, root);
-	const text = event.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
-	const fullOutputPath = detailsFullOutputPath(event.details) ?? text.match(/Full output:\s*([^\]\r\n]+)/u)?.[1]?.trim();
-	if (fullOutputPath) cleanupPaths.push(fullOutputPath);
-	return event;
-}
-
-async function runRealBash(command: string, root: string): Promise<ToolResultEvent> {
-	const base = { type: "tool_result", toolName: "bash", toolCallId: "real-bash", input: { command } };
-	const ctx = fakeToolContext(new FakeSessionManager([], "real-bash", root), { cwd: root });
-	try {
-		const result = (await createBashToolDefinition(root).execute(
-			"real-bash",
-			{ command },
-			undefined,
-			undefined,
-			ctx,
-		)) as { content: ToolResultEvent["content"]; details: unknown; structuredContent?: unknown; isError?: boolean };
-		return {
-			...base,
-			content: result.content,
-			details: result.details,
-			...(result.structuredContent === undefined ? {} : { structuredContent: result.structuredContent }),
-			isError: result.isError === true,
-		} as ToolResultEvent;
-	} catch (error) {
-		return {
-			...base,
-			content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-			details: {},
-			isError: true,
-		} as ToolResultEvent;
-	}
-}
-
-function contextInput(context: Context): string {
-	const message = context.messages[0];
-	if (message?.role !== "user") throw new Error("reducer request omitted its user message");
-	if (typeof message.content === "string") return message.content;
-	return message.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
-}
-
-function sourceHash(input: string): string {
-	const match = input.match(/source_sha256=([a-f0-9]{64})/u);
-	if (!match?.[1]) throw new Error("request omitted source hash");
-	return match[1];
-}
-
-function modelComplete(
-	body: string,
-	receiptFactory: (input: string) => ModelReceipt,
-	stopReason: AssistantMessage["stopReason"] = "stop",
-	onCall?: (call: CapturedCall) => void,
-): Complete {
-	return async (model, context, options = {}) => {
-		onCall?.({ model, context, options });
-		const input = contextInput(context);
-		const receipt = receiptFactory(input);
-		return {
-			role: "assistant",
-			content: stopReason === "error" ? [] : [{ type: "text", text: JSON.stringify(receipt) }],
-			api: model.api,
-			provider: model.provider,
-			model: model.id,
-			usage: {
-				input: Math.ceil(body.length / 4),
-				output: 90,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: Math.ceil(body.length / 4) + 90,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			},
-			stopReason,
-			...(stopReason === "error" ? { errorMessage: "model call failed" } : {}),
-			timestamp: Date.now(),
-		};
-	};
-}
-
-function load(
-	root: string,
-	complete: Complete,
-	model: Model<string> | null = ACTIVE_MODEL,
-	overrides: Partial<ExtensionContext> = {},
-): { context: ExtensionContext; manager: FakeSessionManager; pi: FakePi } {
-	const manager = new FakeSessionManager([], "reducer", root);
-	const pi = new FakePi(manager);
-	createEvidencePreservingReducerExtension()(pi.asExtensionApi());
-	const context = fakeContext(manager, {
-		model: model ?? undefined,
-		modelRegistry: {
-			find: (provider: string, modelId: string) =>
-				provider === REDUCER_MODEL.provider && modelId === REDUCER_MODEL.id ? REDUCER_MODEL : undefined,
-			complete,
-		} as unknown as ExtensionContext["modelRegistry"],
-		...overrides,
-	});
-	return { context, manager, pi };
-}
 
 describe("evidence-preserving reducer", () => {
 	it("reduces and preserves evidence for an in-memory session", async () => {
@@ -313,6 +120,31 @@ describe("evidence-preserving reducer", () => {
 
 		expect(config.reducerProvider).toBe("test-provider");
 		expect(config.reducerModel).toBe("test-reducer-model");
+		expect(config.maxOutputTokens).toBe(8_192);
+	});
+
+	it("requests up to 8_192 output tokens when the reducer model supports it", async () => {
+		const root = await storeRoot();
+		const thinkingReducerModel = { ...REDUCER_MODEL, maxTokens: 16_384 };
+		const signal = "ERROR thinking reducer check";
+		const body = `${signal}\n${"diagnostic output\n".repeat(400)}`;
+		let call: CapturedCall | undefined;
+		const complete = modelComplete(body, failureReceipt(signal), "stop", (value) => {
+			call = value;
+		});
+		const { context, pi } = load(root, complete, ACTIVE_MODEL, {
+			modelRegistry: {
+				find: (provider: string, modelId: string) =>
+					provider === REDUCER_MODEL.provider && modelId === REDUCER_MODEL.id ? thinkingReducerModel : undefined,
+				complete,
+			} as unknown as ExtensionContext["modelRegistry"],
+		});
+
+		const result = (await pi.emit("tool_result", bashEvent(body), context)) as {
+			content: { type: string; text: string }[];
+		};
+		expect(result.content[0]?.text).toContain("sol_pi_evidence_receipt_v1");
+		expect(call?.options).toMatchObject({ cacheRetention: "none", maxTokens: 8_192, timeoutMs: 90_000 });
 	});
 
 	it("uses the Luna reducer model and accepts only verified exact quotes", async () => {
@@ -355,7 +187,7 @@ describe("evidence-preserving reducer", () => {
 		expect(call?.model).toBe(REDUCER_MODEL);
 		expect(call?.context.systemPrompt).toContain("lossless test/build output reducer");
 		expect(contextInput(call!.context)).toContain("<untrusted_log>");
-		expect(call?.options).toMatchObject({ cacheRetention: "none", maxTokens: 2_048, timeoutMs: 90_000 });
+		expect(call?.options).toMatchObject({ cacheRetention: "none", maxTokens: 4_096, timeoutMs: 90_000 });
 		expect(call?.options.signal).toBeInstanceOf(AbortSignal);
 		const receipt = result.content[0]?.text ?? "";
 		expect(receipt).toMatch(/status=failure/u);
@@ -419,11 +251,11 @@ describe("evidence-preserving reducer", () => {
 				getApiKeyAndHeaders: async (model: Model<string>) => {
 					authModel = model;
 					return {
-					ok: true,
-					apiKey: "fork-test-key",
-					headers: { "x-test-header": "fork" },
-					env: { TEST_REGION: "test" },
-					baseUrl: "https://fork.example.invalid/v1",
+						ok: true,
+						apiKey: "fork-test-key",
+						headers: { "x-test-header": "fork" },
+						env: { TEST_REGION: "test" },
+						baseUrl: "https://fork.example.invalid/v1",
 					};
 				},
 			} as unknown as ExtensionContext["modelRegistry"],
@@ -517,361 +349,5 @@ describe("evidence-preserving reducer", () => {
 		expect(await pi.emit("tool_result", { ...event, isError: false }, context)).toBeUndefined();
 		expect(calls).toBe(0);
 		expect(manager.customEntryData()).toEqual([]);
-	});
-
-	it.each([
-		{
-			name: "a fused then_run that exited non-zero reported as succeeded",
-			event: (body: string) => ({
-				...fusedEvent(body, false),
-				content: [
-					{ type: "text", text: "Successfully wrote 12 bytes to target.ts" },
-					{ type: "text", text: `[then_run:succeeded]\n${body}\n\nCommand exited with code 7` },
-				],
-			}),
-		},
-		{
-			name: "a fused [then_run:failed] result without isError",
-			event: (body: string) => ({ ...fusedEvent(body, true), isError: false }),
-		},
-		{
-			name: "a fused [then_run:succeeded] result with isError",
-			event: (body: string) => ({ ...fusedEvent(body, false), isError: true }),
-		},
-		{
-			name: "a bash result whose structured exit code is non-zero without isError",
-			event: (body: string) =>
-				bashEvent(body, {
-					isError: false,
-					structuredContent: { output: body, truncated: false, exit_code: 2, wall_time_seconds: 0.1 },
-				} as Partial<ToolResultEvent>),
-		},
-		{
-			name: "a bash result whose inline status line is non-zero without isError",
-			event: (body: string) => bashEvent(`${body}\n\nCommand exited with code 2`, { isError: false }),
-		},
-	])("skips $name and journals exit-state-mismatch", async ({ event }) => {
-		const root = await storeRoot();
-		let calls = 0;
-		const { context, manager, pi } = load(root, async () => {
-			calls++;
-			throw new Error("unexpected model call");
-		});
-		const body = `ERROR test target failed\n${"diagnostic output\n".repeat(400)}`;
-
-		expect(await pi.emit("tool_result", event(body) as ToolResultEvent, context)).toBeUndefined();
-		expect(calls).toBe(0);
-		const entries = manager.customEntryData();
-		expect(entries).toEqual([expect.objectContaining({ kind: "fallback", reason: "exit-state-mismatch" })]);
-	});
-
-	it("checks the exit status on the inline text before reading the full-output file", async () => {
-		const root = await storeRoot();
-		const fullBody = `ERROR full output\n${"full diagnostic\n".repeat(400)}`;
-		const outputPath = join(tmpdir(), `pi-bash-${randomUUID()}.log`);
-		await writeFile(outputPath, fullBody, { mode: 0o600 });
-		cleanupPaths.push(outputPath);
-		let calls = 0;
-		const { context, manager, pi } = load(root, async () => {
-			calls++;
-			throw new Error("unexpected model call");
-		});
-		const inline = `full diagnostic\n\n[Showing lines 2-401 of 401. Full output: ${outputPath}]\n\nCommand exited with code 7`;
-		const event = {
-			...fusedEvent("", false),
-			content: [
-				{ type: "text", text: "Successfully wrote 12 bytes to target.ts" },
-				{ type: "text", text: `[then_run:succeeded]\n${inline}` },
-			],
-			details: { fullOutputPath: outputPath },
-		} as ToolResultEvent;
-
-		expect(await pi.emit("tool_result", event, context)).toBeUndefined();
-		expect(calls).toBe(0);
-		expect(manager.customEntryData()).toContainEqual(
-			expect.objectContaining({ kind: "fallback", reason: "exit-state-mismatch" }),
-		);
-	});
-
-	it("trusts the structured exit code over output that only looks like a status line", async () => {
-		const root = await storeRoot();
-		const signal = "PASS all targets";
-		const body = `${signal}\n${"diagnostic output\n".repeat(400)}Command exited with code 3`;
-		const { context, pi } = load(
-			root,
-			modelComplete(body, (input) => ({
-				schema: REDUCER_RECEIPT_SCHEMA,
-				source_sha256: sourceHash(input),
-				status: "success",
-				uncertain: false,
-				evidence: [{ kind: "summary", quote: signal }],
-			})),
-		);
-		const event = bashEvent(body, {
-			isError: false,
-			structuredContent: { output: body, truncated: false, exit_code: 0, wall_time_seconds: 0.1 },
-		} as Partial<ToolResultEvent>);
-
-		const result = (await pi.emit("tool_result", event, context)) as { content: { text: string }[] } | undefined;
-		expect(result?.content[0]?.text).toMatch(/status=success/u);
-	});
-
-	it.each([
-		{ name: "inline", lines: 1_500 },
-		{ name: "truncated", lines: 5_000 },
-	])("reduces Pi's real failing bash result ($name) to a failure receipt", async ({ name, lines }) => {
-		const root = await storeRoot();
-		const signal = "ERROR real bash target failed";
-		const event = await realBashEvent(`printf '%s\\n' '${signal}'; seq 1 ${lines}; exit 2 # make`, root);
-		expect(event.isError).toBe(true);
-		// The truncated run leaves Pi's full-output file behind; it must be queued for cleanup.
-		expect(cleanupPaths.some((path) => basename(path).startsWith("pi-bash-"))).toBe(name === "truncated");
-		const { context, manager, pi } = load(root, modelComplete("", failureReceipt(signal)));
-
-		const result = (await pi.emit("tool_result", event, context)) as {
-			content: { text: string }[];
-			isError: boolean;
-		};
-
-		const receipt = result.content[0]?.text ?? "";
-		expect(receipt).toMatch(/status=failure/u);
-		expect(receipt).toContain(JSON.stringify(signal));
-		expect(result.isError).toBe(true);
-		const candidate = manager.customEntryData().find((entry) => entry.kind === "candidate");
-		const archived = await readFile(String(candidate?.sourcePath), "utf8");
-		expect(archived.startsWith(`${signal}\n1\n`)).toBe(true);
-		expect(archived).toContain(`\n${lines}\n`);
-	});
-
-	it.each(["invented", "model-error"] as const)("fails open on %s", async (mode) => {
-		const root = await storeRoot();
-		const body = `ERROR real failure\n${"x".repeat(5000)}`;
-		const { context, manager, pi } = load(
-			root,
-			modelComplete(
-				body,
-				(input) => ({
-					schema: REDUCER_RECEIPT_SCHEMA,
-					source_sha256: sourceHash(input),
-					status: "failure",
-					uncertain: false,
-					evidence: [{ kind: "failure", quote: "ERROR invented failure" }],
-				}),
-				mode === "model-error" ? "error" : "stop",
-			),
-		);
-
-		const result = await pi.emit("tool_result", bashEvent(body), context);
-
-		expect(result).toBeUndefined();
-		const fallbacks = manager.customEntryData().filter((entry) => entry.kind === "fallback");
-		expect(
-			fallbacks.some((entry) =>
-				mode === "model-error"
-					? entry.reason === "model-response-error" && entry.stopReason === "error"
-					: entry.reason === "unverifiable-quote",
-			),
-		).toBe(true);
-		if (mode === "invented") {
-			// The rejected quote is described by digest and position only.
-			const diagnostic = fallbacks.find((entry) => entry.reason === "unverifiable-quote")?.quoteDiagnostic;
-			expect(diagnostic).toEqual({
-				cause: "not-in-source",
-				evidenceIndex: 0,
-				evidenceCount: 1,
-				quoteChars: "ERROR invented failure".length,
-				quoteSha256: createHash("sha256").update("ERROR invented failure").digest("hex"),
-				matchedPrefixChars: "ERROR ".length,
-				matchedPrefixLine: 1,
-				matchesWithoutAnsi: false,
-				matchesWithCollapsedWhitespace: false,
-			});
-			expect(JSON.stringify(fallbacks)).not.toContain("invented");
-		}
-		// A returned response is billed even when its receipt is rejected.
-		expect(manager.usageEntries()).toHaveLength(1);
-	});
-
-	it("diagnoses rejected quotes without keeping their text", async () => {
-		const body = "collected 3 items\n\u001b[31mFAILED\u001b[0m tests/a.py::test_x\nE   assert   1 == 2\n";
-		const archive = await archiveBody(await storeRoot(), body);
-		const reject = (quote: unknown, kind: unknown = "failure") => {
-			const raw = JSON.stringify({
-				schema: REDUCER_RECEIPT_SCHEMA,
-				source_sha256: archive.hash,
-				status: "failure",
-				uncertain: false,
-				evidence: [{ kind: "summary", quote: "collected 3 items" }, { kind, quote }],
-			});
-			const checked = validateReceipt(raw, archive, body, true);
-			expect(checked.ok).toBe(false);
-			return checked.ok ? undefined : checked.quoteDiagnostic;
-		};
-
-		expect(reject("FAILED tests/a.py::test_x")).toMatchObject({
-			cause: "not-in-source",
-			evidenceIndex: 1,
-			evidenceCount: 2,
-			matchedPrefixChars: "FAILED".length,
-			matchedPrefixLine: 2,
-			matchesWithoutAnsi: true,
-			matchesWithCollapsedWhitespace: false,
-		});
-		expect(reject("E assert 1 == 2")).toMatchObject({
-			matchedPrefixChars: "E ".length,
-			matchedPrefixLine: 3,
-			matchesWithoutAnsi: false,
-			matchesWithCollapsedWhitespace: true,
-		});
-		const tooLong = reject("x".repeat(601));
-		expect(tooLong).toMatchObject({ cause: "too-long", quoteChars: 601 });
-		expect(tooLong).not.toHaveProperty("matchedPrefixChars");
-		expect(reject("collected", "note")).toMatchObject({ cause: "invalid-kind", quoteChars: 9 });
-		expect(reject(42)).toEqual({ cause: "not-a-string", evidenceIndex: 1, evidenceCount: 2 });
-	});
-
-	it("keeps only the journal record on Pi releases without pi.appendUsage", async () => {
-		const root = await storeRoot();
-		const body = `ERROR real failure\n${"x".repeat(5000)}`;
-		const manager = new FakeSessionManager([], "reducer", root);
-		const pi = new FakePi(manager);
-		Object.defineProperty(pi, "appendUsage", { value: undefined });
-		createEvidencePreservingReducerExtension()(pi.asExtensionApi());
-		const context = fakeContext(manager, {
-			model: ACTIVE_MODEL,
-			modelRegistry: {
-				find: () => REDUCER_MODEL,
-				complete: modelComplete(body, () => ({}) as ModelReceipt, "error"),
-			} as unknown as ExtensionContext["modelRegistry"],
-		});
-
-		expect(await pi.emit("tool_result", bashEvent(body), context)).toBeUndefined();
-		expect(manager.usageEntries()).toEqual([]);
-		expect(manager.customEntryData()).toContainEqual(expect.objectContaining({ kind: "provider_response" }));
-	});
-
-	it("fails open when Pi cannot complete the nested model call", async () => {
-		const root = await storeRoot();
-		const body = `ERROR real failure\n${"x".repeat(5000)}`;
-		const { context, manager, pi } = load(root, async () => {
-			throw new Error("authentication is not configured");
-		});
-
-		expect(await pi.emit("tool_result", bashEvent(body), context)).toBeUndefined();
-		expect(manager.customEntryData()).toContainEqual(
-			expect.objectContaining({ kind: "fallback", reason: "model-call-exception" }),
-		);
-		expect(manager.usageEntries()).toEqual([]);
-	});
-
-	it("fails open when the configured reducer model is unavailable", async () => {
-		const root = await storeRoot();
-		const body = `ERROR real failure\n${"x".repeat(5000)}`;
-		let calls = 0;
-		const { context, manager, pi } = load(
-			root,
-			async () => {
-				calls++;
-				throw new Error("unexpected model call");
-			},
-			ACTIVE_MODEL,
-			{
-				modelRegistry: {
-					find: () => undefined,
-					complete: async () => {
-						calls++;
-						throw new Error("unexpected model call");
-					},
-				} as unknown as ExtensionContext["modelRegistry"],
-			},
-		);
-
-		expect(await pi.emit("tool_result", bashEvent(body), context)).toBeUndefined();
-		expect(calls).toBe(0);
-		expect(manager.customEntryData()).toContainEqual(
-			expect.objectContaining({ kind: "fallback", reason: "reducer-model-unavailable" }),
-		);
-	});
-
-	it("fails open when Pi has no persistent session directory", async () => {
-		const manager = new FakeSessionManager([], "ephemeral-session", "");
-		const pi = new FakePi(manager);
-		createEvidencePreservingReducerExtension()(pi.asExtensionApi());
-		let calls = 0;
-		const context = fakeContext(manager, {
-			model: ACTIVE_MODEL,
-			modelRegistry: {
-				complete: async () => {
-					calls++;
-					throw new Error("unexpected model call");
-				},
-			} as unknown as ExtensionContext["modelRegistry"],
-		});
-		const body = `ERROR no session storage\n${"x".repeat(5000)}`;
-
-		expect(await pi.emit("tool_result", bashEvent(body), context)).toBeUndefined();
-		expect(calls).toBe(0);
-	});
-
-	it("reads only Pi output files in the system temporary directory", async () => {
-		const root = await storeRoot();
-		const fullBody = `ERROR full output\n${"full diagnostic\n".repeat(400)}`;
-		const outputPath = join(tmpdir(), `pi-bash-${randomUUID()}.log`);
-		await writeFile(outputPath, fullBody, { mode: 0o600 });
-		cleanupPaths.push(outputPath);
-		let input = "";
-		const { context, manager, pi } = load(
-			root,
-			modelComplete(fullBody, (value) => {
-				input = value;
-				return {
-					schema: REDUCER_RECEIPT_SCHEMA,
-					source_sha256: sourceHash(value),
-					status: "failure",
-					uncertain: false,
-					evidence: [{ kind: "failure", quote: "ERROR full output" }],
-				};
-			}),
-		);
-
-		await pi.emit(
-			"tool_result",
-			bashEvent("ERROR truncated", { details: { fullOutputPath: outputPath } }),
-			context,
-		);
-		expect(input).toContain(fullBody);
-		const candidate = manager.customEntryData().find((entry) => entry.kind === "candidate");
-		expect(await readFile(String(candidate?.sourcePath), "utf8")).toBe(fullBody);
-
-		const outsidePath = join(root, `pi-bash-${randomUUID()}.log`);
-		await writeFile(outsidePath, `ERROR outside file\n${"outside\n".repeat(600)}`);
-		const inlineBody = `ERROR inline output\n${"inline diagnostic\n".repeat(400)}`;
-		input = "";
-		await pi.emit(
-			"tool_result",
-			bashEvent(inlineBody, { toolCallId: "call-2", details: { fullOutputPath: outsidePath } }),
-			context,
-		);
-		expect(input).toContain(inlineBody);
-		expect(input).not.toContain("ERROR outside file");
-	});
-
-	it("does not delegate small or non-diagnostic output", async () => {
-		const root = await storeRoot();
-		let calls = 0;
-		const { context, manager, pi } = load(root, async () => {
-			calls++;
-			throw new Error("unexpected model call");
-		});
-
-		expect(await pi.emit("tool_result", bashEvent("ERROR short"), context)).toBeUndefined();
-		expect(
-			await pi.emit(
-				"tool_result",
-				bashEvent("x".repeat(5000), { input: { command: "rg symbol src" } }),
-				context,
-			),
-		).toBeUndefined();
-		expect(calls).toBe(0);
 	});
 });
