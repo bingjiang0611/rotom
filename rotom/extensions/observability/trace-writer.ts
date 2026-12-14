@@ -11,6 +11,14 @@ export function localTracePathForSessionFile(sessionFile: string): string {
 	return join(dirname(sessionFile), TRACE_DIRECTORY, `${fileName}.trace.jsonl`);
 }
 
+/** One metadata trace destination; local file and remote export share the same records. */
+export type TraceSinkV1 = {
+	append(record: TraceRecord): void;
+	flush(timeoutMs?: number): Promise<boolean>;
+	close(timeoutMs?: number): Promise<boolean>;
+	readonly healthy: boolean;
+};
+
 async function ensurePrivateTraceDirectory(path: string): Promise<void> {
 	let metadata;
 	try {
@@ -28,7 +36,7 @@ function ownerIsCurrent(metadata: any): boolean {
 	return !process.getuid || metadata.uid === process.getuid();
 }
 
-export class LocalTraceWriterV1 {
+export class LocalTraceWriterV1 implements TraceSinkV1 {
 	readonly path: string;
 	private chain: Promise<void> = Promise.resolve();
 	private failed = false;
@@ -121,4 +129,31 @@ export class LocalTraceWriterV1 {
 		return this.flush(timeoutMs);
 	}
 	get healthy(): boolean { return !this.failed; }
+}
+
+/** Fans one record stream out to every enabled sink; a broken sink never blocks the others. */
+export class TraceFanoutV1 implements TraceSinkV1 {
+	readonly sinks: readonly TraceSinkV1[];
+
+	constructor(sinks: readonly TraceSinkV1[]) {
+		this.sinks = sinks;
+	}
+
+	append(record: TraceRecord): void {
+		for (const sink of this.sinks) {
+			try { sink.append(record); } catch { /* tracing stays passive */ }
+		}
+	}
+
+	async flush(timeoutMs?: number): Promise<boolean> {
+		const results = await Promise.all(this.sinks.map((sink) => sink.flush(timeoutMs)));
+		return results.every(Boolean);
+	}
+
+	async close(timeoutMs?: number): Promise<boolean> {
+		const results = await Promise.all(this.sinks.map((sink) => sink.close(timeoutMs)));
+		return results.every(Boolean);
+	}
+
+	get healthy(): boolean { return this.sinks.every((sink) => sink.healthy); }
 }
