@@ -5,9 +5,11 @@ import { duration, type Job } from "./jobs.ts";
 // running is genuinely idle for its agent, so a running job is reported as a display-only state label instead. The
 // sidebar text then says what the pane is still waiting on while waits, notifications, and rollups keep using the
 // semantic state. Metadata is presentation only: it never changes idle/working, so a long job can't make a pane look
-// busy forever.
+// busy forever. `unknown` is labelled too: a local manifest rule can classify the visible job rows as unknown, and
+// the label has to stay readable there instead of the sidebar dropping back to a bare state word. `blocked` is left
+// alone because a dialog must stay visible.
 const SOURCE = "pi-background:herdr";
-const LABEL_STATES = ["idle", "done", "working"] as const;
+const LABEL_STATES = ["idle", "done", "working", "unknown"] as const;
 const DEFAULT_TTL_MS = 120_000;
 // The label shows elapsed time and expires on its own, so a job that keeps running repeats the report this often
 const DEFAULT_REFRESH_MS = 30_000;

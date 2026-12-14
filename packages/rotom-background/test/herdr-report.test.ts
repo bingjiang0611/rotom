@@ -101,8 +101,8 @@ test("a started job reports a display-only sidebar label, and the session clears
 	assert.deepEqual(report.slice(0, 7), ["pane", "report-metadata", PANE, "--source", "pi-background:herdr", "--agent", "pi"]);
 	assert.ok(!report.includes("--applies-to-source"), "a source guard drops the labels on screen-detected panes");
 	const labels = report.filter((arg, i) => report[i - 1] === "--state-label");
-	assert.equal(labels.length, 3, "idle, done and working, so a blocked pane keeps its own text");
-	for (const label of labels) assert.match(label, /^(?:idle|done|working)=● 1 job · job1 \d+s$/u);
+	assert.equal(labels.length, 4, "idle, done, working and unknown, so a blocked pane keeps its own text");
+	for (const label of labels) assert.match(label, /^(?:idle|done|working|unknown)=● 1 job · job1 \d+s$/u);
 	assert.ok(report.includes("--ttl-ms"));
 
 	await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

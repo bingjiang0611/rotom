@@ -62,6 +62,7 @@ test("running jobs are reported as display-only labels that refresh while they r
 	assert.deepEqual(first.slice(first.indexOf("--agent"), first.indexOf("--agent") + 2), ["--agent", "pi"]);
 	assert.ok(first.includes("done=● 1 job · job2 3m31s"));
 	assert.ok(first.includes("working=● 1 job · job2 3m31s"));
+	assert.ok(first.includes("unknown=● 1 job · job2 3m31s"), "an unknown pane keeps its job text");
 	assert.ok(!first.includes("blocked=● 1 job · job2 3m31s"), "a block must stay visible");
 	assert.deepEqual(first.slice(first.indexOf("--ttl-ms"), first.indexOf("--ttl-ms") + 2), ["--ttl-ms", "120000"]);
 
