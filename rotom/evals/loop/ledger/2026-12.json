@@ -36,7 +36,7 @@
 		"result": "The source guard is removed (a unit test asserts the report carries no `--applies-to-source`) and the labels are stored by the pane. The wiring from a started job to the report is covered by a new `background-sdk` test: a real Pi AgentSession with a faux model and real bash, a stub `herdr` recording its argv, one `sleep 30` job started through `job_start`, then the report with `idle=● 1 job · job1 Ns` and, on session shutdown, `--clear-state-labels`. Not verified: the rendered sidebar text (not exposed by `herdr agent list`/`pane get`), and a real job in a real `rotom` turn - the attempt in a live Herdr pane hit Qoder `upstream_error_frame` retries instead of reaching a tool call.",
 		"evidence": "unmeasured",
 		"decision": "open",
-		"source": "packages/rotom-background/extensions/herdr.ts"
+		"source": "packages/rotom-background/extensions/background.ts"
 	},
 	{
 		"schema": "rotom-loop-ledger/v1",

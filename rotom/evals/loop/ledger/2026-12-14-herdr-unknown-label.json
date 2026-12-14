@@ -10,6 +10,6 @@
 		"result": "`LABEL_STATES` now covers idle, done, working and unknown, so a pane a local rule marks unknown still shows its job text; blocked stays unlabelled so a dialog remains visible. Shipped as the vendored pi-background 0.4.8-rotom.3. Not verified: the rendered sidebar (Herdr exposes stored labels but not the painted row), and the whole combination in a real pane - the new build only reaches a pane after a release is packed, installed and a new pi session starts. Deliberately not yet installed: the local pi override is left out until that build runs, because the old in-memory reporter labels only three states and would make those panes show a bare `unknown`.",
 		"evidence": "unmeasured",
 		"decision": "open",
-		"source": "packages/rotom-background/extensions/herdr.ts"
+		"source": "packages/rotom-background/extensions/background.ts"
 	}
 ]

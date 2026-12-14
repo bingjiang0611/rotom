@@ -31,6 +31,14 @@ Everything except the changes below: Pi's own bash definition is wrapped per cal
 
 - **Concise tool prompt guidelines.** Trimmed `job_start`'s 10-item `promptGuidelines` in `extensions/tools.ts` down to 4 concise, load-bearing guidelines (use `job_start` for >30s commands, use `wake_on` only for mid-run pattern wakeups, never poll/sleep in bash, output goes to private log without redirection) and shortened the wrapped `bash` auto-background guideline in `extensions/background.ts` while preserving all runtime behavior.
 
+### `.rotom.3`
+
+- **Labels cover `unknown` too.** A local Herdr manifest rule can classify a pane whose job rows are visible as `unknown`; the reporter labelled only `idle`, `done` and `working`, so exactly those panes fell back to a bare state word and lost the job text.
+
+### `.rotom.4`
+
+- **The Herdr label reporter is removed.** `extensions/herdr.ts` and its wiring are gone, so Background writes no pane metadata at all. What a pane shows while a job runs is now decided entirely by Herdr's own agent-detection manifests, where a local rule can match the visible `⏵ job85 …` rows. That takes the component out of Herdr's presentation, but Herdr then only sees jobs it can see on screen: a hidden or scrolled-away row no longer shows up, and the sidebar loses the job id, count and elapsed time the label carried.
+
 ## Verification
 
 `npm test` runs against the product Pi fork with a faux model and real bash, no network or provider call: private log creation and refusal (symlink, permissive mode), the renamed surface, `job_start` exit reporting and wake-up, a `bash` command handed off at its timeout and finishing in the background, `job_stop` killing the process group without another turn, and session shutdown killing a running job. With the upstream log code restored, the privacy assertion fails.
