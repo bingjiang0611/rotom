@@ -41,8 +41,9 @@ try {
  await loader.reload();assert.deepEqual(loader.getExtensions().errors,[]);
  const provider=loader.getExtensions().runtime.pendingNativeProviderRegistrations.find(r=>r.provider.id==='qoder').provider;
  const model=provider.getModels().find(m=>m.id==='lite');let observed=0;
+ assert.equal(model.contextWindow,128000);
  assert.equal(model.maxTokens,0);
- for(const [input,maxTokens,expected] of [[20000,4096,4096],[32000,4096,1],[20000,16384,7904],[20000,undefined,undefined]]) {
+ for(const [input,maxTokens,expected] of [[116000,4096,4096],[128000,4096,1],[116000,16384,7904],[116000,undefined,undefined]]) {
   const context={messages:[{role:'assistant',provider:model.provider,model:model.id,api:model.api,timestamp:0,content:[{type:'text',text:'fixture'}],stopReason:'stop',usage:{input,output:0,cacheRead:0,cacheWrite:0,totalTokens:input,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}}]};
   const result=await provider.streamSimple(model,context,{maxTokens,onPayload(payload){assert.equal(payload.max_tokens,expected);assert.equal(Object.hasOwn(payload,'max_tokens'),expected!==undefined);observed++;throw new Error('synthetic-budget-stop');}}).result();
   assert.equal(result.stopReason,'error');assert.match(result.errorMessage,/synthetic-budget-stop/);

@@ -1,5 +1,5 @@
 import { readLocalCredential, createCredentialAccess, QoderError } from './auth.mjs';
-import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, openQoderStream, abortable, validateReasoningSignature, OPAQUE_MODEL_IDS, VERIFIED_THINKING_LEVELS, EXPANDED_INPUT_MODEL_IDS, inputCapabilities, imageByteLength } from './transport.mjs';
+import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, openQoderStream, abortable, validateReasoningSignature, OPAQUE_MODEL_IDS, VERIFIED_THINKING_LEVELS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, inputCapabilities, imageByteLength } from './transport.mjs';
 import { buildQoderPayload, isSameModelAssistant } from './messages.mjs';
 import { beforeOutputError, translateQoderStream } from './translate.mjs';
 import { catalogMetadata, fetchCatalog, parseCatalogMetadata, CATALOG_TTL_MS } from './catalog.mjs';
@@ -58,7 +58,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
       messages: transcript.messages.filter(message => message.role !== 'system'),
     };
     const reasoning = REASONING_MODEL_IDS.includes(model.id);
-    if (!SUPPORTED_MODEL_IDS.includes(model.id) || model.provider !== PROVIDER_ID || model.baseUrl !== BASE_URL || model.api !== MODEL.api || model.reasoning !== reasoning || !Number.isSafeInteger(model.contextWindow) || model.contextWindow < 4096 || model.contextWindow > (EXPANDED_INPUT_MODEL_IDS.includes(model.id) ? 272000 : 32000) || !Number.isSafeInteger(model.maxTokens) || model.maxTokens < 0) throw new QoderError('model_scope_rejected');
+    if (!SUPPORTED_MODEL_IDS.includes(model.id) || model.provider !== PROVIDER_ID || model.baseUrl !== BASE_URL || model.api !== MODEL.api || model.reasoning !== reasoning || !Number.isSafeInteger(model.contextWindow) || model.contextWindow < MIN_CONTEXT_WINDOW || model.contextWindow > MAX_CONTEXT_WINDOW || !Number.isSafeInteger(model.maxTokens) || model.maxTokens < 0) throw new QoderError('model_scope_rejected');
     if (options.signal?.aborted) throw new QoderError('aborted');
     // Refresh through the session's native registry before building any payload,
     // including tool continuations and compaction. Never retry an inference.

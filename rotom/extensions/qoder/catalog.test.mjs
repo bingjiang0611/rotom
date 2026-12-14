@@ -6,7 +6,7 @@ import { catalogHeaders, CATALOG_URL } from './catalog-auth.mjs';
 import { catalogMetadata, parseCatalog, parseCatalogMetadata, fetchCatalog } from './catalog.mjs';
 import { createQoderProvider, MODELS } from './provider.mjs';
 import { installQoderExtension } from './session-policy.mjs';
-import { CHAT_URL, createQoderFetch, normalizeSSE } from './transport.mjs';
+import { CHAT_URL, DEFAULT_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, createQoderFetch, normalizeSSE } from './transport.mjs';
 
 const credential = { accessToken:'fixture-secret',uid:'fixture-user',org:'fixture-org',machineId:'fixture-machine',fingerprint:'a'.repeat(64) };
 const entry = (key='auto',patch={}) => ({key,display_name:'Server Display Name',source:'system',enable:true,format:'openai',max_input_tokens:1000000,is_vl:true,is_reasoning:true,...patch});
@@ -37,7 +37,7 @@ for(const patch of [{uid:''},{accessToken:'bad\nsecret'},{machineId:''},{org:'ba
 test('catalog uses exact assistant keys and separates reported capabilities from adapter limits',()=>{
   const list=parseCatalog(body(entry('qmodel'),entry('user-model',{source:'user'}),entry('future-model'),entry('lite',{enable:false})));
   assert.deepEqual(list.map(e=>e.id),['qmodel','future-model','lite']);assert.equal(list[0].name,'Server Display Name');
-  assert.equal(list[0].contextWindow,32000);assert.equal(list[0].reportedContextWindow,1000000);
+  assert.equal(list[0].contextWindow,1000000);assert.equal(list[0].reportedContextWindow,1000000);
   assert.equal(list[0].reportedImages,true);assert.equal(list[1].reviewed,false);assert.equal(list[2].enabled,false);
   assert.throws(()=>parseCatalog({chat:[entry()]}),/catalog_invalid/);
 });
@@ -51,8 +51,10 @@ test('absent max_input_tokens is optional and keeps a conservative window withou
   const list=parseCatalog(body(noLimit,entry('gmodel')));
   assert.deepEqual(list.map(e=>e.id),['kmodel','gmodel']);
   const km=list[0];assert.equal(km.reportedContextWindow,undefined);
-  // kmodel is a reviewed direct (non-expanded) key: the adapter window stays 32K and the advertised selectors grant no extra capacity.
-  assert.equal(km.contextWindow,32000);assert.deepEqual(km.reportedContexts,[400000,1000000]);
+  // kmodel advertises capacity via context_config without max_input_tokens: derive contextWindow from the largest valid selector.
+  assert.equal(km.contextWindow,1000000);assert.deepEqual(km.reportedContexts,[400000,1000000]);
+  // When both max_input_tokens and context_config are absent, fall back to DEFAULT_CONTEXT_WINDOW.
+  assert.equal(parseCatalog(body({...noLimit,context_config:undefined}))[0].contextWindow,DEFAULT_CONTEXT_WINDOW);
   // null is treated as absent; a present but out-of-range/non-integer value still fails closed.
   assert.equal(parseCatalog(body({...noLimit,max_input_tokens:null}))[0].reportedContextWindow,undefined);
   for(const bad of [100,0,-1,'1000',1e12])assert.throws(()=>parseCatalog(body({...noLimit,max_input_tokens:bad})),/catalog_invalid/);
@@ -95,7 +97,7 @@ test('dynamic catalog publication preserves conservative capabilities and hides 
   const f=await fixture();f.setReply(body(entry('auto'),entry('gmodel'),entry('unreviewed_fixture'),entry('lite',{enable:false}),entry('qmodel',{format:'anthropic'})));
   await f.provider.refreshModels(context());
   assert.deepEqual(f.provider.getModels().map(m=>m.id),['auto','gmodel']);
-  const m=f.provider.getModels()[1];assert.equal(m.reasoning,true);assert.equal(m.thinkingLevelMap.off,null);assert.equal(m.thinkingLevelMap.medium,'enabled');assert.deepEqual(m.input,['text']);assert.equal(m.maxTokens,0);assert.equal(m.contextWindow,32000);
+  const m=f.provider.getModels()[1];assert.equal(m.reasoning,true);assert.equal(m.thinkingLevelMap.off,null);assert.equal(m.thinkingLevelMap.medium,'enabled');assert.deepEqual(m.input,['text']);assert.equal(m.maxTokens,0);assert.equal(m.contextWindow,1000000);
   assert.equal(f.provider.getCatalogStatus().length,5);
   await f.provider.refreshModels(context());assert.equal(f.calls(),1);
   await f.provider.refreshModels(context({force:true}));assert.equal(f.calls(),2);
@@ -125,7 +127,8 @@ test('TUI startup defers native refresh while print startup and explicit command
 });
 test('model metadata overrides and unvalidated reasoning controls fail before credentials/network',async()=>{
   const f=await fixture();f.setReply(body(entry('gmodel')));await f.provider.refreshModels(context());const m=f.provider.getModels()[0];
-  for(const patch of [{baseUrl:'https://example.invalid'},{reasoning:false},{contextWindow:1000000}])await assert.rejects(f.provider.api.streamSimple({...m,...patch},{messages:[]},{}),/model_scope_rejected/);
+  for(const patch of [{baseUrl:'https://example.invalid'},{reasoning:false},{contextWindow:MAX_CONTEXT_WINDOW+1},{contextWindow:4095},{contextWindow:-1}])await assert.rejects(f.provider.api.streamSimple({...m,...patch},{messages:[]},{}),/model_scope_rejected/);
+  await assert.rejects(f.provider.api.streamSimple({...m,contextWindow:m.contextWindow+1},{messages:[]},{}),/catalog_changed_select_again/);
   await assert.rejects(f.provider.api.streamSimple(m,{messages:[]},{reasoning:'high'}),/reasoning_controls_not_validated/);assert.equal(f.calls(),1);
 });
 test('browser catalog is tied to validated OAuth identity and not a raw-token override',async()=>{

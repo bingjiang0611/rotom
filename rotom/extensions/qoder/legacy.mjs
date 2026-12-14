@@ -5,6 +5,8 @@
 import {createHash} from 'node:crypto';
 import {catalogHeaders} from './catalog-auth.mjs';
 import {QoderError} from './auth.mjs';
+export const MIN_CONTEXT_WINDOW=4096;
+export const MAX_CONTEXT_WINDOW=100000000;
 export const LEGACY_MODEL_IDS=Object.freeze(['dfmodel','efficient','qmodel_38max','qfmodel','qmodel_latest','kmodel_latest','gfmodel','mmodel','smodel','ultimate']);
 export const LEGACY_PATH='/api/v2/service/pro/sse/agent_chat_generation';
 export const LEGACY_URL=`https://api2.qoder.sh/algo${LEGACY_PATH}?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1`;
@@ -23,7 +25,7 @@ export function legacyHeaders(credential,body,modelId='dfmodel'){
   return {...headers,'Cosy-Sigpath':LEGACY_PATH,'Cosy-Bodyhash':md5(body),'Cosy-Bodylength':String(Buffer.byteLength(body)),Accept:'text/event-stream','Content-Type':'application/json','X-Model-Key':modelId,'X-Model-Source':'system'};
 }
 export function legacyBody(payload,entry,requestId,sessionId,reasoningMode,inputMode){
-  if(!LEGACY_MODEL_IDS.includes(payload.model)||entry?.id!==payload.model||!entry.enabled||!entry.reviewed||entry.format!=='openai'||typeof entry.name!=='string'||!Number.isSafeInteger(entry.reportedContextWindow))fail('legacy_model_metadata_required');
+  if(!LEGACY_MODEL_IDS.includes(payload.model)||entry?.id!==payload.model||!entry.enabled||!entry.reviewed||entry.format!=='openai'||typeof entry.name!=='string'||!Number.isSafeInteger(entry.reportedContextWindow)||entry.reportedContextWindow<MIN_CONTEXT_WINDOW||entry.reportedContextWindow>MAX_CONTEXT_WINDOW)fail('legacy_model_metadata_required');
   const allowed=['model','messages','tools','tool_choice','stream','stream_options','max_tokens','metadata','enable_thinking','reasoning_effort','temperature','stop'];
   if(Object.keys(payload).some(k=>!allowed.includes(k)))fail('legacy_request_field_unsupported');
   const text=m=>typeof m.content==='string'?m.content:Array.isArray(m.content)?m.content.map(b=>b.text).join('\n'):'';
@@ -47,8 +49,9 @@ export function legacyBody(payload,entry,requestId,sessionId,reasoningMode,input
   // with the historical fixed high default after the provider validated it.
   const reasoning=payload.enable_thinking!==false,effort=payload.reasoning_effort??(reasoning?'high':'none');
   if(!['none','low','medium','high','xhigh','max'].includes(effort)||reasoning!==(effort!=='none'))fail('reasoning_mode_rejected');
-  const contextLength=inputMode?.contextLength??Math.min(32000,entry.contextWindow);
-  if(!Number.isSafeInteger(contextLength)||contextLength<4096||contextLength>32000&&contextLength!==400000)fail('legacy_model_metadata_required');
+  const contextLength=inputMode?.contextLength??entry.contextWindow;
+  const catalogContexts=[entry.reportedContextWindow,...(Array.isArray(entry.reportedContexts)?entry.reportedContexts:[])].filter(n=>Number.isSafeInteger(n)&&n>=MIN_CONTEXT_WINDOW&&n<=MAX_CONTEXT_WINDOW);
+  if(!Number.isSafeInteger(contextLength)||contextLength<MIN_CONTEXT_WINDOW||contextLength>MAX_CONTEXT_WINDOW||contextLength>Math.max(...catalogContexts))fail('legacy_model_metadata_required');
   const parameters={max_tokens:payload.max_tokens,reasoning_effort:effort,...reasoningMode?{enable_thinking:reasoning}:{},context_length:contextLength};
   for(const key of ['temperature','stop','tool_choice'])if(payload[key]!==undefined)parameters[key]=payload[key];
   return encodeBody(JSON.stringify({

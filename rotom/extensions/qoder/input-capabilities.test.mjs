@@ -2,7 +2,7 @@ import * as transcript from '../../runtime/pi/node_modules/@earendil-works/pi-ai
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createQoderProvider} from './provider.mjs';
-import {SUPPORTED_MODEL_IDS,EXPANDED_INPUT_MODEL_IDS,imageByteLength} from './transport.mjs';
+import {SUPPORTED_MODEL_IDS,EXPANDED_INPUT_MODEL_IDS,DEFAULT_CONTEXT_WINDOW,inputCapabilities,imageByteLength} from './transport.mjs';
 import {CATALOG_URL} from './catalog-auth.mjs';
 import {LEGACY_URL} from './legacy.mjs';
 import {parseCatalog} from './catalog.mjs';
@@ -23,12 +23,30 @@ for(const id of EXPANDED_INPUT_MODEL_IDS)test(`${id}: reviewed images and the Co
  const b=h.requests[0].body;assert.equal(b.parameters.context_length,400000);assert.equal(Object.hasOwn(b.parameters,'max_tokens'),false);
  // The COSY image contract mirrors content into contents; text-only messages (e.g. the split tool result) legitimately carry no contents array.
  for(const m of b.messages.filter(m=>Array.isArray(m.content)))assert.deepEqual(m.contents,m.content);
- await h.update({context_config:undefined});assert.equal(h.model().contextWindow,32000);await assert.rejects(h.p.api.streamSimple(model,{messages:[]},{}),/catalog_changed_select_again/);assert.equal(h.reads,0);
+ await h.update({context_config:undefined,max_input_tokens:128000});assert.equal(h.model().contextWindow,128000);await assert.rejects(h.p.api.streamSimple(model,{messages:[]},{}),/catalog_changed_select_again/);assert.equal(h.reads,0);
  await h.update({is_vl:false});assert.deepEqual(h.model().input,['text']);await assert.rejects(h.p.api.streamSimple(h.model(),{messages:[{role:'user',content:[image]}]},{}),/images_not_validated/);assert.equal(h.reads,0);
 });
-test('all other fourteen keys remain text-only and at most 32K despite advertised selectors and vision',async()=>{
+test('all other fourteen keys remain text-only and preserve their real catalog context window without a 32K cap',async()=>{
  assert.equal(new Set(SUPPORTED_MODEL_IDS).size,17);
- for(const id of SUPPORTED_MODEL_IDS.filter(id=>!EXPANDED_INPUT_MODEL_IDS.includes(id))){const h=await harness(id);assert.equal(h.model().contextWindow,32000);assert.deepEqual(h.model().input,['text']);await assert.rejects(h.p.api.streamSimple(h.model(),{messages:[{role:'user',content:[image]}]},{}),/images_not_validated/);assert.equal(h.reads,0);}
+ const windows=[128000,200000,256000,400000,1000000];
+ for(const [i,id] of SUPPORTED_MODEL_IDS.filter(id=>!EXPANDED_INPUT_MODEL_IDS.includes(id)).entries()){
+  const reported=windows[i%windows.length];
+  const h=await harness(id);await h.update({max_input_tokens:reported,context_config:undefined});
+  assert.equal(h.model().contextWindow,reported);assert.deepEqual(h.model().input,['text']);
+  await assert.rejects(h.p.api.streamSimple(h.model(),{messages:[{role:'user',content:[image]}]},{}),/images_not_validated/);assert.equal(h.reads,0);
+ }
+});
+test('inputCapabilities preserves catalog context windows, derives from selectors when max_input_tokens is absent, and falls back safely',()=>{
+ const base={id:'gmodel',enabled:true,reviewed:true,format:'openai',reportedImages:true};
+ for(const limit of [128000,200000,256000,400000,1000000]){
+  assert.deepEqual(inputCapabilities({...base,reportedContextWindow:limit,reportedContexts:[]}),{images:false,contextWindow:limit,contextLength:limit});
+ }
+ assert.deepEqual(inputCapabilities({...base,reportedContextWindow:undefined,reportedContexts:[200000,400000]}),{images:false,contextWindow:400000,contextLength:400000});
+ assert.deepEqual(inputCapabilities({...base,reportedContextWindow:undefined,reportedContexts:[]}),{images:false,contextWindow:DEFAULT_CONTEXT_WINDOW,contextLength:DEFAULT_CONTEXT_WINDOW});
+ assert.deepEqual(inputCapabilities(undefined),{images:false,contextWindow:DEFAULT_CONTEXT_WINDOW,contextLength:DEFAULT_CONTEXT_WINDOW});
+ for(const bad of [-1,0,4095,100000001,NaN,'200000',null]){
+  assert.deepEqual(inputCapabilities({...base,reportedContextWindow:bad,reportedContexts:[]}),{images:false,contextWindow:DEFAULT_CONTEXT_WINDOW,contextLength:DEFAULT_CONTEXT_WINDOW});
+ }
 });
 test('startup declarations expose reviewed maxima, but unavailable accounts cannot dispatch them',async()=>{
  let reads=0;const p=await createQoderProvider({authMode:'qodercli',getCredential:async()=>{reads++;},piAI:{ ...transcript,createProvider:p=>p,lazyStream:(_m,fn)=>fn()}});
@@ -36,9 +54,14 @@ test('startup declarations expose reviewed maxima, but unavailable accounts cann
  for(const id of EXPANDED_INPUT_MODEL_IDS){const declared=p.models.find(m=>m.id===id);assert.equal(declared.contextWindow,272000);assert.deepEqual(declared.input,['text','image']);await assert.rejects(p.api.streamSimple(declared,{messages:[{role:'user',content:[image]}]},{}),/catalog_refresh_required/);}
  assert.equal(reads,0);
 });
-test('malformed/absent selector declarations do not enable extra capacity',()=>{
- for(const c of [undefined,null,[],{'400K':{token_count:'400000'}},{'400K':{token_count:1000000}},{'1M':{token_count:1000000}}])assert.equal(parseCatalog({assistant:[{...raw('ultimate'),context_config:c}]})[0].contextWindow,32000);
- for(const patch of [{enable:false},{format:'unknown'}])assert.equal(parseCatalog({assistant:[{...raw('ultimate'),...patch}]})[0].contextWindow,32000);
+test('malformed/absent selector declarations do not enable expanded mode, and disabled/unsupported entries cannot grant extra capacity',()=>{
+ for(const c of [undefined,null,[],{'400K':{token_count:'400000'}},{'400K':{token_count:1000000}},{'1M':{token_count:1000000}}]){
+  assert.equal(parseCatalog({assistant:[{...raw('kmodel_latest'),context_config:c}]})[0].contextWindow,180000);
+ }
+ for(const c of [undefined,null,[],{'400K':{token_count:'400000'}},{'400K':{token_count:1000000}}]){
+  assert.equal(parseCatalog({assistant:[{...raw('ultimate'),max_input_tokens:undefined,context_config:c}]})[0].contextWindow,DEFAULT_CONTEXT_WINDOW);
+ }
+ for(const patch of [{enable:false},{format:'unknown'}])assert.equal(parseCatalog({assistant:[{...raw('ultimate'),...patch}]})[0].contextWindow,DEFAULT_CONTEXT_WINDOW);
 });
 test('invalid images, remote URLs, unknown aliases, higher selectors and role overrides fail before auth',async()=>{
  const h=await harness('ultimate');

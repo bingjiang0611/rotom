@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { findPackageJSON } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { QoderError } from './auth.mjs';
-import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, VERIFIED_THINKING_LEVELS, EXPANDED_INPUT_MODEL_IDS, inputCapabilities } from './transport.mjs';
+import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, VERIFIED_THINKING_LEVELS, EXPANDED_INPUT_MODEL_IDS, DEFAULT_CONTEXT_WINDOW, inputCapabilities } from './transport.mjs';
 
 // What this provider declares before any catalog exists: the two offline baseline
 // identities, the reviewed thinking levels, and the native output-budget probe. It
@@ -20,7 +20,7 @@ export const MODEL = {
   reasoning: false, input: ['text'],
   // Managed input window; zero means no declared output maximum in Pi.
   // The service owns the default output budget, not a guessed adapter cap.
-  contextWindow: 32000, maxTokens: 0,
+  contextWindow: DEFAULT_CONTEXT_WINDOW, maxTokens: 0,
   // Pi requires numeric prices. These placeholders are NOT zero-cost evidence.
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, supportsStrictMode: false, maxTokensField: 'max_tokens' },
@@ -42,7 +42,7 @@ export function controlsFor(entry, declared = false) {
 export const thinkingMap = levels => Object.freeze(Object.fromEntries(THINKING_LEVELS.map(l => [l, levels.includes(l) ? l === 'off' ? 'none' : l : null])));
 export function catalogModel(entry, declared = false) {
   const declaredExpanded = declared && EXPANDED_INPUT_MODEL_IDS.includes(entry.id);
-  const { id, name, contextWindow = declaredExpanded ? 272000 : 32000 } = entry, reasoning = REASONING_MODEL_IDS.includes(id), controls = controlsFor(entry, declared);
+  const { id, name, contextWindow = declaredExpanded ? 272000 : DEFAULT_CONTEXT_WINDOW } = entry, reasoning = REASONING_MODEL_IDS.includes(id), controls = controlsFor(entry, declared);
   return Object.freeze({ ...MODEL, id, name: `Qoder ${name}`, contextWindow, reasoning, input: Object.freeze(declaredExpanded || inputCapabilities(entry).images ? ['text', 'image'] : ['text']),
     ...(reasoning ? { thinkingLevelMap: controls ? thinkingMap(controls.levels) : { off: null, minimal: null, low: null, medium: 'enabled', high: null, xhigh: null, max: null } } : {}),
     ...(controls ? { compat: { ...MODEL.compat, supportsReasoningEffort: true } } : {}),

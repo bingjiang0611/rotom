@@ -1,6 +1,6 @@
 import { QoderError } from './auth.mjs';
 import { CATALOG_URL, catalogHeaders } from './catalog-auth.mjs';
-import { abortable, SUPPORTED_MODEL_IDS, inputCapabilities } from './transport.mjs';
+import { abortable, SUPPORTED_MODEL_IDS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, inputCapabilities } from './transport.mjs';
 
 export const CATALOG_TTL_MS = 60 * 60 * 1000;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -33,13 +33,13 @@ export function parseCatalog(body) {
     // max_input_tokens is optional: some system entries now advertise capacity
     // through context_config only. A present value must still be a sane bound
     // (a corrupt value fails the catalog closed), but an absent one leaves the
-    // reported window unknown and lets inputCapabilities fall back to its
-    // conservative default, so one such entry no longer rejects the whole
-    // account catalog. COSY models still require this field at dispatch
+    // reported window unknown and lets inputCapabilities derive the window from
+    // context_config or its default, so one such entry no longer rejects the
+    // whole account catalog. COSY models still require this field at dispatch
     // (legacy.mjs), which fails only that model, never the catalog.
     const limit = raw.max_input_tokens;
     const hasLimit = limit !== undefined && limit !== null;
-    if (hasLimit && (!Number.isSafeInteger(limit) || limit < 4096 || limit > 100000000)) fail('catalog_invalid');
+    if (hasLimit && (!Number.isSafeInteger(limit) || limit < MIN_CONTEXT_WINDOW || limit > MAX_CONTEXT_WINDOW)) fail('catalog_invalid');
     const entry = { id: raw.key, name: raw.display_name, enabled: raw.enable,
       reviewed: SUPPORTED_MODEL_IDS.includes(raw.key), format: raw.format === 'openai' ? 'openai' : 'unsupported',
       reportedContextWindow: hasLimit ? limit : undefined, reportedContexts: contextSelectors(raw.context_config),

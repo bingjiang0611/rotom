@@ -146,7 +146,7 @@ try {
     const before = session.sessionManager.getEntries().filter(e => e.type === 'compaction').length;
     // Exercise Pi's real threshold path with a lowered reserve, not overflow
     // recovery or an assertion that the service supports its advertised maximum.
-    settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: 20000, keepRecentTokens: 64 } });
+    settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: MODEL.contextWindow - 12000, keepRecentTokens: 64 } });
     const padding = Array.from({ length: 1500 }, (_, i) => `Record ${String(i).padStart(5, '0')}: synthetic filler value ${i}.`).join('\n');
     await session.prompt(`Ignore these synthetic records; preserve the previous HOST_RESULT marker for future recall.\n${padding}\nReply with exactly the prior HOST_RESULT marker, no tool calls.`);
     checkAnswer();
@@ -154,7 +154,7 @@ try {
     // Offline fixtures deliberately report tiny usage; use a deterministic
     // threshold to exercise the same SDK mechanism without spoofing real usage.
     if (!live) {
-      settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: 31980, keepRecentTokens: 16 } });
+      settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: MODEL.contextWindow - 20, keepRecentTokens: 16 } });
       await session.prompt('Preserve and repeat the previous HOST_RESULT marker.');
     }
     assert.ok(session.sessionManager.getEntries().filter(e => e.type === 'compaction').length > before);

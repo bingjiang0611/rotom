@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {legacyBody,legacyHeaders,LEGACY_URL,LEGACY_MODEL_IDS} from './legacy.mjs';
 import {createQoderFetch,normalizeSSE,CHAT_URL} from './transport.mjs';
-const entry={id:'dfmodel',name:'Flash',format:'openai',enabled:true,reviewed:true,reportedContextWindow:1000000,contextWindow:32000,reportedImages:true,reportedReasoning:true};
+const entry={id:'dfmodel',name:'Flash',format:'openai',enabled:true,reviewed:true,reportedContextWindow:1000000,contextWindow:200000,reportedImages:true,reportedReasoning:true};
 const credential={accessToken:'PRIVATE_TOKEN',uid:'fixture',machineId:'fixture-machine'};
 const payload=()=>({model:'dfmodel',stream:true,messages:[{role:'system',content:'synthetic system'},{role:'user',content:'synthetic input'}],max_tokens:32});
 const frame=data=>'data: '+JSON.stringify({statusCodeValue:200,body:typeof data==='string'?data:JSON.stringify(data)})+'\n\n';
@@ -18,11 +18,30 @@ test('legacy body preserves messages/tools/reasoning and fixes conservative scop
   const p=payload();p.messages.push({role:'assistant',content:'',reasoning_content:'plain fixture',tool_calls:[{id:'call',type:'function',function:{name:'probe',arguments:'{}'}}]},{role:'tool',tool_call_id:'call',content:'result'});p.tools=[{type:'function',function:{name:'probe'}}];
   const body=decode(legacyBody(p,entry,'request','session'));
   assert.equal(body.system,'synthetic system');assert.deepEqual(body.messages,p.messages);assert.deepEqual(body.tools,p.tools);
-  assert.equal(body.session_id,'session');assert.equal(body.request_id,'request');assert.equal(body.is_retry,false);assert.equal(body.model_config.api_key,'');assert.equal(body.model_config.url,'');assert.equal(body.parameters.reasoning_effort,'high');assert.equal(body.parameters.context_length,32000);assert.equal(body.parameters.max_tokens,32);
+  assert.equal(body.session_id,'session');assert.equal(body.request_id,'request');assert.equal(body.is_retry,false);assert.equal(body.model_config.api_key,'');assert.equal(body.model_config.url,'');assert.equal(body.parameters.reasoning_effort,'high');assert.equal(body.parameters.context_length,200000);assert.equal(body.parameters.max_tokens,32);
   assert.equal(body.chat_context.extra.context.length,0);assert.equal(body.business,undefined);
   p.messages[2].content=null;const normalized=decode(legacyBody(p,entry,'request','session'));assert.equal(normalized.messages[2].content,'');assert.equal(normalized.messages[2].reasoning_content,'plain fixture');assert.deepEqual(normalized.messages[2].tool_calls,p.messages[2].tool_calls);
   assert.throws(()=>legacyBody({...p,unknown_override:true},entry,'a','b'),/legacy_request_field_unsupported/);
   assert.throws(()=>legacyBody(p,{...entry,reviewed:false},'a','b'),/legacy_model_metadata_required/);
+});
+test('legacy body preserves catalog contextLength above 32K and rejects invalid or exceeding values',()=>{
+  for(const limit of [128000,200000,256000,400000,1000000]){
+    const body=decode(legacyBody(payload(),{...entry,reportedContextWindow:limit,contextWindow:limit},'r','s'));
+    assert.equal(body.parameters.context_length,limit);
+    const viaInput=decode(legacyBody(payload(),{...entry,reportedContextWindow:limit,contextWindow:limit},'r','s',undefined,{images:false,contextLength:limit}));
+    assert.equal(viaInput.parameters.context_length,limit);
+  }
+  // Expanded selector above base max_input_tokens is allowed when declared in reportedContexts.
+  const expanded=decode(legacyBody(payload(),{...entry,reportedContextWindow:180000,reportedContexts:[400000],contextWindow:272000},'r','s',undefined,{images:true,contextLength:400000}));
+  assert.equal(expanded.parameters.context_length,400000);
+  // Invalid, negative, sub-minimum, non-integer, out-of-range, or exceeding catalog context lengths fail closed.
+  for(const bad of [-1,0,4095,100000001,NaN,'200000',undefined]){
+    assert.throws(()=>legacyBody(payload(),{...entry,contextWindow:bad},'r','s'),/legacy_model_metadata_required/);
+  }
+  assert.throws(()=>legacyBody(payload(),{...entry,reportedContextWindow:200000,contextWindow:200000},'r','s',undefined,{images:false,contextLength:400000}),/legacy_model_metadata_required/);
+  for(const badReported of [-1,0,4095,100000001,NaN,'200000']){
+    assert.throws(()=>legacyBody(payload(),{...entry,reportedContextWindow:badReported,contextWindow:128000},'r','s'),/legacy_model_metadata_required/);
+  }
 });
 test('COSY transport omits the default budget and accepts explicit output above 4096',async()=>{
   for(const maxTokens of [undefined,16384]){
