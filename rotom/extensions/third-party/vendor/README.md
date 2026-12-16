@@ -1,11 +1,13 @@
 # Locked Subagent distribution
 
-The default product selects **`pi-subagents@0.52.1-rotom.16`**, independently maintained in the repository's `packages/rotom-subagents/`. New builds consume its reviewed archive, not installed source or a patch stack. This is a Subagent fork, not a Pi fork.
+The default product selects **`pi-subagents@0.52.1-rotom.17`**, independently maintained in the repository's `packages/rotom-subagents/`. New builds consume its reviewed archive, not installed source or a patch stack. This is a Subagent fork, not a Pi fork.
 
-- Archive: `pi-subagents-0.52.1-rotom.16.tgz`
-- SHA256: `adc74e3cd727a4bdfe7d06433381c83c5d8e492d67d8baab7e19f82ea3fdbe18`
-- SHA512 SRI: `sha512-C8idlAMdxwyTcZjR7OJKqz80Qqi/Cy5hcMnCCU5ISWcoGvgJ4DmVsrpr90/3orCW2K4LYqHHyougaEAYIzpgGQ==`
-- Source digest: `72cb463cf9b7a3cc3bf419049a757138791068df947848ce1ee727ec045b3e3e`
+- Archive: `pi-subagents-0.52.1-rotom.17.tgz`
+- SHA256: `70ab2e6d828549c5dab4408f44299a8eaa1487dc83e90dd274073f43922bb488`
+- SHA512 SRI: `sha512-Y05pQVhxPk9aA3fhKBqI8Fp+zABwiArSd4WGMB2eYAxE4TmcAmtlWlBkDfjwiCB4cjbRhnm3RhTU4kL87HDOfA==`
+- Source digest: `154581fa2820676a2442144b60f2e9f3152675fc3afa2ebe52b5cd0cc2bcab98`
+
+`.rotom.17` adds the host task protocol v1 and session liveness.
 
 `.rotom.16` surfaces wall-clock time limits and remaining time in parent status/list/wait outputs, adds a static child time-budget prompt line, and schedules a one-shot 80% soft wrap-up steer (`>=60s`, cleaned up on exit/abort). `.rotom.15` blocks `share` (GitHub Gist upload) and `sessionDir` on the product surface, makes the builtin `scout` read-only with no default output file, bounds completion notices at 8 KB with the full text in a private store file kept for seven days, and shortens blocking `subagent_wait` to a 10-minute default and 15-minute cap. `.rotom.14` loads the product browser extension for children that request browser tools. `.rotom.12` extends store device-topology checks across restarts to all POSIX platforms.
 

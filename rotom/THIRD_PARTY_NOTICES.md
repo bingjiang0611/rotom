@@ -12,7 +12,7 @@ rotom 的根产品许可证尚未确定（当前 `UNLICENSED`）；此状态不�
 | `@narumitw/pi-goal` | `0.54.4-rotom.12` | MIT | Independently maintained fork (`packages/rotom-goal/`), included from its integrity-pinned vendor archive |
 | `pi-background` (Copyright (c) 2026 Thomas van Dongen) | `0.4.8-rotom.4` | MIT | Maintained import (`packages/rotom-background/`), included from its integrity-pinned vendor archive |
 | `pi-context-view` | `0.8.3` | MIT | Included unmodified under `extensions/third-party/node_modules/` |
-| `pi-subagents` | `0.52.1-rotom.16` | MIT | Independently maintained Subagent source, included from its integrity-pinned vendor archive |
+| `pi-subagents` | `0.52.1-rotom.17` | MIT | Independently maintained Subagent source, included from its integrity-pinned vendor archive |
 | `sol-pi` (SoL-Pi, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES) | `0.1.1-rotom.8` | MIT | Maintained import (`packages/rotom-sol-pi/`), included from its integrity-pinned vendor archive |
 
 Each included extension retains its original `LICENSE` and package metadata; transitive dependency notices remain in their installed package directories. The modified Subagent, Computer Use, Goal, SoL-Pi and Background archives' origin and scope are documented in `extensions/third-party/vendor/README.md` and each fork's `package/UPSTREAM.md`. Shipping the complete dependency does not enable its unselected tools, templates, or skills.
