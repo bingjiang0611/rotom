@@ -42,6 +42,13 @@ import { registerSlashSubagentBridge } from "../slash/slash-bridge.ts";
 import { createNativeSupervisorChannel } from "../intercom/native-supervisor-channel.ts";
 import { registerHerdrStatusBridge, type HerdrStatusRun } from "../integrations/herdr-status.ts";
 import { registerSubagentRpcBridge } from "./rpc.ts";
+import { createSessionLivenessLease, createContinuationTracker } from "../runs/background/session-liveness.ts";
+import {
+	DeliveryLedger,
+	SUBAGENT_RPC_DELIVERY_EVENT,
+	createSessionRevisions,
+} from "../runs/background/delivery-ledger.ts";
+import { TASK_SNAPSHOT_MAX_DELIVERIES } from "../runs/background/task-snapshot.ts";
 import { clearSlashSnapshots, getSlashRenderableSnapshot, resolveSlashMessageDetails, restoreSlashFinalSnapshots, type SlashMessageDetails } from "../slash/slash-live-state.ts";
 import { inspectSubagentStatus } from "../runs/background/run-status.ts";
 import { resolveWaitToolConfig } from "../runs/background/subagent-wait.ts";
@@ -418,6 +425,17 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 	}, 30_000);
 	resultIndexCleanupTimer.unref?.();
 
+	// Delivery metadata and liveness bookkeeping are process-local. Neither
+	// requires a host: without a community liveness registry the lease is inert.
+	const revisions = createSessionRevisions();
+	const continuations = createContinuationTracker();
+	const deliveryLedger = new DeliveryLedger({
+		resultsDir: DIRS.results,
+		revisions,
+		emit: (record) => pi.events.emit(SUBAGENT_RPC_DELIVERY_EVENT, record),
+		onError: (error) => console.error("Failed to record subagent delivery metadata:", error),
+	});
+
 	const state: SubagentState = {
 		baseCwd: "",
 		currentSessionId: null,
@@ -457,7 +475,10 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 	const supervisorChannel = createNativeSupervisorChannel(pi, state);
 	const waitSubscriptionManager = createWaitSubscriptionManager(pi, state);
 	const mainWatchdog = registerMainWatchdog(pi);
-	const completionNotifier = registerSubagentNotify(pi, state, { batchConfig: config.completionBatch });
+	const completionNotifier = registerSubagentNotify(pi, state, {
+		batchConfig: config.completionBatch,
+		onContinuationPromised: () => continuations.promise(),
+	});
 	const fleetStatus = fleetViewEnabled
 		? new SubagentFleetStatus(state, async (itemKey) => {
 			const ctx = state.lastUiContext;
@@ -484,10 +505,23 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 			notifier: completionNotifier,
 			hasDeliveryDemand: hasResultDeliveryDemand,
 			deliverIntercomResults: config.intercomBridge?.resultDelivery === true,
+			deliveries: deliveryLedger,
 		},
 	);
 	const { startResultWatcher, primeExistingResults, stopResultWatcher } = resultWatcher;
 	refreshResultDelivery = resultWatcher.refreshResultDelivery;
+	const liveness = createSessionLivenessLease({
+		// Synchronous and in-memory only: running work, an undelivered result,
+		// a held notification batch, or a promised turn that has not started.
+		signals: {
+			isActive: () => hasResultDeliveryDemand()
+				|| resultWatcher.hasPendingResults()
+				|| completionNotifier.hasPendingWork()
+				|| continuations.pending()
+				|| (state.currentSessionId ? deliveryLedger.pendingCount(state.currentSessionId) > 0 : false),
+		},
+		onError: (error) => console.error("Failed to update subagent session liveness:", error),
+	});
 	const asyncRetentionAbort = new AbortController();
 	const asyncRetentionTimer = setTimeout(async () => {
 		try {
@@ -610,6 +644,8 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 		getContext: () => state.lastUiContext,
 		execute: (id, params, signal, onUpdate, ctx) => executor.executePublic(id, params, signal, onUpdate, ctx),
 		state,
+		revisions,
+		deliveries: (sessionId) => deliveryLedger.list(sessionId, TASK_SNAPSHOT_MAX_DELIVERIES),
 	});
 
 
@@ -843,8 +879,11 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 			clearTimeout(resultIndexCleanupTimer);
 			clearTimeout(asyncRetentionTimer);
 			asyncRetentionAbort.abort();
+			liveness.release();
+			continuations.clear();
 			stopResultWatcher();
 			completionNotifier.dispose();
+			deliveryLedger.close();
 			mainWatchdog.dispose();
 			supervisorChannel.dispose();
 			waitSubscriptionManager.dispose();
@@ -915,6 +954,8 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 	};
 
 	pi.on("agent_start", () => {
+		// A promised native turn started; it is no longer a delivery gap.
+		continuations.started();
 		resumeWidgetsAfterCompaction();
 		herdrStatusBridge.agentStarted();
 	});
@@ -944,6 +985,10 @@ export default function registerSubagentExtension(pi: ExtensionAPI, options: { s
 		installRuntime(ctx);
 		const recovering = event.reason === "startup" || event.reason === "reload" || event.reason === "resume";
 		resetSessionState(ctx, recovering);
+		liveness.update({
+			sessionId: ctx.sessionManager.getSessionId() ?? state.currentSessionId ?? "",
+			...(ctx.sessionManager.getSessionFile() ? { sessionFile: ctx.sessionManager.getSessionFile()! } : {}),
+		});
 		herdrStatusBridge.sessionStarted({
 			hasUI: ctx.hasUI === true,
 			runs: activeHerdrRuns(),

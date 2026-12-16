@@ -73,6 +73,11 @@ export interface InspectDeps {
 	resultsDir?: string;
 	kill?: (pid: number, signal?: NodeJS.Signals | 0) => boolean;
 	now?: () => number;
+	/**
+	 * True for RPC snapshot/inspect reads: never reconciles stale runs, rewrites
+	 * status files, kills processes or deletes expired replay/archive records.
+	 */
+	readOnly?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -230,7 +235,7 @@ function readSessionBackedOutput(sessionPath: string, trustedRoots: string[]): {
 	return { output: parts.map((part) => part.text).join("\n") };
 }
 
-function readResultOutput(resultsDir: string, sessionId: string, runId: string, stepIndex: number | undefined, trustedRoots: string[], stepAgent: string | undefined, now: () => number): { output?: string; errorText?: string } {
+function readResultOutput(resultsDir: string, sessionId: string, runId: string, stepIndex: number | undefined, trustedRoots: string[], stepAgent: string | undefined, now: () => number, readOnly = false): { output?: string; errorText?: string } {
 	const resultPath = resultPayloadPathForSessionRun(resultsDir, sessionId, runId);
 	if (resultPath) return resultOutput(JSON.parse(fs.readFileSync(resultPath, "utf-8")) as unknown, stepIndex);
 	// Read the raw record first: readCompletionReplay best-effort deletes
@@ -244,7 +249,7 @@ function readResultOutput(resultsDir: string, sessionId: string, runId: string, 
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
 	const nowMs = now();
-	const replay = readCompletionReplay(resultsDir, runId, { sessionId, now: nowMs });
+	const replay = readCompletionReplay(resultsDir, runId, { sessionId, now: nowMs, repair: !readOnly });
 	if (!replay) {
 		// readCompletionReplay also returns undefined for absent, expired, foreign,
 		// and unknown-version records. A current-version, unexpired record for this
@@ -341,14 +346,17 @@ export function buildInspectReply(request: InspectRequest, deps: InspectDeps = {
 	try {
 		let asyncDir: string;
 		let status: AsyncStatus | null;
+		const readOnly = deps.readOnly === true;
 		if (resolved.kind === "nested") {
-			reconcileNestedAsyncDescendants(resolved.match.route, { resultsDir, kill: deps.kill, now: deps.now });
+			if (!readOnly) reconcileNestedAsyncDescendants(resolved.match.route, { resultsDir, kill: deps.kill, now: deps.now });
 			asyncDir = resolved.match.run.asyncDir ?? "";
 			status = asyncDir ? readStatus(asyncDir) : null;
 		} else {
 			if (!resolved.location.asyncDir) return errorReply(request, "stale", `Async run '${request.asyncId}' has no remaining artifacts.`);
 			asyncDir = resolved.location.asyncDir;
-			status = reconcileAsyncRun(asyncDir, { resultsDir, kill: deps.kill, now: deps.now }).status ?? readStatus(asyncDir);
+			status = readOnly
+				? readStatus(asyncDir)
+				: reconcileAsyncRun(asyncDir, { resultsDir, kill: deps.kill, now: deps.now }).status ?? readStatus(asyncDir);
 		}
 		if (!status) return errorReply(request, "stale", `Async run '${request.asyncId}' artifacts are no longer available.`);
 		if (status.sessionId !== currentSessionId) {
@@ -363,7 +371,7 @@ export function buildInspectReply(request: InspectRequest, deps: InspectDeps = {
 			if (node.status.sessionId !== currentSessionId) {
 				return errorReply(request, "foreign_session", "Inspection is only available for async runs owned by the current session.");
 			}
-			reconcileAsyncRun(node.asyncDir, { resultsDir, kill: deps.kill, now: deps.now });
+			if (!readOnly) reconcileAsyncRun(node.asyncDir, { resultsDir, kill: deps.kill, now: deps.now });
 			node.status = readStatus(node.asyncDir) ?? node.status;
 		}
 
@@ -393,7 +401,7 @@ export function buildInspectReply(request: InspectRequest, deps: InspectDeps = {
 			}
 		}
 
-		const result = readResultOutput(resultsDir, currentSessionId, node.status.runId, node.stepIndex, trustedRoots, step?.agent, deps.now ?? Date.now);
+		const result = readResultOutput(resultsDir, currentSessionId, node.status.runId, node.stepIndex, trustedRoots, step?.agent, deps.now ?? Date.now, readOnly);
 		const failedText = step?.error ?? node.status.error;
 		if (result.output === undefined && result.errorText === undefined && failedText !== undefined) {
 			return errorReply(request, "internal", "Inspection could not read the async run artifacts.");

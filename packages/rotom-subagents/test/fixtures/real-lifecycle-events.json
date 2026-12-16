@@ -1,0 +1,82 @@
+{
+  "note": "Captured 2026-12-16 from isolated Scry+Pi runs on mac3 (Scry app E2E dir). Task text, prompts and paths are removed; run ids are random UUIDs and carry no content. The first eight are the sessions confirmed by the user; the ninth is a later `sleep 12` run in the same directory.",
+  "source": {
+    "rotom": "a9589068a138071a7f00c8c522af673e30d679bb",
+    "scry": "75ed9d013",
+    "harness": "pi --no-extensions --extension wt-pi-provider/packages/rotom-subagents/index.ts"
+  },
+  "runs": [
+    {
+      "sessionStartedAt": "2026-12-16T06:24:51.794Z",
+      "runId": "6b6336e4-23d2-4f31-882a-c21b9e0f4ad2",
+      "launchedAt": "2026-12-16T06:25:17.713Z",
+      "notifiedAt": "2026-12-16T06:26:13.110Z",
+      "repliedAt": "2026-12-16T06:26:15.032Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:28:59.130Z",
+      "runId": "326df001-4e57-453c-82ad-127ce41f06e4",
+      "launchedAt": "2026-12-16T06:29:02.456Z",
+      "notifiedAt": "2026-12-16T06:29:38.638Z",
+      "repliedAt": "2026-12-16T06:29:40.923Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:32:40.401Z",
+      "runId": "5903f33d-160b-4b79-9519-871476e82001",
+      "launchedAt": "2026-12-16T06:32:45.025Z",
+      "notifiedAt": "2026-12-16T06:33:09.208Z",
+      "repliedAt": "2026-12-16T06:33:10.370Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:36:18.936Z",
+      "runId": "79a72563-4a57-4b80-bd47-ebf8ddf5cdd2",
+      "launchedAt": "2026-12-16T06:36:23.477Z",
+      "notifiedAt": "2026-12-16T06:36:47.657Z",
+      "repliedAt": "2026-12-16T06:36:49.579Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:38:43.249Z",
+      "runId": "1d86d87b-6da7-4bab-a52d-01900be047b2",
+      "launchedAt": "2026-12-16T06:38:47.261Z",
+      "notifiedAt": "2026-12-16T06:39:07.514Z",
+      "repliedAt": "2026-12-16T06:39:09.213Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:41:30.773Z",
+      "runId": "440e9b8c-e94f-4a86-b3f3-e89eba175c13",
+      "launchedAt": "2026-12-16T06:41:34.835Z",
+      "notifiedAt": "2026-12-16T06:41:53.005Z",
+      "repliedAt": "2026-12-16T06:41:54.982Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:43:45.421Z",
+      "runId": "a3ab8694-aaee-4bea-ad8f-64258b7b95b0",
+      "launchedAt": "2026-12-16T06:43:49.428Z",
+      "notifiedAt": "2026-12-16T06:44:07.604Z",
+      "repliedAt": "2026-12-16T06:44:09.456Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T06:45:42.617Z",
+      "runId": "eefb4b5c-1069-42a6-b595-64232de3132a",
+      "launchedAt": "2026-12-16T06:45:46.879Z",
+      "notifiedAt": "2026-12-16T06:46:08.057Z",
+      "repliedAt": "2026-12-16T06:46:09.969Z",
+      "exitCode": 0
+    },
+    {
+      "sessionStartedAt": "2026-12-16T09:30:36.835Z",
+      "runId": "9286c019-001e-4189-968a-23cd6969125d",
+      "launchedAt": "2026-12-16T09:30:41.088Z",
+      "notifiedAt": "2026-12-16T09:31:01.354Z",
+      "repliedAt": "2026-12-16T09:31:03.601Z",
+      "exitCode": 0
+    }
+  ]
+}
