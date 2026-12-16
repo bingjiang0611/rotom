@@ -24,6 +24,8 @@ import { resolveWatchPath } from "../../shared/utils.ts";
 import { recordWaitCompletion } from "./wait-completions.ts";
 import { promotePendingResultFile, removeResultIndex, resultCandidateFilesForSession, resultPayloadPathForIndexedRun, resultPayloadPathForSessionRun, writeAsyncResultFile, writeResultIndexForData } from "./result-files.ts";
 import type { CompletionNotifier, CompletionNotification } from "./notify.ts";
+import { deliveryAttemptId, type DeliveryMember, type DeliveryRecord } from "./delivery-ledger.ts";
+import { readStatus } from "../../shared/utils.ts";
 
 const WATCHER_RESTART_DELAY_MS = 3000;
 const POLL_INTERVAL_MS = 3000;
@@ -57,6 +59,8 @@ type ResultWatcherDeps = {
 	/** Returns true while a durable completion source needs periodic delivery checks. */
 	hasDeliveryDemand?: () => boolean;
 	platform?: NodeJS.Platform;
+	/** Delivery-record sink. Metadata only; never carries result text. */
+	deliveries?: Pick<import("./delivery-ledger.ts").DeliveryLedger, "begin" | "accept" | "fail" | "acceptExisting" | "pendingCount">;
 };
 
 type ResultFileChild = {
@@ -195,6 +199,8 @@ export function createResultWatcher(
 	startResultWatcher: () => void;
 	primeExistingResults: (options?: { triggerTurn?: boolean }) => void;
 	refreshResultDelivery: () => void;
+	/** True while a result file is scheduled or being processed for delivery. */
+	hasPendingResults: () => boolean;
 	stopResultWatcher: () => void;
 } {
 	const fsApi = deps.fs ?? fs;
@@ -202,6 +208,7 @@ export function createResultWatcher(
 	const notifier = deps.notifier ?? { deliver: async () => true };
 	const parseResult = deps.parseResult ?? ((raw: string) => JSON.parse(raw) as ResultFileData);
 	const deliverIntercomResults = deps.deliverIntercomResults !== false;
+	const deliveryRecords = deps.deliveries;
 	const pendingTriggerTurn = new Map<string, boolean>();
 	const processing = new Set<string>();
 	const identityCache = new Map<string, { signature: string; identity: ResultFileIdentity }>();
@@ -212,13 +219,26 @@ export function createResultWatcher(
 	// and revoked before the watcher, queues, or callbacks are torn down.
 	let activeSessionId: string | null = null;
 
-	const ownsCompletion = (sessionId: string, completionOwnerId: unknown, epoch: number) => {
+		const ownsCompletion = (sessionId: string, completionOwnerId: unknown, epoch: number) => {
 		if (!deliveryActive || epoch !== deliveryEpoch) return false;
 		if (!activeSessionId && state.currentSessionId) activeSessionId = state.currentSessionId;
 		return activeSessionId === sessionId
 			&& state.currentSessionId === sessionId
 			&& typeof completionOwnerId === "string"
 			&& completionOwnerId === state.completionOwnerId;
+	};
+
+	/** Attempt identity comes from durable run evidence, never from ordering. */
+	const deliveryMembersFor = (sessionId: string, runId: string, asyncDir: unknown): DeliveryMember[] => {
+		let startedAt: number | undefined;
+		if (typeof asyncDir === "string" && asyncDir.length > 0 && path.isAbsolute(asyncDir)) {
+			try {
+				startedAt = readStatus(asyncDir)?.startedAt;
+			} catch {
+				startedAt = undefined;
+			}
+		}
+		return [{ runId, attemptId: deliveryAttemptId(sessionId, runId, startedAt) }];
 	};
 
 	const scheduleResult = (file: string, triggerTurn: boolean, delayMs = 0) => {
@@ -335,6 +355,7 @@ export function createResultWatcher(
 		}
 		processing.add(file);
 		let rereadReplacedPayload = false;
+		let delivery: DeliveryRecord | undefined;
 		let resultPath = publicResultPath(file);
 		const readPublicResultIdentity = (): PublicResultIdentity | undefined => {
 			if (!publicResultFileExists(file)) return undefined;
@@ -390,6 +411,7 @@ export function createResultWatcher(
 			const completionOwnerId = data.completionOwnerId;
 			const runId = data.runId ?? data.id ?? file.replace(/\.json$/i, "");
 			const toolCallId = typeof data.toolCallId === "string" ? data.toolCallId : undefined;
+			const deliveryMembers = deliveryMembersFor(sessionId, runId, data.asyncDir);
 			let observerSucceeded = true;
 			try {
 				deps.observeCompletion?.({ ...data, runId });
@@ -429,6 +451,7 @@ export function createResultWatcher(
 				}
 				if (!ownsCompletion(sessionId, completionOwnerId, epoch)) return;
 				if (markReplacedPayload()) return;
+				deliveryRecords?.acceptExisting(sessionId, deliveryMembers, "native");
 				if (!removeDeliveredResult(file, sessionId, runId, toolCallId)) scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
 				return;
 			}
@@ -485,11 +508,13 @@ export function createResultWatcher(
 				}
 				if (!ownsCompletion(sessionId, completionOwnerId, epoch)) return;
 				if (markReplacedPayload()) return;
+				deliveryRecords?.acceptExisting(sessionId, deliveryMembers, "native");
 				if (!removeDeliveredResult(file, sessionId, runId, toolCallId)) scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
 				return;
 			}
 
 			const intercomTarget = data.intercomTarget?.trim();
+			delivery = deliveryRecords?.begin(sessionId, deliveryMembers, "native");
 			let intercomDelivered = false;
 			if (deliverIntercomResults && intercomTarget && triggerTurn) {
 				const mode = data.mode === "single" || data.mode === "parallel" || data.mode === "chain" || data.mode === "workflow"
@@ -534,6 +559,7 @@ export function createResultWatcher(
 				scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
 				return;
 			}
+			if (delivery) deliveryRecords?.accept(delivery, { owner: intercomDelivered ? "intercom" : "native" });
 			if (markReplacedPayload()) return;
 			try {
 				data = markDeliveredNotification(publicResultPath(file), data, runId, Date.now());
@@ -577,7 +603,12 @@ export function createResultWatcher(
 			if (isAccessDenied(error)) {
 				console.error(`Failed to process subagent result file '${resultPath}'; will retry:`, error);
 				scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
-			} else if (!isNotFound(error)) console.error(`Failed to process subagent result file '${resultPath}':`, error);
+			} else if (!isNotFound(error)) {
+				// This file is abandoned instead of retried; the batch is a definite
+				// failure and must stop protecting the session.
+				if (delivery && !rereadReplacedPayload) deliveryRecords?.fail(delivery, "failed");
+				console.error(`Failed to process subagent result file '${resultPath}':`, error);
+			}
 		} finally {
 			processing.delete(file);
 			if (rereadReplacedPayload) scheduleResult(file, triggerTurn);
@@ -744,5 +775,5 @@ export function createResultWatcher(
 		identityCache.clear();
 	};
 
-	return { startResultWatcher, primeExistingResults, stopResultWatcher, refreshResultDelivery: () => { primeExistingResults(); startDemandPolling(); } };
+	return { startResultWatcher, primeExistingResults, stopResultWatcher, hasPendingResults: () => deliveryActive && (processing.size > 0 || pendingTriggerTurn.size > 0), refreshResultDelivery: () => { primeExistingResults(); startDemandPolling(); } };
 }

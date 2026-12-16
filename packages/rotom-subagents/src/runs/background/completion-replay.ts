@@ -208,8 +208,13 @@ export function writeCompletionReplay(input: {
 	return record;
 }
 
-/** Read a current replay record. Unknown fields are ignored and unknown versions are skipped. */
-export function readCompletionReplay(resultsDir: string, runId: string, options: { sessionId?: string; now?: number } = {}): CompletionReplayRecord | undefined {
+/**
+ * Read a current replay record. Unknown fields are ignored and unknown versions
+ * are skipped. `repair: false` makes the read side-effect free for read-only
+ * inspect/snapshot callers: invalid or expired files are left in place.
+ */
+export function readCompletionReplay(resultsDir: string, runId: string, options: { sessionId?: string; now?: number; repair?: boolean } = {}): CompletionReplayRecord | undefined {
+	const repair = options.repair !== false;
 	const replayPath = completionReplayPath(resultsDir, runId);
 	let parsed: CompletionReplayRecord | undefined;
 	try {
@@ -221,14 +226,16 @@ export function readCompletionReplay(resultsDir: string, runId: string, options:
 	if (!parsed) return undefined;
 	const safeRecord = validateReplayRecord(resultsDir, runId, parsed);
 	if (!safeRecord) {
-		removeBestEffort(replayPath);
+		if (repair) removeBestEffort(replayPath);
 		return undefined;
 	}
 	parsed = safeRecord;
 	if (options.sessionId !== undefined && parsed.sessionId !== options.sessionId) return undefined;
 	if (parsed.expiresAt <= (options.now ?? Date.now())) {
-		removeBestEffort(replayPath);
-		removeBestEffort(parsed.archivePath);
+		if (repair) {
+			removeBestEffort(replayPath);
+			removeBestEffort(parsed.archivePath);
+		}
 		return undefined;
 	}
 	return parsed;

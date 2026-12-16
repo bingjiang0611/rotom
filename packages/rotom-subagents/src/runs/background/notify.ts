@@ -84,10 +84,14 @@ export interface RegisterSubagentNotifyOptions {
 	batchConfig?: CompletionBatchConfig;
 	timers?: NotifyTimerApi;
 	now?: () => number;
+	/** A native turn was promised by an accepted notification but has not started. */
+	onContinuationPromised?: () => void;
 }
 
 export interface CompletionNotifier {
 	deliver(result: CompletionNotification): Promise<boolean>;
+	/** True while a notification is batched, in flight, or awaiting acceptance. */
+	hasPendingWork(): boolean;
 	dispose(): void;
 }
 
@@ -362,6 +366,13 @@ export default function registerSubagentNotify(
 			if (accepted) markSeenWithTtl(seen, item.key, now(), ttlMs);
 			item.resolve(accepted);
 		}
+		if (accepted && items.some((item) => item.triggerTurn)) {
+			try {
+				options.onContinuationPromised?.();
+			} catch {
+				// Liveness bookkeeping must not break notification delivery.
+			}
+		}
 	};
 	const emit = (items: PendingCompletion[]) => settle(items, sendCompletion(pi, items));
 	const getBatcher = (result: CompletionNotification) => {
@@ -422,6 +433,14 @@ export default function registerSubagentNotify(
 
 	return {
 		deliver,
+		hasPendingWork() {
+			if (disposed) return false;
+			if (pending.size > 0) return true;
+			for (const batcher of batchers.values()) {
+				if (batcher.pendingCount() > 0) return true;
+			}
+			return false;
+		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;

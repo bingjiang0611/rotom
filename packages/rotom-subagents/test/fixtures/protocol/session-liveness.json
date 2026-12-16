@@ -1,0 +1,14 @@
+{
+  "registryKey": "@agegr/pi-web/session-liveness/v1",
+  "protocolVersion": 1,
+  "provider": {
+    "name": "pi-subagents",
+    "sessionId": "sess-fixture-0001",
+    "hasSessionFile": true
+  },
+  "answers": {
+    "whileActive": true,
+    "afterSettle": false
+  },
+  "released": true
+}

@@ -1,0 +1,9 @@
+{
+  "kind": "pi-subagents.inspect-reply",
+  "version": 1,
+  "requestId": "fixture-request-1",
+  "asyncId": "33333333-3333-4333-8333-333333333333",
+  "status": "complete",
+  "label": "33333333-3333-4333-8333-333333333333",
+  "finalOutput": "Synthetic final output for the fixture."
+}

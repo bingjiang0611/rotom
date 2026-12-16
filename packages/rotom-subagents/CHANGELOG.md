@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- Host-facing task protocol v1: `snapshot` returns a read-only, revisioned view of task state and result-delivery records; `inspect` exposes the existing bounded detail reply without reconciling, repairing or publishing artifacts; hosts can declare per-task `canInspect`/`canStop` instead of guessing. Delivery ownership is tracked in a persisted ledger and announced on `subagents:rpc:v1:delivery`, reusing one `deliveryId` across recovery and never fabricating acceptance. Sanitized fixtures live in `test/fixtures/protocol/` and are checked against the shipped builders.
+- Register with the community session-liveness registry (`@agegr/pi-web/session-liveness/v1`) while this session owns undelivered work, so hosts that evict idle sessions keep it alive. Without a compatible registry Rotom stays inert and standalone.
+
 ## [0.52.1] - 2026-08-20
 
 ### Highlights

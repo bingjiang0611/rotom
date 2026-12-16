@@ -89,6 +89,8 @@ export interface CompletionBatcher<T> {
 	push(item: T): void;
 	/** Emit any held items immediately as a single group. */
 	flush(): void;
+	/** Items held by this batcher that have not been emitted yet. */
+	pendingCount(): number;
 	/** Clear timers and return items that were never emitted. */
 	dispose(): T[];
 }
@@ -109,6 +111,7 @@ export function createCompletionBatcher<T>(options: CompletionBatcherOptions<T>)
 				options.emit([item]);
 			},
 			flush() {},
+			pendingCount() { return 0; },
 			dispose() { return []; },
 		};
 	}
@@ -158,6 +161,7 @@ export function createCompletionBatcher<T>(options: CompletionBatcherOptions<T>)
 			}
 		},
 		flush: emitGroup,
+		pendingCount: () => pending.length,
 		dispose() {
 			clearTimers();
 			const abandoned = pending;

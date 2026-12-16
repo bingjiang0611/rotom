@@ -1,0 +1,29 @@
+{
+  "_comment": "Synthetic. The host reads capabilities from subagents:rpc:v1:ready, not from a version guess.",
+  "version": 1,
+  "capabilities": {
+    "methods": [
+      "ping",
+      "status",
+      "spawn",
+      "steer",
+      "interrupt",
+      "stop",
+      "resume",
+      "snapshot",
+      "inspect"
+    ],
+    "snapshot": {
+      "version": 1
+    },
+    "resultDelivery": {
+      "version": 1
+    },
+    "inspect": {
+      "version": 1
+    },
+    "events": {
+      "delivery": "subagents:rpc:v1:delivery"
+    }
+  }
+}

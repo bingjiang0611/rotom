@@ -21,13 +21,31 @@ import { readStatus } from "../shared/utils.ts";
 import { SubagentParams } from "./schemas.ts";
 import { normalizePublicSubagentExecution } from "./public-execution.ts";
 import { ASYNC_STATUS_SNAPSHOT_KIND, ASYNC_STATUS_SNAPSHOT_VERSION, buildAsyncStatusSnapshotForState } from "../runs/background/async-status-snapshot.ts";
+import {
+	SUBAGENT_RPC_DELIVERY_EVENT,
+	createSessionRevisions,
+	createSnapshotRevisionTracker,
+	type DeliveryRecord,
+	type SessionRevisions,
+	type SnapshotRevisionTracker,
+} from "../runs/background/delivery-ledger.ts";
+import { buildInspectReply } from "../runs/background/inspect-rpc.ts";
+import {
+	TASK_SNAPSHOT_MAX_DELIVERIES,
+	TaskSnapshotError,
+	buildTaskSnapshot,
+} from "../runs/background/task-snapshot.ts";
 
 export const SUBAGENT_RPC_PROTOCOL_VERSION = 1;
 export const SUBAGENT_RPC_REQUEST_EVENT = "subagents:rpc:v1:request";
 export const SUBAGENT_RPC_READY_EVENT = "subagents:rpc:v1:ready";
 export const SUBAGENT_RPC_REPLY_EVENT_PREFIX = "subagents:rpc:v1:reply:";
+/** Independent capability versions; a client degrades only the missing one. */
+export const SUBAGENT_RPC_SNAPSHOT_CAPABILITY_VERSION = 1;
+export const SUBAGENT_RPC_RESULT_DELIVERY_CAPABILITY_VERSION = 1;
+export const SUBAGENT_RPC_INSPECT_CAPABILITY_VERSION = 1;
 
-export const SUBAGENT_RPC_METHODS = ["ping", "status", "spawn", "steer", "interrupt", "stop", "resume"] as const;
+export const SUBAGENT_RPC_METHODS = ["ping", "status", "spawn", "steer", "interrupt", "stop", "resume", "snapshot", "inspect"] as const;
 export type SubagentRpcMethod = typeof SUBAGENT_RPC_METHODS[number];
 
 export interface SubagentRpcRequestEnvelope {
@@ -285,6 +303,10 @@ interface RegisterSubagentRpcBridgeOptions {
 	now?: () => number;
 	/** Native live state, projected into the optional public fleet-status capability. */
 	state?: SubagentState;
+	/** Session revision source shared with the delivery ledger. */
+	revisions?: SessionRevisions;
+	/** Persisted delivery records for the exact session, newest first. */
+	deliveries?: (sessionId: string) => { records: DeliveryRecord[]; complete: boolean };
 }
 
 class SubagentRpcError extends Error {
@@ -383,6 +405,9 @@ function pingData(ctx: ExtensionContext | null) {
 			interrupt: true,
 			stop: true,
 			resume: true,
+			snapshot: { version: SUBAGENT_RPC_SNAPSHOT_CAPABILITY_VERSION },
+			resultDelivery: { version: SUBAGENT_RPC_RESULT_DELIVERY_CAPABILITY_VERSION },
+			inspect: { version: SUBAGENT_RPC_INSPECT_CAPABILITY_VERSION },
 			launchResolvedExtensions: { version: 1, source: "launch-resolved" },
 			runtimeAcknowledgedExtensions: { version: 1, source: "child-runtime", event: "subagent:acknowledge-extension" },
 			processTerminalProof: { version: 1, lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION },
@@ -393,6 +418,7 @@ function pingData(ctx: ExtensionContext | null) {
 			replyPrefix: SUBAGENT_RPC_REPLY_EVENT_PREFIX,
 			asyncComplete: SUBAGENT_ASYNC_COMPLETE_EVENT,
 			processTerminal: SUBAGENT_PROCESS_TERMINAL_EVENT,
+			delivery: SUBAGENT_RPC_DELIVERY_EVENT,
 		},
 		session: sessionData(ctx),
 	};
@@ -526,10 +552,50 @@ function stopAsyncRun(
 	};
 }
 
+function snapshotParams(params: unknown): { id?: string } {
+	if (params === undefined) return {};
+	const input = assertRecordParams(params, "snapshot");
+	const unknown = Object.keys(input).filter((key) => key !== "id");
+	if (unknown.length > 0) {
+		throw new SubagentRpcError("invalid_params", `RPC snapshot does not accept: ${unknown.join(", ")}.`);
+	}
+	if (input.id !== undefined) {
+		if (typeof input.id !== "string" || input.id.length === 0 || input.id.length > 256 || input.id.trim() !== input.id) {
+			throw new SubagentRpcError("invalid_params", "RPC snapshot id must be a non-empty run id without surrounding whitespace.");
+		}
+		return { id: input.id };
+	}
+	return {};
+}
+
+function inspectParams(params: unknown): { id: string; childId?: string; lines?: number } {
+	const input = assertRecordParams(params, "inspect");
+	const unknown = Object.keys(input).filter((key) => key !== "id" && key !== "childId" && key !== "lines");
+	if (unknown.length > 0) {
+		throw new SubagentRpcError("invalid_params", `RPC inspect does not accept: ${unknown.join(", ")}.`);
+	}
+	const id = input.id;
+	if (typeof id !== "string" || id.length === 0 || id.length > 256 || id.trim() !== id) {
+		throw new SubagentRpcError("invalid_params", "RPC inspect requires a non-empty id without surrounding whitespace.");
+	}
+	if (input.childId !== undefined && (typeof input.childId !== "string" || input.childId.length === 0 || input.childId.length > 256)) {
+		throw new SubagentRpcError("invalid_params", "RPC inspect childId must be a non-empty string of at most 256 characters.");
+	}
+	if (input.lines !== undefined && (typeof input.lines !== "number" || !Number.isSafeInteger(input.lines) || input.lines < 1)) {
+		throw new SubagentRpcError("invalid_params", "RPC inspect lines must be a positive integer.");
+	}
+	return {
+		id,
+		...(typeof input.childId === "string" ? { childId: input.childId } : {}),
+		...(typeof input.lines === "number" ? { lines: input.lines } : {}),
+	};
+}
+
 async function handleRequest(
 	request: SubagentRpcRequestEnvelope,
 	options: RegisterSubagentRpcBridgeOptions,
 	fleetKeys: FleetKeyState,
+	snapshotRevisions: SnapshotRevisionTracker,
 ): Promise<unknown> {
 	const ctx = options.getContext();
 	if (request.method === "ping") return pingData(ctx);
@@ -568,6 +634,45 @@ async function handleRequest(
 	}
 	if (request.method === "resume") {
 		return executeChecked(options, ctx, request.requestId, request.method, resumeParams(request.params));
+	}
+	if (request.method === "snapshot") {
+		const sessionId = resolveCurrentSessionId(ctx.sessionManager);
+		const params = snapshotParams(request.params);
+		try {
+			return buildTaskSnapshot({
+				sessionId,
+				...(options.state ? { state: options.state } : {}),
+				asyncDirRoot: options.asyncDirRoot ?? DIRS.async,
+				resultsDir: options.resultsDir ?? DIRS.results,
+				revision: (signature) => snapshotRevisions.next(sessionId, signature),
+				...(options.deliveries
+					? { deliveries: options.deliveries(sessionId) }
+					: {}),
+				maxDeliveries: TASK_SNAPSHOT_MAX_DELIVERIES,
+			}, params);
+		} catch (error) {
+			if (error instanceof TaskSnapshotError) throw new SubagentRpcError(error.code, error.message);
+			throw error;
+		}
+	}
+	if (request.method === "inspect") {
+		const params = inspectParams(request.params);
+		// Read-only: this path must not reconcile, repair or delete run artifacts.
+		return buildInspectReply(
+			{
+				requestId: request.requestId,
+				asyncId: params.id,
+				...(params.childId !== undefined ? { childId: params.childId } : {}),
+				...(params.lines !== undefined ? { lines: params.lines } : {}),
+			},
+			{
+				...(options.state ? { state: options.state } : {}),
+				asyncDirRoot: options.asyncDirRoot ?? DIRS.async,
+				resultsDir: options.resultsDir ?? DIRS.results,
+				readOnly: true,
+				...(options.now ? { now: options.now } : {}),
+			},
+		);
 	}
 	throw new SubagentRpcError("unsupported_method", `Unsupported subagent RPC method: ${String(request.method)}`);
 }
@@ -623,11 +728,12 @@ export function registerSubagentRpcBridge(options: RegisterSubagentRpcBridgeOpti
 	dispose: () => void;
 } {
 	const fleetKeys: FleetKeyState = { sessionId: null, next: 0, keys: new Map() };
+	const snapshotRevisions = createSnapshotRevisionTracker(options.revisions ?? createSessionRevisions());
 	const unsubscribe = options.events.on(SUBAGENT_RPC_REQUEST_EVENT, async (raw) => {
 		let request: SubagentRpcRequestEnvelope | undefined;
 		try {
 			request = parseRequest(raw);
-			const data = await handleRequest(request, options, fleetKeys);
+			const data = await handleRequest(request, options, fleetKeys, snapshotRevisions);
 			options.events.emit(subagentRpcReplyEvent(request.requestId), {
 				version: SUBAGENT_RPC_PROTOCOL_VERSION,
 				requestId: request.requestId,
