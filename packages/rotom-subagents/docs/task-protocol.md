@@ -79,13 +79,36 @@ Delivery records ride in the snapshot and are announced on the delivery event:
 ```
 
 - Recovery that re-observes the same members reuses the same `deliveryId`.
-- `accepted` is written only after this runtime actually delivered the result.
-  `receiptId` is Rotom's opaque acceptance proof; `nativeTurnId` is set only
-  when the host reports a real turn. There is no synthetic accepted state.
+- `accepted` means Pi accepted the completion message for this session (queued
+  for display and, when `triggerTurn` was requested, the next native turn). It
+  does not prove that the model consumed it or that the task succeeded.
+  `receiptId` is Rotom's opaque acceptance proof, not a turn id. `nativeTurnId`
+  is filled only when a real turn id is available; Rotom currently never
+  reports one, so its absence is normal and must not be read as "no
+  continuation" or used to trigger a second turn.
 - `owner: intercom` is used only when the host negotiated intercom delivery;
-  Rotom otherwise reports `native`.
+  Rotom otherwise reports `native`. `owner: host` is never reported in v1.
 - A pending record becomes `unknown` when the extension shuts down before the
-  result reached its consumer.
+  result reached its consumer. There is no synthetic accepted state.
+
+## Terminal evidence: authority, timing and recovery
+
+| Evidence | Authority | Window | Recovery |
+|---|---|---|---|
+| `status.json` (`state`) | Authoritative task state (`complete`, `failed`, `stopped`, `rejected`) | async retention (30 days) | `snapshot({id})` / `inspect` while the run directory exists |
+| active marker (`.active-runs/<runId>`) | Discovery of active work only; released when the run becomes terminal | active lifetime | `snapshot({})` lists active memory jobs and markers only |
+| `subagent:async-complete` event | Terminal completion payload, emitted after the notification was accepted | live subscribers only | re-query by id; read the persisted `subagent-notify` message |
+| `snapshot({})` | Active scope (memory jobs + active markers) | — | absence is not terminal; query known ids |
+| `snapshot({id})` | Terminal detail while artifacts remain | async retention (30 days) | `not_found` after retention |
+| `subagents:rpc:v1:delivery` | Delivery phase only (`pending`, `accepted`, `failed`, `unknown`) | ledger bounded to 50 records per session | `accepted` ≠ success; `pending` → `unknown` at shutdown |
+| session-liveness `isActive()` | Pending extension work only | continuation promise TTL 15 minutes | not a task state; the host turn's own activity is tracked by the host |
+
+A host that missed the live event should query `snapshot({id})` for the run ids
+it already knows (the launch receipt carries one) or read the persisted
+`subagent-notify` message. It must not infer a terminal state from absence and
+must not replay or re-trigger a turn. The captured Scry sessions show a parent
+assistant reply 1.2–2.3 s after the notification; that timeline is replayed by
+`test/lifecycle-replay.test.mjs`.
 
 ## `inspect`
 

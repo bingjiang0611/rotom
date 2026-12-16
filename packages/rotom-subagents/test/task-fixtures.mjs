@@ -31,6 +31,10 @@ export function cleanupFixtures() {
 }
 
 export const {writePrivateAtomicJson} = await load('src/shared/atomic-json.ts');
+const activeRunIndex = await load('src/runs/background/active-run-index.ts');
+export const {updateActiveRunIndex, releaseActiveRunIndex} = activeRunIndex;
+const terminalIndex = await load('src/runs/background/terminal-run-index.ts');
+export const {readRecentTerminalRunIndex} = terminalIndex;
 const taskSnapshot = await load('src/runs/background/task-snapshot.ts');
 export const {buildTaskSnapshot, TaskSnapshotError} = taskSnapshot;
 const ledgerModule = await load('src/runs/background/delivery-ledger.ts');
@@ -40,6 +44,7 @@ export const {
 } = ledgerModule;
 export const {buildInspectReply} = await load('src/runs/background/inspect-rpc.ts');
 export const {writeCompletionReplay, completionReplayPath, completionArchivePath} = await load('src/runs/background/completion-replay.ts');
+export const {createContinuationTracker, createSessionLivenessLease} = await load('src/runs/background/session-liveness.ts');
 export const {registerSubagentRpcBridge, SUBAGENT_RPC_REQUEST_EVENT, SUBAGENT_RPC_REPLY_EVENT_PREFIX} = await load('src/extension/rpc.ts');
 
 export const resultsRoot = path.join(root, 'results'), asyncRoot = path.join(root, 'async');
