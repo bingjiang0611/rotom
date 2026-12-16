@@ -1,0 +1,99 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.5.3",
+  "piVersion": "1.10.0-rotom.1",
+  "sourceCommit": "fc44fb3155104167cb0dc8075165d7982d9ff9ce",
+  "tag": "latest",
+  "sha256": "e8c7435759a7496527707a2ebaedc0f1e095a204436946a056f3c859a2a7741c",
+  "shasum": "97d036ccf04cc656bab4e2a787ebdc39b51e4080",
+  "integrity": "sha512-743lBHSDm2EFXAQUWfV4nwFrlWhcJCpJtkzn/oW3fm3A5uBHto5/pVEr/2Wsdbc10SCJsUM4T8F3Iq+7rasvbg==",
+  "fileCount": 20253,
+  "compressedBytes": 37017110,
+  "unpackedBytes": 160664550,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.5.3.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-16T15:52:53Z",
+  "checks": {
+    "checkPi": "PASS on macOS, Node 24.18.0",
+    "subagents": {
+      "version": "0.52.1-rotom.17",
+      "testsPassed": 99,
+      "typecheckFiles": 218
+    },
+    "distribution": {
+      "passed": 39,
+      "failed": 0
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 20254,
+      "bytesChecked": 197681660,
+      "commitsChecked": 0,
+      "skippedAuditedArchives": 0,
+      "findingCount": 0
+    },
+    "historyPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 39510,
+      "bytesChecked": 1446932167,
+      "commitsChecked": 815,
+      "skippedAuditedArchives": 434,
+      "findingCount": 0
+    },
+    "historyScope": "Full scan with a temporary ledger populated by a separate successful range audit of fork archives.",
+    "isolatedInstall": {
+      "artifactFilesChecked": 20253,
+      "missing": 0,
+      "different": 0,
+      "buildInfoDirty": false
+    },
+    "isolatedUpgrade": {
+      "from": "0.5.2",
+      "to": "0.5.3",
+      "artifactFilesChecked": 20253,
+      "missing": 0,
+      "different": 0,
+      "uninstallPassed": true
+    },
+    "defaultSmoke": {
+      "extensions": 7,
+      "activeToolCount": 14,
+      "registeredToolCount": 37,
+      "deferredToolsEnabled": true,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "fullSmoke": {
+      "extensions": 7,
+      "activeToolCount": 33,
+      "registeredToolCount": 36,
+      "deferredToolsEnabled": false,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "checkPersonal": "PASS with the installed package plus maintenance files from its source commit. The initial run lacked fd and the jiti test dependency. After restoring these prerequisites, 759, 112 and 9 tests passed and the deterministic gate passed."
+  },
+  "machines": [
+    {
+      "machine": "mac1",
+      "from": "0.5.2",
+      "version": "0.5.3",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "fc44fb3155104167cb0dc8075165d7982d9ff9ce",
+      "sha256": "e8c7435759a7496527707a2ebaedc0f1e095a204436946a056f3c859a2a7741c",
+      "method": "scripts/install-release.sh into a new release directory",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20253,
+      "missing": 0,
+      "different": 0,
+      "bridge": "Installed Scry 0.2.253 with PR #349, offline ping, probeIdle and readTasks passed in an empty session."
+    }
+  ],
+  "activeSessionsRestarted": false,
+  "limitations": [
+    "No live model or in-flight background task exercised in the post-install RPC check.",
+    "Only mac1 was updated."
+  ]
+}
