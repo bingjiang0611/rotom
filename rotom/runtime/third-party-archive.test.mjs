@@ -41,7 +41,7 @@ test("selected Subagent archive includes current closure projection, runner drai
 
 test("Computer Use archive carries the current native, routing, installer and package sources", async () => {
 	const archive = join(source, VERIFIED_THIRD_PARTY_PACKAGES["@injaneity/pi-computer-use"].archive);
-	for (const file of ["package.json", "UPSTREAM.md", "extensions/computer-use.ts", "src/recovery.ts", "src/broker/client.ts", "src/broker/paths.ts", "src/policy/gate.ts", "src/broker/approval-ui.ts", "src/broker/user-control.ts", "src/open-target.ts", "src/takeover.ts", "src/platform/macos/permissions.ts", "native/macos/agent_cursor.swift", "native/macos/agent_cursor_motion.swift", "native/macos/background_policy.swift", "native/macos/background_text.swift", "native/macos/bridge.swift", "src/bridge.ts", "src/constants/copy.ts", "src/platform/types.ts", "src/platform/macos/helper.ts", "src/platform/linux/helper.ts", "scripts/build-native.mjs", "scripts/setup-helper.mjs", "scripts/macos-sources.mjs", "scripts/helper-update.mjs", "src/constants/helper-update.mjs", "src/broker/daemon-entry.mjs"]) {
+	for (const file of ["package.json", "UPSTREAM.md", "extensions/computer-use.ts", "src/recovery.ts", "src/permissions.ts", "src/broker/client.ts", "src/broker/paths.ts", "src/policy/gate.ts", "src/broker/approval-ui.ts", "src/broker/user-control.ts", "src/open-target.ts", "src/takeover.ts", "src/platform/macos/permissions.ts", "src/platform/macos/helper-path.mjs", "src/platform/macos/helper-path.d.mts", "native/macos/agent_cursor.swift", "native/macos/agent_cursor_motion.swift", "native/macos/background_policy.swift", "native/macos/background_text.swift", "native/macos/bridge.swift", "native/macos/permission_guide.swift", "native/macos/permission_guide_test.swift", "src/bridge.ts", "src/constants/copy.ts", "src/platform/types.ts", "src/platform/macos/helper.ts", "src/platform/linux/helper.ts", "scripts/build-native.mjs", "scripts/setup-helper.mjs", "scripts/macos-sources.mjs", "scripts/helper-update.mjs", "src/constants/helper-update.mjs", "src/broker/daemon-entry.mjs", "assets/macos/AppIcon.icns"]) {
 		const tracked = resolve(import.meta.dirname, "../../packages/rotom-computer-use", file);
 		assert.deepEqual(execFileSync("tar", ["-xOf", archive, `package/${file}`], { maxBuffer: 1_000_000 }), await readFile(tracked), file);
 	}
@@ -53,6 +53,13 @@ test("Computer Use universal artifact is valid, dual-architecture and contains n
 	const archive = join(source, VERIFIED_THIRD_PARTY_PACKAGES["@injaneity/pi-computer-use"].archive);
 	execFileSync("tar", ["-xzf", archive, "-C", root, "package/prebuilt/macos/universal"]);
 	const app = join(root, "package/prebuilt/macos/universal/pi-computer-use.app");
+	const plist = await readFile(join(app, "Contents/Info.plist"), "utf8");
+	assert.match(plist, /<key>CFBundleDisplayName<\/key><string>Rotom Computer Use<\/string>/u);
+	assert.match(plist, /<key>CFBundleIconFile<\/key><string>AppIcon<\/string>/u);
+	assert.deepEqual(
+		await readFile(join(app, "Contents/Resources/AppIcon.icns")),
+		await readFile(resolve(import.meta.dirname, "../../packages/rotom-computer-use/assets/macos/AppIcon.icns")),
+	);
 	execFileSync("codesign", ["--verify", "--strict", app]);
 	const signature = spawnSync("codesign", ["-dv", "--verbose=4", app], { encoding: "utf8" });
 	assert.equal(signature.status, 0);
