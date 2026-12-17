@@ -3,11 +3,11 @@ import { ensurePermissions, type GuideStep, type PermissionGuide, type Permissio
 import { toBoolean, toFiniteNumber, toOptionalString } from "../coerce.ts";
 import type { PlatformReadyState } from "../types.ts";
 import { HELPER_APP_PATH, macosHelper } from "./helper.ts";
-import { HELPER_DISPLAY_NAME } from "./helper-path.mjs";
 import { assertPlatformArchitecture } from "../architecture.ts";
 
-// Panes list the display name once the helper carries it; older installs show the bundle name.
-const HELPER_LABEL = `${HELPER_DISPLAY_NAME} (pi-computer-use.app)`;
+// System Settings lists the bundle filename, not CFBundleDisplayName, even after the
+// helper carries a display name. The panes show this exact name on macOS 27.
+const HELPER_LABEL = "pi-computer-use";
 
 const GRANT_INSTRUCTIONS =
 	`Grant Accessibility and Screen Recording to ${HELPER_LABEL} in System Settings → Privacy & Security. ` +

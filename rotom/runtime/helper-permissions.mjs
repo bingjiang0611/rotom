@@ -34,9 +34,9 @@ const TCC_SERVICE = Object.freeze({ accessibility: "Accessibility", screenRecord
 // breaking every rotom startup, which imports this module.
 const HELPER_APP_NAME = "pi-computer-use.app";
 
-// The display name is what the panes show after the helper is rebuilt with it; older
-// installs still show the bundle name, so both are given until every helper has it.
-const HELPER_LABEL = "Rotom Computer Use（pi-computer-use）";
+// System Settings lists the bundle filename, not CFBundleDisplayName, even after the
+// helper carries a display name. The panes show this exact name on macOS 27.
+const HELPER_LABEL = "pi-computer-use";
 
 export const helperPermissionCopy = {
 	helperLabel: HELPER_LABEL,
