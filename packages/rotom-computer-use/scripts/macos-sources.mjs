@@ -6,6 +6,8 @@ export const macosSourceFiles = Object.freeze([
 	"background_text.swift",
 	"input_source.swift",
 	"bridge.swift",
+	"permission_guide.swift",
+	"permission_guide_test.swift",
 	"takeover_border.swift",
 	"takeover_state.swift",
 	"takeover_state_test.swift",

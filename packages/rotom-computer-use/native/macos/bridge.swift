@@ -924,6 +924,14 @@ final class Bridge {
 			return try registerPermissions()
 		case "openPermissionPane":
 			return try openPermissionPane(request)
+		case "permissionGuide":
+			let guide = try PermissionGuideRequest.parse(request)
+			// Drawing needs the app run loop, which only the daemon runs.
+			guard CommandLine.arguments.contains("serve") else {
+				throw BridgeFailure(message: "permissionGuide requires the helper daemon", code: "unsupported_action")
+			}
+			Task { @MainActor in PermissionGuideController.shared.apply(guide) }
+			return ["accepted": true]
 		case "shutdown":
 			// Reply first, then exit: the caller relaunches the helper to get a
 			// process with a fresh TCC client (grant answers are cached per
@@ -4608,6 +4616,7 @@ struct PiComputerUseHelper {
 		if CommandLine.arguments.contains("--input-source-self-test") { exit(Int32(InputSourcePolicy.selfTest())) }
 		if CommandLine.arguments.contains("--takeover-state-self-test") { exit(Int32(TakeoverStateSelfTest.run())) }
 		if CommandLine.arguments.contains("--background-policy-self-test") { exit(Int32(BackgroundPolicySelfTest.run())) }
+		if CommandLine.arguments.contains("--permission-guide-self-test") { exit(Int32(PermissionGuideSelfTest.run())) }
 		if CommandLine.arguments.contains("--mouse-target-self-test") {
 			exit(Int32(MouseEventTargetSelfTest.run()))
 		}

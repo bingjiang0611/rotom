@@ -22,6 +22,7 @@ for (const test of [
 	{ flag: "--input-source-self-test", expected: "input-source cases=7 failures=0" },
 	{ flag: "--takeover-state-self-test", expected: "takeover-state failures=0" },
 	{ flag: "--background-policy-self-test", expected: "background-policy failures=0" },
+	{ flag: "--permission-guide-self-test", expected: "permission-guide failures=0" },
 ]) {
 	const result = spawnSync(helper, [test.flag], { cwd: root, encoding: "utf8" });
 	process.stdout.write(result.stdout ?? "");
