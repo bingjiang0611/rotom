@@ -34,9 +34,12 @@ Computer Use `0.5.1-rotom.9` 已取消全部操作授权，包括敏感操作、
 2026-12-17 新增 `native/macos/permission_guide.swift`、helper 的 `permissionGuide` 命令和 `rotom/runtime/helper-permissions.mjs` 里的驱动逻辑，行为合同见 [本机执行合同](../contracts/local-execution.md)。当前状态：
 
 - JS 驱动（逐项打开页面、每次轮询刷新面板、旧 helper 回退、超时收起）有离线测试；它已随 runtime 源码生效，但遇到现有 helper 会因命令不存在而回退到原行为，用户看不到任何变化。
+- 首次调用 Computer Use 工具时的授权菜单（组件内 `src/permissions.ts`）也接上了面板：能画面板时自动打开第一个缺失项的页面，菜单打开期间后台轮询授权并驱动面板，缺失项变化时重绘菜单、全部授予时菜单自动关闭；Recheck 与 Cancel 保留。旧 helper 保持原菜单流程，不自动打开页面、不后台轮询。这部分在组件归档里，需随 helper 一起重新打包才会生效。
+- helper 增加显示名 `Rotom Computer Use` 与占位图标（`assets/macos/AppIcon.icns`，由 `scripts/make-placeholder-icon.py` 生成）。`.app` 目录名、`CFBundleName` 与 bundle id 不变；系统设置列表到底显示新名还是 `pi-computer-use` 未在真机确认，提示文案因此同时写两个名字。改 `Info.plist` 会让下次自动同步替换已装 helper，ad-hoc 签名的安装会因此丢授权，由 `/computer-setup` 修复。
 - Swift 面板在没有 macOS 工具链的环境里写成，**从未编译**。源码树因此与已打包的 `.rotom.18` 归档不一致，`third-party-archive.test.mjs` 的 Computer Use 源码一致性用例在重新打包前会失败，这是预期状态而不是可以忽略的噪声。
 - 交付前必须在 Mac 上完成：`npm run test:macos-native-self-tests`（含新增的 `--permission-guide-self-test`）、构建 universal helper、升包版本并重新打包归档、同步 `product-config.mjs` 与 lockfile，然后在真机上核对下列未验证项。
-- 真机未验证项：面板是否跟随系统设置窗口并留在屏幕内；首次点击能否触发关闭按钮；图标能否拖进辅助功能/屏幕录制列表；面板是否抢走系统设置的焦点；屏幕录制授予后同一 helper 进程是否立刻读到（读不到时依赖既有的一次重启恢复）；中英文文案是否与系统语言一致。
+- 真机未验证项：面板是否跟随系统设置窗口并留在屏幕内；首次点击能否触发关闭按钮；图标能否拖进辅助功能/屏幕录制列表；面板是否抢走系统设置的焦点；屏幕录制授予后同一 helper 进程是否立刻读到（读不到时依赖既有的一次重启恢复）；中英文文案是否与系统语言一致；系统设置列表显示的名字与图标；首次调用时菜单能否被后台轮询自动关闭。
+- 未覆盖：系统设置里的 "System & App Protection Override" 面板。代码不认识它，也未确认 helper 是否需要它；见该面板的调查结论前不要把它加进引导。
 
 ## 已完成的代码与离线工作
 
