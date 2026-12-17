@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { macosSourceFiles } from "./macos-sources.mjs";
+import { HELPER_DISPLAY_NAME, HELPER_ICON_NAME } from "../src/platform/macos/helper-path.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const macosSourcePaths = macosSourceFiles.map((file) => path.join(rootDir, "native", "macos", file));
@@ -268,6 +269,8 @@ async function main() {
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>${defaultCodeSignIdentifier}</string>
 <key>CFBundleName</key><string>pi-computer-use</string>
+<key>CFBundleDisplayName</key><string>${HELPER_DISPLAY_NAME}</string>
+<key>CFBundleIconFile</key><string>${HELPER_ICON_NAME}</string>
 <key>CFBundleExecutable</key><string>bridge</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version.split("-")[0]}</string>
@@ -278,6 +281,9 @@ async function main() {
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `);
+		// The icon is sealed by the bundle signature below, like Info.plist.
+		await fs.mkdir(path.join(contents, "Resources"), { recursive: true });
+		await fs.copyFile(path.join(rootDir, "assets", "macos", `${HELPER_ICON_NAME}.icns`), path.join(contents, "Resources", `${HELPER_ICON_NAME}.icns`));
 		await signBinary(bundle);
 		return;
 	}

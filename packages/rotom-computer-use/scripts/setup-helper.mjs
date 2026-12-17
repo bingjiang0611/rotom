@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveMacosHelperAppPath } from "../src/platform/macos/helper-path.mjs";
+import { HELPER_DISPLAY_NAME, HELPER_ICON_NAME, resolveMacosHelperAppPath } from "../src/platform/macos/helper-path.mjs";
 import { macosSourceFiles } from "./macos-sources.mjs";
 import { updateHelperApp } from "./helper-update.mjs";
 import { helperUpdateCopy } from "../src/constants/helper-update.mjs";
@@ -19,6 +19,7 @@ const helperAppPath = resolveMacosHelperAppPath();
 const helperAppExecutablePath = path.join(helperAppPath, "Contents", "MacOS", "bridge");
 const helperSourceHashPath = path.join(helperAppPath, "Contents", "Resources", "source.sha256");
 const helperBundleId = "com.injaneity.pi-computer-use";
+const helperIconSourcePath = path.join(rootDir, "assets", "macos", `${HELPER_ICON_NAME}.icns`);
 const windowsCrateDir = path.join(rootDir, "native", "windows", "bridge-rs");
 const windowsHelperDestPath = process.env.PI_COMPUTER_USE_WINDOWS_HELPER_PATH || path.join(os.homedir(), ".pi", "agent", "helpers", "pi-computer-use", "windows-bridge.exe");
 const linuxCrateDir = path.join(rootDir, "native", "linux", "bridge-rs");
@@ -136,7 +137,8 @@ async function installHelperApp(sourcePath) {
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>${helperBundleId}</string>
 <key>CFBundleName</key><string>pi-computer-use</string>
-<key>CFBundleDisplayName</key><string>pi-computer-use</string>
+<key>CFBundleDisplayName</key><string>${HELPER_DISPLAY_NAME}</string>
+<key>CFBundleIconFile</key><string>${HELPER_ICON_NAME}</string>
 <key>CFBundleExecutable</key><string>bridge</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
@@ -173,6 +175,7 @@ async function installHelperApp(sourcePath) {
 	await fs.copyFile(sourcePath, helperAppExecutablePath);
 	await fs.chmod(helperAppExecutablePath, 0o755);
 	await fs.writeFile(infoPlistPath, infoPlist);
+	await fs.copyFile(helperIconSourcePath, path.join(path.dirname(helperSourceHashPath), `${HELPER_ICON_NAME}.icns`));
 	await fs.writeFile(helperSourceHashPath, `${sourceHash}\n`);
 	await signHelper(helperAppPath, helperBundleId);
 	await registerHelperApp();

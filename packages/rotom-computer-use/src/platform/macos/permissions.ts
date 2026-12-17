@@ -3,10 +3,14 @@ import { ensurePermissions, type PermissionKind, type PermissionStatus } from ".
 import { toBoolean, toFiniteNumber, toOptionalString } from "../coerce.ts";
 import type { PlatformReadyState } from "../types.ts";
 import { HELPER_APP_PATH, macosHelper } from "./helper.ts";
+import { HELPER_DISPLAY_NAME } from "./helper-path.mjs";
 import { assertPlatformArchitecture } from "../architecture.ts";
 
+// Panes list the display name once the helper carries it; older installs show the bundle name.
+const HELPER_LABEL = `${HELPER_DISPLAY_NAME} (pi-computer-use.app)`;
+
 const GRANT_INSTRUCTIONS =
-	"Grant Accessibility and Screen Recording to pi-computer-use.app in System Settings → Privacy & Security. " +
+	`Grant Accessibility and Screen Recording to ${HELPER_LABEL} in System Settings → Privacy & Security. ` +
 	"Screen Recording lets the agent see the window; Accessibility lets it interact with the window.";
 
 const SIGNING_MIGRATION_WARNING =
@@ -43,7 +47,7 @@ function permissionPrompt(status: PermissionStatus, helperPath: string, hint?: s
 		"",
 		`Important: ${SIGNING_MIGRATION_WARNING}`,
 		"",
-		"pi-computer-use.app is already listed in the pane(s) — enable its toggle, then choose Recheck.",
+		`${HELPER_LABEL} is already listed in the pane(s) — enable its toggle, then choose Recheck.`,
 	].filter(Boolean).join("\n");
 }
 

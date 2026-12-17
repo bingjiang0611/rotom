@@ -45,6 +45,7 @@
 		"prebuilt/macos",
 		"prebuilt/windows",
 		"assets/reference/img.jpg",
+		"assets/macos/AppIcon.icns",
 		"README.md",
 		"LICENSE",
 		"native/linux/bridge-rs",

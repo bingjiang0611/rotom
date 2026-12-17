@@ -34,15 +34,20 @@ const TCC_SERVICE = Object.freeze({ accessibility: "Accessibility", screenRecord
 // breaking every rotom startup, which imports this module.
 const HELPER_APP_NAME = "pi-computer-use.app";
 
+// The display name is what the panes show after the helper is rebuilt with it; older
+// installs still show the bundle name, so both are given until every helper has it.
+const HELPER_LABEL = "Rotom Computer Use（pi-computer-use）";
+
 export const helperPermissionCopy = {
+	helperLabel: HELPER_LABEL,
 	unsupported: "Computer Use 权限设置只在 macOS 上可用。",
 	unreachable: (socketPath) => `Computer Use helper 没有响应（socket: ${socketPath}）。先运行 rotom helper update 安装或修复 helper，这里不会停止任何进程。`,
 	staleProcess: "旧的 Computer Use helper 收到退出请求后没有停下（旧版本不实现退出）。先退出正在使用它的会话或重启 Mac，再运行一次；这里不会强杀进程。",
-	stillMissing: (kinds) => `仍缺少授权：${kinds.map(permissionKindLabel).join("、")}。在已打开的系统设置页面里打开 pi-computer-use 的开关后，运行 rotom helper setup --check 核对。`,
+	stillMissing: (kinds) => `仍缺少授权：${kinds.map(permissionKindLabel).join("、")}。在已打开的系统设置页面里打开 ${HELPER_LABEL} 的开关后，运行 rotom helper setup --check 核对。`,
 	granted: "Computer Use 权限已就绪。",
 	paneHint: (kind) => kind === "accessibility"
-		? "隐私与安全性 → 辅助功能：打开 pi-computer-use"
-		: "隐私与安全性 → 屏幕录制：打开 pi-computer-use",
+		? `隐私与安全性 → 辅助功能：打开 ${HELPER_LABEL}`
+		: `隐私与安全性 → 屏幕录制：打开 ${HELPER_LABEL}`,
 	guided: "系统设置旁边的引导面板会标出当前这一步；授权一项后自动切到下一项的页面。",
 };
 

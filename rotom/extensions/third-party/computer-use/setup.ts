@@ -55,7 +55,7 @@ export function registerComputerSetupCommand(pi: ExtensionAPI, dependencies: Set
 						"已清理失效的授权记录，并打开需要操作的系统设置页面：",
 						...missing.map((kind) => `  - ${helperPermissionCopy.paneHint(kind)}`),
 						...(guided ? [helperPermissionCopy.guided] : []),
-						"打开 pi-computer-use 的开关即可，剩下的我这边会自动核对。",
+						`打开 ${helperPermissionCopy.helperLabel} 的开关即可，剩下的我这边会自动核对。`,
 					].join("\n"), "info");
 				},
 			});

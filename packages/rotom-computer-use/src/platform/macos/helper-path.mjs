@@ -8,6 +8,13 @@ export function resolveMacosHelperSocketPath(options = {}) {
 }
 
 const HELPER_APP_NAME = "pi-computer-use.app";
+/**
+ * What System Settings and the guide panel show. Only the display name changes: the
+ * .app directory and bundle id stay, because grants and helper attribution key on them.
+ */
+export const HELPER_DISPLAY_NAME = "Rotom Computer Use";
+/** `Contents/Resources/<name>.icns`, referenced by CFBundleIconFile. */
+export const HELPER_ICON_NAME = "AppIcon";
 const SYSTEM_HELPER_APP_PATH = path.join("/Applications", HELPER_APP_NAME);
 
 /**
