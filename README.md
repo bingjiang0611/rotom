@@ -74,7 +74,7 @@ package 可包含 extension、skill、prompt template 和 theme；使用 `rotom 
 在 rotom 会话内输入 **`/browser`** 并回车，直接填写浏览器任务；输入 `/browser `（尾随空格）可补全子命令。首次配置：
 
 1. **`/browser install`**：确认后将浏览器组件写入固定目录，注册连接程序并显示扩展目录。
-2. **加载 Chrome 扩展**：打开 `chrome://extensions`，开启「开发者模式」，点击「加载已解压的扩展」，选择上一步显示的目录。保持 Chrome 开启。
+2. **加载 Chrome 扩展**：打开 `chrome://extensions`，开启「开发者模式」，点击「加载已解压的扩展」，选择上一步显示的目录。macOS 首次安装时 Finder 会自动选中这个目录，也可以直接把它拖到扩展页面上。保持 Chrome 开启。
 3. **`/browser status`**：分别检查注册和连接；不调用模型、不读取网页。注册匹配不等于连接可用。
 4. **`/browser 打开 example.com，读取页面标题`**：手动提交浏览器任务，使用当前模型。
 
@@ -84,7 +84,7 @@ package 可包含 extension、skill、prompt template 和 theme；使用 `rotom 
 
 ## 配置桌面（Computer Use）
 
-桌面操作依赖 helper 应用 `pi-computer-use`。rotom 会自动安装和升级它，但 macOS 的两项授权（辅助功能、屏幕录制）只能由你打开。在会话内执行：
+桌面操作依赖 helper 应用 `pi-computer-use`（重建后的 helper 带显示名 Rotom Computer Use 和图标）。rotom 会自动安装和升级它，但 macOS 的两项授权（辅助功能、屏幕录制）只能由你打开。在会话内执行：
 
 ```
 /computer-setup

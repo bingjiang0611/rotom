@@ -160,7 +160,7 @@ rotom 默认提供 `codemode`：模型可用 JavaScript 编排普通文件工具
 
 relay 的 socket 与锁也按平台归一：macOS 仍是 `.../rotom/browser-relay/relay.sock`（升级不断连），Linux 用 `$XDG_RUNTIME_DIR/rotom/browser-relay/`，Windows 用命名管道 `\\.\pipe\rotom-browser-relay-<用户名摘要>`。Windows 路径只经过代码与单测验证（L1），本仓库没有 Windows 实机结果；`/browser install` 在 Windows 上返回 `manual-registration-required` 并打印需要你执行的 `reg add` 命令，不自行写注册表。
 
-- **首次安装**：执行 `/browser install`，结束活跃浏览器任务后在 `chrome://extensions` → 开发者模式 → 加载已解压的扩展，选择显示的固定目录一次。
+- **首次安装**：执行 `/browser install`，结束活跃浏览器任务后在 `chrome://extensions` → 开发者模式 → 加载已解压的扩展，选择显示的固定目录一次。macOS 首次安装时会在 Finder 里选中该目录（只选中，不打开浏览器、不加载扩展），可以直接把它拖到开启了开发者模式的扩展页面上；拖放是否被当前 Chrome 接受未经真机确认，不生效时仍按「加载已解压的扩展」操作。
 - **组件内容更新**：`/browser install` 原子替换固定目录内容并回报 `reloadNeeded=true`；随后到 `chrome://extensions` 点该扩展卡片的**刷新（↻）**即可，无需 Remove 或重新选目录。运行中的 native host 已把代码载入内存，替换文件不影响它，新连接会读到新代码。
 - **仅 native host 更新**：摘要分为 `extensionDigest`（`chrome-extension/`，真正被 Chrome 加载）与 `hostDigest`（`native-host.mjs`）。若只有 native host 变化，`/browser install` 原子更新固定目录并回报 `reloadNeeded=false`、`hostOnlyUpdate=true`；Chrome 每次新连接重新拉起 native host，**无需 ↻**。
 - **内容无变化的重打包/切换发行目录**：`/browser install` 回报 `reloadNeeded=false`，Chrome 端零操作；删除旧 rotom 发行目录也不影响，因为固定目录与 launcher 都不指向发行目录。

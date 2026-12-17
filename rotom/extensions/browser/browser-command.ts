@@ -39,6 +39,17 @@ export function defaultCommandDependenciesV1(): BrowserCommandDependenciesV1 {
 			});
 			return JSON.parse(stdout);
 		},
+		async revealDirectory(path, signal) {
+			// The path is derived from our own frozen HOME, never from child output; refuse
+			// anything that is not a real directory at exactly that path.
+			const info = await lstat(path);
+			if (!info.isDirectory() || info.isSymbolicLink() || await realpath(path) !== path)
+				throw new Error("Untrusted extension directory");
+			signal.throwIfAborted();
+			await new Promise<void>((resolve, reject) => {
+				execFile("/usr/bin/open", ["-R", path], { env: { HOME: home }, signal, timeout: 5000 }, (error) => error ? reject(error) : resolve());
+			});
+		},
 		async probeRelay(signal) {
 			signal.throwIfAborted();
 			// A disposable diagnostic identity must not replace/close the live session's
@@ -175,8 +186,22 @@ export function registerBrowserCommandV1(pi: ExtensionAPI, runtime: BrowserRunti
 					assertOwner();
 					if (!record(check) || check.installed !== true)
 						throw new Error("Registration readback did not match");
+					// First install on macOS: select the directory in Finder so it can be dragged
+					// onto the extensions page instead of being found in a file picker. Finder is
+					// only a convenience; the text below works without it.
+					const revealed = first && commandIO.platform === "darwin"
+						&& await commandIO.revealDirectory(extensionDir, controller.signal).then(() => true, () => false);
+					assertOwner();
 					const next = first
-						? `首次安装：在 chrome://extensions → 开发者模式 → 加载已解压的扩展，选择上面的目录（请先结束活跃浏览器任务）。此后升级只需按刷新，无需重新选目录。`
+						? revealed
+							? [
+								"首次安装（已在 Finder 里选中扩展目录 chrome-extension）：",
+								"  1. 在浏览器地址栏打开 chrome://extensions（Edge 为 edge://extensions，Brave 为 brave://extensions）",
+								"  2. 打开右上角的「开发者模式」",
+								"  3. 把 Finder 里选中的 chrome-extension 文件夹拖到扩展页面上；拖放不生效时点「加载已解压的扩展程序」并选这个文件夹",
+								"请先结束活跃浏览器任务。此后升级只需按刷新，无需重新选目录。",
+							].join("\n")
+							: `首次安装：在 chrome://extensions → 开发者模式 → 加载已解压的扩展，选择上面的目录（请先结束活跃浏览器任务）。此后升级只需按刷新，无需重新选目录。`
 						: reloadNeeded
 							? `浏览器扩展内容已更新。请到 chrome://extensions，点该扩展卡片的刷新按钮（↻）一次即可，无需 Remove 或重新选目录。`
 							: hostOnly

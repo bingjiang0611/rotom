@@ -82,6 +82,26 @@ test("/browser: explicit commands, local-only diagnostics, cancellation and owne
 		assert.ok(f.notices.at(-1)!.includes("/current/chrome-extension"));
 		assert.deepEqual(f.messages, []);
 	});
+	await t.test("first install on macOS selects the extension folder in Finder, and only then", async () => {
+		const revealed: string[] = [];
+		const firstInstall = { async runInstaller(operation: string) { return operation === "status" ? { installed: true } : { status: "installed", firstInstall: true }; } };
+		const f = await fixture({ ...firstInstall, async revealDirectory(path: string) { revealed.push(path); } });
+		f.confirm(); await f.run("install");
+		assert.equal(revealed.length, 1);
+		assert.ok(revealed[0].endsWith("/Library/Application Support/rotom/browser-relay/current/chrome-extension"));
+		assert.match(f.notices.at(-1)!, /已在 Finder 里选中[\s\S]*拖到扩展页面上[\s\S]*加载已解压的扩展程序/u);
+		// Finder is a convenience: when it fails, the plain instructions still stand.
+		const failed = await fixture({ ...firstInstall, async revealDirectory() { throw new Error("no Finder"); } });
+		failed.confirm(); await failed.run("install");
+		assert.match(failed.notices.at(-1)!, /首次安装：在 chrome:\/\/extensions → 开发者模式 → 加载已解压的扩展/u);
+		// Linux has no Finder, and an update never needs the folder again.
+		const linux = await fixture({ ...firstInstall, platform: "linux", async revealDirectory() { throw new Error("must not reveal on Linux"); } });
+		linux.confirm(); await linux.run("install");
+		assert.match(linux.notices.at(-1)!, /首次安装：在 chrome:\/\/extensions/u);
+		const update = await fixture({ async revealDirectory() { throw new Error("must not reveal on update"); } });
+		update.confirm(); await update.run("install");
+		assert.match(update.notices.at(-1)!, /无变化/u);
+	});
 	for (const failure of ["timeout after write", "permission denied", "cancelled", "secret child stderr"]) {
 		await t.test(`installer error stays unknown without retry: ${failure}`, async () => {
 			let writes = 0;
