@@ -56,9 +56,10 @@ export async function setupHelper(args, {
 	output("检查 Computer Use helper 与系统授权…");
 	const result = await preparePermissions(client, {
 		timeoutMs,
-		report: ({ missing }) => {
+		report: ({ missing, guided }) => {
 			output("已清理失效的授权记录，并打开需要操作的系统设置页面：");
 			for (const kind of missing) output(`  - ${helperPermissionCopy.paneHint(kind)}`);
+			if (guided) output(helperPermissionCopy.guided);
 			output(`等待你在系统设置里打开开关（最多 ${Math.round(timeoutMs / 1000)} 秒）…`);
 		},
 	});

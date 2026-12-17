@@ -23,10 +23,20 @@ Computer Use `0.5.1-rotom.9` 已取消全部操作授权，包括敏感操作、
 | pid 投递 | 真机没有成功记录 |
 | 后台打字、输入法分流（H2）、剪贴板恢复、前台接管暂停与恢复、租约强制校验 | 只有离线测试和原生自测（L1） |
 | B 阶段 B1–B6 | 未通过；本机端点安全会终止每次换新 bundle id 的 fixture 副本 |
+| 授权引导面板 | JS 驱动逻辑有离线测试（L1）；Swift 面板只有源码，未编译、未打进归档、未上真机 |
 
 表中 GUI 能力证据未因发布而扩大。0.2.1 的实际 tgz 原生门禁新增了自动签名复用、停止/替换/再启动、协议 11 与隔离 PID/可执行路径验证，不证明 GUI 任务或 B1–B6 通过。旧文档的测试行数、截图相似、源码构建成功和 isolated fixture 结果不能替代对应真机验收。
 
 仲裁仍按**协作式**描述：helper 已有 token/HMAC、过期和撤销校验实现，但 B4 未通过真机验收，角色自报也没有变成本机同一用户下的身份隔离。Computer Use 默认免操作授权；仲裁和用户停止不是 OS 沙箱。
+
+## 授权引导面板（未交付）
+
+2026-12-17 新增 `native/macos/permission_guide.swift`、helper 的 `permissionGuide` 命令和 `rotom/runtime/helper-permissions.mjs` 里的驱动逻辑，行为合同见 [本机执行合同](../contracts/local-execution.md)。当前状态：
+
+- JS 驱动（逐项打开页面、每次轮询刷新面板、旧 helper 回退、超时收起）有离线测试；它已随 runtime 源码生效，但遇到现有 helper 会因命令不存在而回退到原行为，用户看不到任何变化。
+- Swift 面板在没有 macOS 工具链的环境里写成，**从未编译**。源码树因此与已打包的 `.rotom.18` 归档不一致，`third-party-archive.test.mjs` 的 Computer Use 源码一致性用例在重新打包前会失败，这是预期状态而不是可以忽略的噪声。
+- 交付前必须在 Mac 上完成：`npm run test:macos-native-self-tests`（含新增的 `--permission-guide-self-test`）、构建 universal helper、升包版本并重新打包归档、同步 `product-config.mjs` 与 lockfile，然后在真机上核对下列未验证项。
+- 真机未验证项：面板是否跟随系统设置窗口并留在屏幕内；首次点击能否触发关闭按钮；图标能否拖进辅助功能/屏幕录制列表；面板是否抢走系统设置的焦点；屏幕录制授予后同一 helper 进程是否立刻读到（读不到时依赖既有的一次重启恢复）；中英文文案是否与系统语言一致。
 
 ## 已完成的代码与离线工作
 

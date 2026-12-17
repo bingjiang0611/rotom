@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
 	createHelperClient,
+	guideSteps,
 	helperLocations,
 	helperRequest,
 	helperUnreachableError,
@@ -18,11 +19,24 @@ const GRANTED = { accessibility: true, screenRecording: true };
 const MISSING_BOTH = { accessibility: false, screenRecording: false };
 
 /** Records every side effect so tests assert the sequence, not just the outcome. */
-function fakeClient({ statuses, failRestart = false, registerFails = false, launchFails = false, bundleId = "com.injacency.fixture" } = {}) {
+function fakeClient({ statuses, failRestart = false, registerFails = false, launchFails = false, paneFails = false, bundleId = "com.injacency.fixture", guide } = {}) {
 	const calls = [];
 	const queue = [...statuses];
 	let current = statuses[0];
+	// `guide` is the helper's answer to each panel refresh, in order; the last one repeats.
+	// Without it the client models a caller that predates the panel.
+	const guideAnswers = guide === undefined ? undefined : [...guide];
+	const panel = guideAnswers === undefined ? {} : {
+		async guide(guideId, steps) {
+			calls.push(["guide", steps.map(({ kind, state }) => `${kind}:${state}`)]);
+			const answer = guideAnswers.length > 1 ? guideAnswers.shift() : guideAnswers[0];
+			if (answer instanceof Error) throw answer;
+			assert.match(guideId, /^setup-\d+-[a-z0-9]+$/u);
+		},
+		async hideGuide() { calls.push(["hideGuide"]); },
+	};
 	return {
+		...panel,
 		calls,
 		socketPath: "/tmp/fixture.sock",
 		appPath: () => "/tmp/fixture.app",
@@ -48,7 +62,10 @@ function fakeClient({ statuses, failRestart = false, registerFails = false, laun
 			calls.push(["register"]);
 			if (registerFails) throw new Error("register failed");
 		},
-		async openPane(kind) { calls.push(["openPane", kind]); },
+		async openPane(kind) {
+			calls.push(["openPane", kind]);
+			if (paneFails) throw new Error("pane failed");
+		},
 		async resetGrants(kinds) { calls.push(["resetGrants", [...kinds]]); return bundleId; },
 	};
 }
@@ -92,6 +109,90 @@ test("waiting for the user succeeds once the toggles are on", async () => {
 	assert.deepEqual(reports.map((entry) => entry.phase), ["waiting"]);
 	assert.deepEqual(reports[0].missing, ["accessibility", "screenRecording"]);
 	assert.equal(reports[0].bundleId, "com.injacency.fixture");
+});
+
+const HALF = { accessibility: true, screenRecording: false };
+const afterRegister = (calls) => calls.slice(calls.findIndex(([name]) => name === "register") + 1);
+
+test("guide steps mark the first missing kind as the one to act on", () => {
+	const kinds = ["accessibility", "screenRecording"];
+	assert.deepEqual(guideSteps(kinds, kinds), [{ kind: "accessibility", state: "current" }, { kind: "screenRecording", state: "pending" }]);
+	assert.deepEqual(guideSteps(kinds, ["screenRecording"]), [{ kind: "accessibility", state: "granted" }, { kind: "screenRecording", state: "current" }]);
+	assert.deepEqual(guideSteps(kinds, []), [{ kind: "accessibility", state: "granted" }, { kind: "screenRecording", state: "granted" }]);
+	// A grant the user switched back off becomes the current step again.
+	assert.deepEqual(guideSteps(kinds, ["accessibility"]), [{ kind: "accessibility", state: "current" }, { kind: "screenRecording", state: "granted" }]);
+});
+
+test("with the panel, panes open one at a time and follow the grants", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, MISSING_BOTH, HALF, GRANTED], guide: ["ok"] });
+	const reports = [];
+	const result = await preparePermissions(client, { timeoutMs: 5_000, pollMs: 1, sleep: async () => {}, report: (entry) => reports.push(entry) });
+	assert.equal(result.ready, true);
+	assert.equal(reports[0].guided, true);
+	assert.deepEqual(afterRegister(client.calls), [
+		["guide", ["accessibility:current", "screenRecording:pending"]],
+		["openPane", "accessibility"],
+		// Nothing granted yet: the refresh is only a heartbeat, the pane stays put.
+		["status"], ["guide", ["accessibility:current", "screenRecording:pending"]],
+		["status"], ["guide", ["accessibility:granted", "screenRecording:current"]], ["openPane", "screenRecording"],
+		// The finished panel is left for the helper to remove.
+		["status"], ["guide", ["accessibility:granted", "screenRecording:granted"]],
+	]);
+});
+
+test("a helper built before the panel keeps the old behaviour", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, GRANTED], guide: [new Error("Unknown command 'permissionGuide'")] });
+	const reports = [];
+	const result = await preparePermissions(client, { timeoutMs: 5_000, pollMs: 1, sleep: async () => {}, report: (entry) => reports.push(entry) });
+	assert.equal(result.ready, true);
+	assert.equal(reports[0].guided, false);
+	assert.deepEqual(afterRegister(client.calls), [
+		["guide", ["accessibility:current", "screenRecording:pending"]],
+		["openPane", "accessibility"], ["openPane", "screenRecording"],
+		["status"],
+	]);
+});
+
+test("a call that does not wait never shows a panel nobody would advance", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH], guide: ["ok"] });
+	const reports = [];
+	await preparePermissions(client, { timeoutMs: 0, report: (entry) => reports.push(entry) });
+	assert.equal(reports[0].guided, false);
+	assert.deepEqual(afterRegister(client.calls), [["openPane", "accessibility"], ["openPane", "screenRecording"], ["status"]]);
+});
+
+test("a missed panel refresh does not end the wait", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, HALF, GRANTED], guide: ["ok", new Error("helper is relaunching"), "ok"] });
+	const result = await preparePermissions(client, { timeoutMs: 5_000, pollMs: 1, sleep: async () => {} });
+	assert.equal(result.ready, true);
+	// The pane still moved on although the panel missed that refresh.
+	assert.deepEqual(afterRegister(client.calls).filter(([name]) => name === "openPane"), [["openPane", "accessibility"], ["openPane", "screenRecording"]]);
+	assert.deepEqual(client.calls.at(-1), ["guide", ["accessibility:granted", "screenRecording:granted"]]);
+});
+
+test("the panel is removed when the wait ends without the grants", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH], guide: ["ok"] });
+	const result = await preparePermissions(client, { timeoutMs: 20, pollMs: 5 });
+	assert.equal(result.ready, false);
+	assert.deepEqual(result.missing, ["accessibility", "screenRecording"]);
+	assert.deepEqual(client.calls.at(-1), ["hideGuide"]);
+	assert.equal(client.calls.filter(([name]) => name === "hideGuide").length, 1);
+});
+
+test("the panel is removed when the helper stays dead", async () => {
+	const dead = helperUnreachableError("/tmp/fixture.sock");
+	const client = fakeClient({ statuses: [MISSING_BOTH, MISSING_BOTH, dead, dead], guide: ["ok"] });
+	const result = await preparePermissions(client, { timeoutMs: 5_000, pollMs: 1, sleep: async () => {} });
+	assert.equal(result.unreachable, "/tmp/fixture.sock");
+	assert.deepEqual(client.calls.at(-1), ["hideGuide"]);
+});
+
+test("the panel is removed when its first pane cannot be opened", async () => {
+	const client = fakeClient({ statuses: [MISSING_BOTH], guide: ["ok"], paneFails: true });
+	await assert.rejects(preparePermissions(client, { timeoutMs: 5_000, pollMs: 1, sleep: async () => {} }), /pane failed/);
+	assert.deepEqual(afterRegister(client.calls), [
+		["guide", ["accessibility:current", "screenRecording:pending"]], ["openPane", "accessibility"], ["hideGuide"],
+	]);
 });
 
 test("a helper that dies after the panes open is relaunched once, never thrown", async () => {
@@ -162,13 +263,17 @@ test("helper locations honour the helper's own overrides", () => {
 test("the wire request rejects an error reply and resolves a result", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "rotom-helper-rpc-"));
 	const socketPath = join(directory, "bridge.sock");
+	const guideRequests = [];
 	const server = createServer((socket) => {
 		socket.setEncoding("utf8");
 		socket.on("data", (chunk) => {
 			const request = JSON.parse(chunk.trim());
+			if (request.cmd === "permissionGuide") guideRequests.push(request);
 			const reply = request.cmd === "checkPermissions"
 				? { id: request.id, ok: true, result: { accessibility: true, screenRecording: false, source: { pid: 4242 } } }
-				: { id: request.id, ok: false, error: { message: "no such command" } };
+				: request.cmd === "permissionGuide"
+					? { id: request.id, ok: true, result: { accepted: true } }
+					: { id: request.id, ok: false, error: { message: "no such command" } };
 			socket.end(`${JSON.stringify(reply)}\n`);
 		});
 	});
@@ -179,6 +284,13 @@ test("the wire request rejects an error reply and resolves a result", async () =
 		await assert.rejects(helperRequest(socketPath, "shutdown"), /no such command/);
 		const client = createHelperClient({ locations: { socketPath, userAppPath: "/tmp/App.app", systemAppPath: "/tmp/System.app" }, exec: () => ({ stdout: "", stderr: "", status: 0 }) });
 		assert.deepEqual(await client.status(), { accessibility: true, screenRecording: false, pid: 4242 });
+		// The panel request carries kinds and states only; the helper owns the wording.
+		await client.guide("setup-1-a", guideSteps(["accessibility"], ["accessibility"]));
+		await client.hideGuide("setup-1-a");
+		assert.deepEqual(guideRequests.map(({ id, ...rest }) => rest), [
+			{ cmd: "permissionGuide", action: "show", guideId: "setup-1-a", steps: [{ kind: "accessibility", state: "current" }] },
+			{ cmd: "permissionGuide", action: "hide", guideId: "setup-1-a" },
+		]);
 	} finally {
 		await new Promise((resolve) => server.close(resolve));
 		await rm(directory, { recursive: true, force: true });

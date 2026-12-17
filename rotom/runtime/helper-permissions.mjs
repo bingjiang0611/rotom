@@ -43,6 +43,7 @@ export const helperPermissionCopy = {
 	paneHint: (kind) => kind === "accessibility"
 		? "隐私与安全性 → 辅助功能：打开 pi-computer-use"
 		: "隐私与安全性 → 屏幕录制：打开 pi-computer-use",
+	guided: "系统设置旁边的引导面板会标出当前这一步；授权一项后自动切到下一项的页面。",
 };
 
 /** Transport failure: the helper is not listening, died, or was blocked at launch. */
@@ -204,6 +205,13 @@ export function createHelperClient(options = {}) {
 		async openPane(kind) {
 			await request("openPermissionPane", { kind }, 5_000);
 		},
+		/** Draw or refresh the step panel beside System Settings; a helper built before it rejects the command. */
+		async guide(guideId, steps) {
+			await request("permissionGuide", { action: "show", guideId, steps }, 2_000);
+		},
+		async hideGuide(guideId) {
+			await request("permissionGuide", { action: "hide", guideId }, 2_000);
+		},
 		/** The bundle id macOS files grants under; read from the install, never guessed. */
 		async bundleId() {
 			const plist = join(appPath(), "Contents", "Info.plist");
@@ -222,6 +230,42 @@ export function createHelperClient(options = {}) {
 				if (result.status !== 0) throw new Error(`tccutil reset ${service} 失败：${String(result.stderr ?? "").trim() || `exit ${result.status}`}`);
 			}
 			return bundleId;
+		},
+	};
+}
+
+/** What the panel shows for each kind: the first one still missing is the step to act on. */
+export function guideSteps(kinds, missing) {
+	const current = kinds.find((kind) => missing.includes(kind));
+	return kinds.map((kind) => ({ kind, state: !missing.includes(kind) ? "granted" : kind === current ? "current" : "pending" }));
+}
+
+/**
+ * The step panel for one waiting run, or undefined when this helper cannot draw it.
+ * The helper only renders: every poll re-sends the full state, which also tells the
+ * helper this run is still alive (it removes a panel nobody refreshes).
+ */
+async function startGuide(client, kinds) {
+	if (typeof client.guide !== "function") return undefined;
+	const guideId = `setup-${process.pid}-${Date.now().toString(36)}`;
+	try {
+		await client.guide(guideId, guideSteps(kinds, kinds));
+	} catch {
+		return undefined;
+	}
+	let current = kinds[0];
+	return {
+		/** Redraw for the latest status and move System Settings to the next missing pane. */
+		async advance(missing) {
+			// A helper that is mid-relaunch misses one refresh; the next poll redraws it.
+			await client.guide(guideId, guideSteps(kinds, missing)).catch(() => undefined);
+			const next = kinds.find((kind) => missing.includes(kind));
+			if (next === undefined || next === current) return;
+			current = next;
+			await client.openPane(next);
+		},
+		async close() {
+			await client.hideGuide?.(guideId).catch(() => undefined);
 		},
 	};
 }
@@ -279,17 +323,32 @@ async function repairPermissions(client, options) {
 	const bundleId = await client.resetGrants(missing);
 	await client.restart();
 	await client.register();
-	for (const kind of missing) await client.openPane(kind);
-	report({ phase: "waiting", status, missing, bundleId });
-
 	const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
-	while (deadline > 0 && Date.now() < deadline) {
-		await sleep(pollMs);
-		status = await readStatus();
-		if (allGranted(status)) return { ready: true, status, reset: true, waited: true, bundleId };
+	// The panel advances only while this call polls, so a call that returns at once
+	// keeps the old behaviour, as does a helper that cannot draw the panel.
+	const guide = deadline > 0 ? await startGuide(client, missing) : undefined;
+	try {
+		// Each pane replaces the previous one in System Settings. With the panel the user
+		// is walked through them in order; without it every missing pane is still opened.
+		if (guide) await client.openPane(missing[0]);
+		else for (const kind of missing) await client.openPane(kind);
+		report({ phase: "waiting", status, missing, bundleId, guided: guide !== undefined });
+
+		while (deadline > 0 && Date.now() < deadline) {
+			await sleep(pollMs);
+			status = await readStatus();
+			await guide?.advance(missingKinds(status));
+			// The helper keeps the finished panel up briefly, then removes it itself.
+			if (allGranted(status)) return { ready: true, status, reset: true, waited: true, bundleId };
+		}
+		const final = await readStatus();
+		if (allGranted(final)) await guide?.advance([]);
+		else await guide?.close();
+		return { ready: allGranted(final), status: final, reset: true, waited: deadline > 0, missing: missingKinds(final), bundleId };
+	} catch (error) {
+		await guide?.close();
+		throw error;
 	}
-	const final = await readStatus();
-	return { ready: allGranted(final), status: final, reset: true, waited: deadline > 0, missing: missingKinds(final), bundleId };
 }
 
 /** Read-only status: never launches, registers, resets, or opens a pane. */
