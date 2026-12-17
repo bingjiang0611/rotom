@@ -36,6 +36,23 @@ interface PermissionFlowCopy {
 	stillMissing(kinds: PermissionKind[]): string;
 }
 
+export type GuideStepState = "granted" | "current" | "pending";
+
+export interface GuideStep {
+	kind: PermissionKind;
+	state: GuideStepState;
+}
+
+/**
+ * The step panel a platform helper can draw beside its settings window. It only
+ * renders: the flow re-sends the full state on every poll, which also keeps the
+ * panel alive, and a helper that cannot draw it rejects `show`.
+ */
+export interface PermissionGuide {
+	show(steps: GuideStep[], signal?: AbortSignal): Promise<void>;
+	hide(): Promise<void>;
+}
+
 export interface PermissionBridge {
 	kinds: PermissionKindCopy[];
 	copy: PermissionFlowCopy;
@@ -46,6 +63,10 @@ export interface PermissionBridge {
 	// recheck lets a new grant become visible to the helper.
 	restartHelper(signal?: AbortSignal): Promise<void>;
 	permissionHint?: string;
+	guide?: PermissionGuide;
+	/** How often the flow re-reads the grants while the menu is open. */
+	pollMs?: number;
+	sleep?(ms: number, signal: AbortSignal): Promise<void>;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -64,6 +85,59 @@ function missingKinds(status: PermissionStatus, kinds: PermissionKindCopy[]): Pe
 	return kinds.flatMap(({ kind }) => granted(status, kind) ? [] : [kind]);
 }
 
+/** The first kind still missing is the one the user acts on; the rest wait their turn. */
+export function guideSteps(kinds: PermissionKind[], missing: PermissionKind[]): GuideStep[] {
+	const current = kinds.find((kind) => missing.includes(kind));
+	return kinds.map((kind) => ({ kind, state: !missing.includes(kind) ? "granted" : kind === current ? "current" : "pending" }));
+}
+
+function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(done, ms);
+		function done() {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", done);
+			resolve();
+		}
+		signal.addEventListener("abort", done, { once: true });
+	});
+}
+
+/**
+ * Drives the panel and the settings pane from the latest status. Opening the next
+ * pane is the only side effect beyond drawing, and it happens once per kind.
+ */
+function guideDriver(bridge: PermissionBridge, guide: PermissionGuide, signal?: AbortSignal) {
+	const kinds = bridge.kinds.map(({ kind }) => kind);
+	let current: PermissionKind | undefined;
+	return {
+		async advance(status: PermissionStatus) {
+			const missing = missingKinds(status, bridge.kinds);
+			// A helper that is restarting misses one refresh; the next poll redraws it.
+			await guide.show(guideSteps(kinds, missing), signal).catch(() => undefined);
+			const next = kinds.find((kind) => missing.includes(kind));
+			if (next === undefined || next === current) return;
+			current = next;
+			await bridge.openPermissionPane(next, signal).catch(() => undefined);
+		},
+		hide: () => guide.hide().catch(() => undefined),
+	};
+}
+
+async function startGuide(bridge: PermissionBridge, status: PermissionStatus, signal?: AbortSignal) {
+	if (!bridge.guide) return undefined;
+	const kinds = bridge.kinds.map(({ kind }) => kind);
+	try {
+		await bridge.guide.show(guideSteps(kinds, missingKinds(status, bridge.kinds)), signal);
+	} catch {
+		// A helper built before the panel: the menu alone, exactly as before.
+		return undefined;
+	}
+	const driver = guideDriver(bridge, bridge.guide, signal);
+	await driver.advance(status);
+	return driver;
+}
+
 export async function ensurePermissions(
 	ctx: ExtensionContext,
 	bridge: PermissionBridge,
@@ -79,6 +153,26 @@ export async function ensurePermissions(
 	// the helper and the user only has to enable existing entries.
 	await bridge.registerPermissions(signal).catch(() => undefined);
 
+	const guide = await startGuide(bridge, status, signal);
+	try {
+		status = await promptUntilGranted(ctx, bridge, helperPath, status, guide, signal);
+		await guide?.advance(status);
+		return status;
+	} catch (error) {
+		await guide?.hide();
+		throw error;
+	}
+}
+
+async function promptUntilGranted(
+	ctx: ExtensionContext,
+	bridge: PermissionBridge,
+	helperPath: string,
+	initial: PermissionStatus,
+	guide: ReturnType<typeof guideDriver> | undefined,
+	signal?: AbortSignal,
+): Promise<PermissionStatus> {
+	let status = initial;
 	while (!allGranted(status, bridge.kinds)) {
 		throwIfAborted(signal);
 
@@ -88,7 +182,44 @@ export async function ensurePermissions(
 			.map(({ openOption }) => openOption);
 		options.push("Recheck (restarts helper)", "Cancel");
 
-		const choice = await ctx.ui.select(bridge.copy.prompt(status, helperPath, bridge.permissionHint), options, { signal });
+		// With the panel up, grants are read in the background and the menu closes by
+		// itself once they are all on; the menu stays for Recheck and Cancel.
+		const menu = new AbortController();
+		const stopMenu = () => menu.abort();
+		signal?.addEventListener("abort", stopMenu, { once: true });
+		// A changed set of missing kinds also closes the menu, so it is redrawn with
+		// options that match what is still missing.
+		let watched: PermissionStatus | undefined;
+		const watcher = guide ? (async () => {
+			const sleep = bridge.sleep ?? defaultSleep;
+			while (!menu.signal.aborted) {
+				await sleep(bridge.pollMs ?? 2_000, menu.signal);
+				if (menu.signal.aborted) return;
+				const next = await bridge.checkPermissions(signal).catch(() => undefined);
+				if (!next || menu.signal.aborted) continue;
+				await guide.advance(next);
+				if (missingKinds(next, bridge.kinds).join() !== missing.join()) {
+					watched = next;
+					menu.abort();
+				}
+			}
+		})() : undefined;
+		let choice: string | undefined;
+		try {
+			choice = await ctx.ui.select(bridge.copy.prompt(status, helperPath, bridge.permissionHint), options, { signal: menu.signal });
+		} catch (error) {
+			if (!watched) throw error;
+		} finally {
+			menu.abort();
+			signal?.removeEventListener("abort", stopMenu);
+			await watcher;
+		}
+		throwIfAborted(signal);
+		if (watched) {
+			status = watched;
+			if (allGranted(status, bridge.kinds)) ctx.ui.notify(bridge.copy.readyMessage, "info");
+			continue;
+		}
 		if (!choice || choice === "Cancel") throw new Error(bridge.copy.incompleteError(helperPath));
 
 		const selected = bridge.kinds.find(({ openOption }) => choice === openOption);
@@ -103,6 +234,8 @@ export async function ensurePermissions(
 				ctx.ui.notify(bridge.copy.readyMessage, "info");
 			} else {
 				ctx.ui.notify(bridge.copy.stillMissing(missingKinds(status, bridge.kinds)), "warning");
+				// The restarted helper starts without a panel; redraw it right away.
+				await guide?.advance(status);
 			}
 		}
 	}

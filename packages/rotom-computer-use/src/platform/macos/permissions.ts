@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ensurePermissions, type PermissionKind, type PermissionStatus } from "../../permissions.ts";
+import { ensurePermissions, type GuideStep, type PermissionGuide, type PermissionKind, type PermissionStatus } from "../../permissions.ts";
 import { toBoolean, toFiniteNumber, toOptionalString } from "../coerce.ts";
 import type { PlatformReadyState } from "../types.ts";
 import { HELPER_APP_PATH, macosHelper } from "./helper.ts";
@@ -90,6 +90,22 @@ async function registerPermissions(signal?: AbortSignal): Promise<void> {
 	await macosHelper.command("registerPermissions", {}, { signal, timeoutMs: 15_000 });
 }
 
+/**
+ * The helper's step panel beside System Settings (`permissionGuide`). It carries
+ * kinds and states only; the helper owns every word the panel shows.
+ */
+function helperGuide(): PermissionGuide {
+	const guideId = `first-use-${process.pid}-${Date.now().toString(36)}`;
+	return {
+		async show(steps: GuideStep[], signal?: AbortSignal) {
+			await macosHelper.command("permissionGuide", { action: "show", guideId, steps }, { signal, timeoutMs: 2_000 });
+		},
+		async hide() {
+			await macosHelper.command("permissionGuide", { action: "hide", guideId }, { timeoutMs: 2_000 });
+		},
+	};
+}
+
 export async function ensureMacosReady(
 	ctx: ExtensionContext,
 	state: PlatformReadyState,
@@ -139,6 +155,7 @@ export async function ensureMacosReady(
 				},
 				restartHelper: (permissionSignal) => macosHelper.restart(permissionSignal ?? signal),
 				permissionHint: attributionHint,
+				guide: helperGuide(),
 			},
 			HELPER_APP_PATH,
 			signal,
