@@ -23,22 +23,28 @@ Computer Use `0.5.1-rotom.9` 已取消全部操作授权，包括敏感操作、
 | pid 投递 | 真机没有成功记录 |
 | 后台打字、输入法分流（H2）、剪贴板恢复、前台接管暂停与恢复、租约强制校验 | 只有离线测试和原生自测（L1） |
 | B 阶段 B1–B6 | 未通过；本机端点安全会终止每次换新 bundle id 的 fixture 副本 |
-| 授权引导面板 | JS 驱动逻辑有离线测试（L1）；Swift 面板只有源码，未编译、未打进归档、未上真机 |
+| 授权引导面板 | 真机（macOS 27，`.rotom.19`）：面板位置/不抢焦点、跟随移动（用户报告）、关闭后同次运行不重弹、两项授予后完成并自动消失；首次工具调用菜单缺授权时打开面板与页面、全部授予后自动关闭并继续工具。中文文案/强调色/占位图标与拖拽（用户报告）已验证；英文文案仅 Swift 离线自测 |
 
 表中 GUI 能力证据未因发布而扩大。0.2.1 的实际 tgz 原生门禁新增了自动签名复用、停止/替换/再启动、协议 11 与隔离 PID/可执行路径验证，不证明 GUI 任务或 B1–B6 通过。旧文档的测试行数、截图相似、源码构建成功和 isolated fixture 结果不能替代对应真机验收。
 
 仲裁仍按**协作式**描述：helper 已有 token/HMAC、过期和撤销校验实现，但 B4 未通过真机验收，角色自报也没有变成本机同一用户下的身份隔离。Computer Use 默认免操作授权；仲裁和用户停止不是 OS 沙箱。
 
-## 授权引导面板（未交付）
+## 授权引导面板（`.rotom.19`，真机已验证，未发布）
 
-2026-12-17 新增 `native/macos/permission_guide.swift`、helper 的 `permissionGuide` 命令和 `rotom/runtime/helper-permissions.mjs` 里的驱动逻辑，行为合同见 [本机执行合同](../contracts/local-execution.md)。当前状态：
+2026-12-17 新增并打包 `native/macos/permission_guide.swift`、helper 的 `permissionGuide` 命令、`rotom/runtime/helper-permissions.mjs` 驱动逻辑和首次调用菜单接入；行为合同见 [本机执行合同](../contracts/local-execution.md)。组件为 `@injaneity/pi-computer-use@0.5.1-rotom.19`，归档与摘要已同步到 `product-config.mjs`、lockfile 和 `vendor/README.md`；旧 helper 遇到未知命令仍回退到原菜单/打开全部页面流程。
 
-- JS 驱动（逐项打开页面、每次轮询刷新面板、旧 helper 回退、超时收起）有离线测试；它已随 runtime 源码生效，但遇到现有 helper 会因命令不存在而回退到原行为，用户看不到任何变化。
-- 首次调用 Computer Use 工具时的授权菜单（组件内 `src/permissions.ts`）也接上了面板：能画面板时自动打开第一个缺失项的页面，菜单打开期间后台轮询授权并驱动面板，缺失项变化时重绘菜单、全部授予时菜单自动关闭；Recheck 与 Cancel 保留。旧 helper 保持原菜单流程，不自动打开页面、不后台轮询。这部分在组件归档里，需随 helper 一起重新打包才会生效。
-- helper 增加显示名 `Rotom Computer Use` 与占位图标（`assets/macos/AppIcon.icns`，由 `scripts/make-placeholder-icon.py` 生成）。`.app` 目录名、`CFBundleName` 与 bundle id 不变；系统设置列表到底显示新名还是 `pi-computer-use` 未在真机确认，提示文案因此同时写两个名字。改 `Info.plist` 会让下次自动同步替换已装 helper，ad-hoc 签名的安装会因此丢授权，由 `/computer-setup` 修复。
-- Swift 面板在没有 macOS 工具链的环境里写成，**从未编译**。源码树因此与已打包的 `.rotom.18` 归档不一致，`third-party-archive.test.mjs` 的 Computer Use 源码一致性用例在重新打包前会失败，这是预期状态而不是可以忽略的噪声。
-- 交付前必须在 Mac 上完成：`npm run test:macos-native-self-tests`（含新增的 `--permission-guide-self-test`）、构建 universal helper、升包版本并重新打包归档、同步 `product-config.mjs` 与 lockfile，然后在真机上核对下列未验证项。
-- 真机未验证项：面板是否跟随系统设置窗口并留在屏幕内；首次点击能否触发关闭按钮；图标能否拖进辅助功能/屏幕录制列表；面板是否抢走系统设置的焦点；屏幕录制授予后同一 helper 进程是否立刻读到（读不到时依赖既有的一次重启恢复）；中英文文案是否与系统语言一致；系统设置列表显示的名字与图标；首次调用时菜单能否被后台轮询自动关闭。
+真机（macOS 27，ad-hoc 签名 `.rotom.19`，中文系统语言）已验证：
+
+- 面板显示在系统设置旁（300×237）且不抢前台焦点；用户报告面板随系统设置窗口移动；中文标题/步骤/拖拽提示/完成文案正常；当前步骤高亮和圆点为系统强调色（蓝色，非灰色）。
+- 系统设置列表显示 bundle 文件名 `pi-computer-use`（不是 `Rotom Computer Use`），列表行显示占位图标；拖拽图标进列表由用户报告成功。因此 `helper-permissions.mjs` 与组件 `permissions.ts` 的提示文案已改为实际列表名，并重新打包 `.19` 归档（`d2996eea`）。
+- 点面板右上角 `×` 后同一 helper 进程运行期间不再被刷新重弹；等待超时或调用方退出时面板收起。
+- 首次 Computer Use 工具调用（`ensurePermissions`）在缺授权时自动打开引导面板和当前缺失项页面；授予后同一次 helper 进程内即读到新状态并更新面板，全部授予后显示两项完成/“授权完成，可以关闭系统设置了。”并自动关闭，TUI 授权菜单自动关闭且不再重开，工具继续执行（`find_roots` 返回 12 个窗口根节点）。
+
+未验证/限制：
+
+- 英文系统界面文案仅通过 Swift 离线自测（`copy-language`）；真机为中文系统，未在英文系统核对。
+- 面板自动把系统设置切换到下一页的单独路径未逐项分离计时；面板状态推进与全部完成自动关闭已在真机确认。
+- 真机验证期间有旧版 rotom 会话启动，自动同步把 helper 临时降回 `.16`，ad-hoc 授权失效并导致录屏提示反复出现；恢复 `.19` 后通过。验证时应避免并行启动旧版会话。
 - 未覆盖：系统设置里的 "System & App Protection Override" 面板。代码不认识它，也未确认 helper 是否需要它；见该面板的调查结论前不要把它加进引导。
 
 ## 已完成的代码与离线工作
