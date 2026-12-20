@@ -1,6 +1,7 @@
 import { type Static, Type } from "typebox";
 import { getShellEnv } from "../../utils/shell.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
+import { isArgumentObject, normalizeStringAlias } from "./argument-aliases.ts";
 import { type BashIdleNotice, startIdleWatch } from "./bash-idle-notice.ts";
 import {
 	type BashOperations,
@@ -9,7 +10,7 @@ import {
 	createLocalShellOperations,
 	ShellTimeoutError,
 } from "./bash-local-operations.ts";
-import { OutputAccumulator, type OutputSnapshot } from "./output-accumulator.ts";
+import { createShellOutputSanitizer, OutputAccumulator, type OutputSnapshot } from "./output-accumulator.ts";
 import { BASH_UPDATE_THROTTLE_MS, createShellRenderers } from "./renderers/bash.ts";
 import { type TypeBoxAgentTool, wrapToolDefinition } from "./tool-definition-wrapper.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, type TruncationResult } from "./truncate.ts";
@@ -29,7 +30,7 @@ const bashSchema = Type.Object({
 	compact: Type.Optional(
 		Type.Boolean({
 			description:
-				"Return only the last 80 lines / 8KB, including for programmatic callers. Omitted output is saved in full to a local file. Use for noisy checks; read that file when the excerpt lacks required evidence. Default: false.",
+				"Limit the head/tail excerpt to 80 lines / 8KB, including programmatic callers. Omitted output is saved in full to a local file. For noisy checks, read the file when the excerpt lacks required evidence. Default: false.",
 		}),
 	),
 });
@@ -51,9 +52,9 @@ export type BashToolInput = Static<typeof bashSchema>;
 const bashOutputSchema = Type.Object({
 	output: Type.String({ description: "Combined stdout and stderr, possibly truncated" }),
 	truncated: Type.Boolean(),
-	full_output_path: Type.Optional(Type.String({ description: "Full output, when truncated" })),
+	full_output_path: Type.Optional(Type.String({ description: "Full raw output, when the excerpt omits output" })),
 	full_output_error: Type.Optional(
-		Type.String({ description: "Why the full output could not be saved, when truncated and saving failed" }),
+		Type.String({ description: "Why the full raw output could not be saved, when the excerpt omits output" }),
 	),
 	exit_code: Type.Number(),
 	wall_time_seconds: Type.Number(),
@@ -152,7 +153,7 @@ export function createShellToolDefinition(
 	return {
 		name: config.name,
 		label: config.label,
-		description: `Execute a ${config.shellName} command in the current working directory. Returns stdout and stderr. Output is truncated to last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). If truncated, full output is saved to a temp file. compact=true lowers the limit to 80 lines / 8KB for both direct and programmatic callers. Optionally provide a timeout in seconds.`,
+		description: `Run a ${config.shellName} command in the current working directory; returns stdout and stderr. Long output keeps its head and tail within ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is first); CR progress is folded. Full raw output is saved to a temp file if the excerpt differs. compact=true limits to 80 lines / 8KB for all callers. Timeout is optional in seconds.`,
 		promptSnippet: config.promptSnippet,
 		promptGuidelines: exposeSessionEnvironment && config.promptGuidelines ? [...config.promptGuidelines] : undefined,
 		parameters: bashSchema,
@@ -175,6 +176,7 @@ export function createShellToolDefinition(
 			);
 			const output = new OutputAccumulator({
 				tempFilePrefix: config.tempFilePrefix,
+				transform: createShellOutputSanitizer(),
 				...(compact ? { maxLines: COMPACT_MAX_LINES, maxBytes: COMPACT_MAX_BYTES } : {}),
 			});
 			let acceptingOutput = true;
@@ -186,7 +188,7 @@ export function createShellToolDefinition(
 				if (!onUpdate || !updateDirty) return;
 				updateDirty = false;
 				lastUpdateAt = Date.now();
-				const snapshot = output.snapshot({ persistIfTruncated: true });
+				const snapshot = output.snapshot();
 				const idle = idleWatch?.current();
 				onUpdate({
 					content: [{ type: "text", text: snapshot.content || "" }],
@@ -238,38 +240,37 @@ export function createShellToolDefinition(
 				scheduleOutputUpdate();
 			};
 
-			const finishOutput = async () => {
+			const finishOutput = async (reportExcerpt = true) => {
 				acceptingOutput = false;
 				idleWatch?.stop();
-				output.finish();
+				output.finish({ saveRaw: reportExcerpt ? "excerpt" : "limits" });
 				clearUpdateTimer();
 				emitOutputUpdate();
 				// The file path is only final after closing: a write can still fail while the file flushes.
 				await output.closeTempFile();
-				return output.snapshot({ persistIfTruncated: true });
+				return output.snapshot(true);
 			};
 
 			const formatOutput = (snapshot: OutputSnapshot, emptyText = "(no output)") => {
 				const truncation = snapshot.truncation;
 				let text = snapshot.content || emptyText;
 				let details: BashToolDetails | undefined;
-				if (truncation.truncated) {
-					details = { truncation, ...outputFileDetails(snapshot) };
+				if (snapshot.rawOutputOmitted) {
+					details = { ...(truncation.truncated ? { truncation } : {}), ...outputFileDetails(snapshot) };
 					const file = snapshot.fullOutputFile;
 					const fullOutput =
 						file?.kind === "failed"
 							? `Could not save the full output: ${file.error}`
 							: `Full output: ${file?.path}`;
-					const startLine = truncation.totalLines - truncation.outputLines + 1;
-					const endLine = truncation.totalLines;
-					if (truncation.lastLinePartial) {
-						const lastLineSize = formatSize(output.getLastLineBytes());
-						text += `\n\n[Showing last ${formatSize(truncation.outputBytes)} of line ${startLine} (line is ${lastLineSize}). ${fullOutput}]`;
-					} else if (truncation.truncatedBy === "lines") {
-						text += `\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines}. ${fullOutput}]`;
-					} else {
-						text += `\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines} (${formatSize(truncation.maxBytes)} limit). ${fullOutput}]`;
-					}
+					const excerpt = truncation.truncated
+						? `Showing beginning and end of ${truncation.totalLines} lines (${formatSize(truncation.maxBytes)} limit). `
+						: "";
+					const display = snapshot.progressFolded
+						? "Progress updates folded. "
+						: !excerpt
+							? "Raw output differs from this excerpt. "
+							: "";
+					text += `\n\n[${excerpt}${display}${fullOutput}]`;
 				}
 				return { text, details };
 			};
@@ -289,7 +290,11 @@ export function createShellToolDefinition(
 					});
 					exitCode = result.exitCode;
 				} catch (err) {
-					const snapshot = await finishOutput();
+					const interrupted =
+						err instanceof Error && (err.message === "aborted" || err.message.startsWith("timeout:"));
+					// A custom operation can throw a background handoff receipt. Keep the original error
+					// and only finish its existing raw spool; do not create one just for display cleanup.
+					const snapshot = await finishOutput(interrupted);
 					const { text } = formatOutput(snapshot, "");
 					if (err instanceof Error && err.message === "aborted") {
 						throw bashError(appendStatus(text, "Command aborted"), "aborted");
@@ -314,7 +319,7 @@ export function createShellToolDefinition(
 				}
 				const wallTimeSeconds = Math.round((performance.now() - startedAt) / 100) / 10;
 				const fullOutput = compact
-					? { content: snapshot.content, truncated: snapshot.truncation.truncated }
+					? { content: snapshot.content, truncated: !!snapshot.rawOutputOmitted }
 					: await output.readFullOutput(STRUCTURED_OUTPUT_MAX_BYTES);
 				const structuredContent: BashToolOutput = {
 					output: fullOutput.content,
@@ -376,7 +381,11 @@ export function createBashToolDefinition(
 	cwd: string,
 	options?: BashToolOptions,
 ): ToolDefinition<typeof bashSchema, BashToolDetails | undefined, BashRenderState> {
-	return createShellToolDefinition(cwd, bashToolConfig, options);
+	return {
+		...createShellToolDefinition(cwd, bashToolConfig, options),
+		prepareArguments: (input) =>
+			(isArgumentObject(input) ? normalizeStringAlias(input, "command", "cmd") : input) as BashToolInput,
+	};
 }
 
 export function createBashTool(cwd: string, options?: BashToolOptions): TypeBoxAgentTool<typeof bashSchema> {

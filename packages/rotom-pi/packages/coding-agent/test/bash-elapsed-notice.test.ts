@@ -107,7 +107,7 @@ describe("bash elapsed-time notice", () => {
 
 			const rendered = stripAnsi(component.render(200).join("\n"));
 			expect(rendered.match(/Full output:/g)?.length ?? 0).toBe(1);
-			expect(rendered).not.toContain("[Showing lines 2001-4000 of 4000. Full output:");
+			expect(rendered).not.toContain("[Showing beginning and end of 4000 lines");
 			expect(rendered).not.toContain("[elapsed: 12.4s]");
 		} finally {
 			nowSpy.mockRestore();

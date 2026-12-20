@@ -36,7 +36,9 @@ describe("user bash output truncation (#10164)", () => {
 		expect(await readFile(result.fullOutputPath!, "utf-8")).toBe(first + last);
 
 		expect(result.cancelled).toBe(cancelled);
-		expect(result.output).toBe(last);
+		expect(result.output).toMatch(/^error: missing build dependency\n\[\.\.\. output omitted \.\.\.\]\ny+$/);
+		expect(result.output.endsWith(last.slice(-1000))).toBe(true);
+		expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(50 * 1024);
 		expect(result.truncated).toBe(true);
 		expect(
 			bashExecutionToText({ role: "bashExecution", command: "cat build.log", timestamp: 0, ...result }),

@@ -12,6 +12,7 @@ import type { Theme } from "../../../modes/interactive/theme/theme.ts";
 import type { ToolDefinition } from "../../extensions/types.ts";
 import type { EditToolDetails } from "../edit.ts";
 import { computeEditsDiff, type Edit, type EditDiffError, type EditDiffResult } from "../edit-diff.ts";
+import { EDIT_RESULT_PREVIEW_HEADER } from "../edit-result-preview.ts";
 import { renderToolPath, str } from "../render-utils.ts";
 
 type EditPreview = EditDiffResult | EditDiffError;
@@ -94,37 +95,39 @@ function formatEditResult(
 	const rawPath = str(args?.file_path ?? args?.path);
 	const previewDiff = preview && !("error" in preview) ? preview.diff : undefined;
 	const previewError = preview && "error" in preview ? preview.error : undefined;
+	const resultDiff = result.details?.diff;
+	const diffOutput =
+		resultDiff && resultDiff !== previewDiff ? renderDiff(resultDiff, { filePath: rawPath ?? undefined }) : undefined;
 	if (isError) {
+		// An applied edit can carry an error from then_run. Keep those diagnostics,
+		// but don't display the model excerpt again beside the authoritative diff.
 		const errorText = result.content
-			.filter((c) => c.type === "text")
+			.filter(
+				(c, index) =>
+					c.type === "text" && !(resultDiff && index === 1 && c.text?.startsWith(EDIT_RESULT_PREVIEW_HEADER)),
+			)
 			.map((c) => c.text || "")
 			.join("\n");
-		if (!errorText || errorText === previewError) {
-			return undefined;
-		}
-		return theme.fg("error", errorText);
+		const errorOutput = errorText && errorText !== previewError ? theme.fg("error", errorText) : undefined;
+		if (diffOutput && errorOutput) return `${diffOutput}\n\n${errorOutput}`;
+		return diffOutput ?? errorOutput;
 	}
 
-	const resultDiff = result.details?.diff;
-	if (resultDiff && resultDiff !== previewDiff) {
-		return renderDiff(resultDiff, { filePath: rawPath ?? undefined });
-	}
-
-	return undefined;
+	return diffOutput;
 }
 function getEditHeaderBg(
 	preview: EditPreview | undefined,
 	settledError: boolean | undefined,
 	theme: Theme,
 ): (text: string) => string {
+	if (settledError) {
+		return (text: string) => theme.bg("toolErrorBg", text);
+	}
 	if (preview) {
 		if ("error" in preview) {
 			return (text: string) => theme.bg("toolErrorBg", text);
 		}
 		return (text: string) => theme.bg("toolSuccessBg", text);
-	}
-	if (settledError) {
-		return (text: string) => theme.bg("toolErrorBg", text);
 	}
 	return (text: string) => theme.bg("toolPendingBg", text);
 }
@@ -187,7 +190,7 @@ export const editRenderers: Pick<ToolDefinition<any, any>, "renderCall" | "rende
 			component.previewPending = true;
 			const requestKey = argsKey;
 			void computeEditsDiff(previewInput.path, previewInput.edits, context.cwd).then((preview) => {
-				if (component.previewArgsKey === requestKey) {
+				if (component.previewPending && component.previewArgsKey === requestKey) {
 					setEditPreview(component, preview, requestKey);
 					context.invalidate();
 				}
@@ -207,7 +210,7 @@ export const editRenderers: Pick<ToolDefinition<any, any>, "renderCall" | "rende
 		const previewInput = getRenderablePreviewInput(context.args as RenderableEditArgs | undefined);
 		const argsKey = previewInput ? JSON.stringify({ path: previewInput.path, edits: previewInput.edits }) : undefined;
 		const typedResult = result as EditToolResultLike;
-		const resultDiff = !context.isError ? typedResult.details?.diff : undefined;
+		const resultDiff = typedResult.details?.diff;
 		let changed = false;
 		if (callComponent) {
 			if (typeof resultDiff === "string") {

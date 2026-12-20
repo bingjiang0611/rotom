@@ -29,6 +29,62 @@ function text(result: { content: { type: string; text?: string }[] }) {
 }
 
 describe("compact shell output", () => {
+	it("keeps the beginning and end of a real command while saving its middle", async () => {
+		const result = await createBashTool(process.cwd()).execute("head-tail", { command: "seq 1 3000", compact: true });
+		const data = result.structuredContent as BashToolOutput;
+		if (data.full_output_path) logs.add(data.full_output_path);
+		expect(data.output).toMatch(/^1\n2\n/);
+		expect(data.output).toMatch(/\n2999\n3000\n?$/);
+		expect(data.output).not.toMatch(/^1500$/m);
+		expect(readFileSync(data.full_output_path!, "utf8")).toMatch(/^1\n[\s\S]*\n1500\n[\s\S]*\n3000\n$/);
+	});
+
+	it("folds progress only in the completed excerpt, not in the stream or raw log", async () => {
+		const chunks = ["start\r", "\nzero\r", "half\r", "done\r", "\nlast"];
+		const original = chunks.join("");
+		const tool = createBashTool(process.cwd(), {
+			operations: {
+				async exec(_command, _cwd, { onData }) {
+					for (const chunk of chunks) onData(Buffer.from(chunk));
+					return { exitCode: 0 };
+				},
+			},
+		});
+		let streamed = "";
+		const result = await tool.execute("progress", { command: "fixture", compact: true }, undefined, (update) => {
+			streamed = text(update);
+		});
+		const data = result.structuredContent as BashToolOutput;
+		if (data.full_output_path) logs.add(data.full_output_path);
+		expect(streamed).toBe(original);
+		expect(data.output).toBe("start\r\ndone\r\nlast");
+		expect(data.truncated).toBe(true);
+		expect(text(result)).toContain(data.full_output_path);
+		expect(readFileSync(data.full_output_path!, "utf8")).toBe(original);
+	});
+
+	it.each([false, true])("strips split ANSI from the folded progress excerpt (compact=%s)", async (compact) => {
+		const chunks = ["start\n\x1b[", "32mSTALE-FRAME\x1b[0m\r", "\x1b[32mnew\x1b[", "0m\nend\n"];
+		const raw = chunks.join("");
+		const tool = createBashTool(process.cwd(), {
+			operations: {
+				async exec(_command, _cwd, { onData }) {
+					for (const chunk of chunks) onData(Buffer.from(chunk));
+					return { exitCode: 0 };
+				},
+			},
+		});
+		const result = await tool.execute("ansi-progress", { command: "fixture", compact });
+		const data = result.structuredContent as BashToolOutput;
+		const path = result.details?.fullOutputPath;
+		if (path) logs.add(path);
+		expect(text(result)).toMatch(/^start\nnew\nend\n/);
+		expect(text(result)).not.toMatch(/[\x1b\r]|STALE-FRAME/u);
+		expect(readFileSync(path!, "utf8")).toBe(raw);
+		expect(data.output).toBe(compact ? "start\nnew\nend\n" : raw);
+		expect(data.truncated).toBe(compact);
+	});
+
 	it("bounds direct and programmatic output identically and preserves the complete log", async () => {
 		const original = Array.from({ length: 1000 }, (_, i) => `${i}: fixture output`).join("\n");
 		const result = await shell(original).execute("compact", { command: "fixture", compact: true });
@@ -36,9 +92,10 @@ describe("compact shell output", () => {
 		expect(data.exit_code).toBe(0);
 		expect(data.truncated).toBe(true);
 		expect(data.output.split("\n")).toHaveLength(80);
-		expect(data.output).toBe(original.split("\n").slice(-80).join("\n"));
+		const lines = original.split("\n");
+		expect(data.output).toBe([...lines.slice(0, 26), "[... output omitted ...]", ...lines.slice(-53)].join("\n"));
 		expect(text(result)).toContain(data.output);
-		expect(text(result)).toContain("Showing lines 921-1000 of 1000");
+		expect(text(result)).toContain("Showing beginning and end of 1000 lines");
 		expect(text(result)).toContain(data.full_output_path);
 		logs.add(data.full_output_path!);
 		expect(readFileSync(data.full_output_path!, "utf8")).toBe(original);
@@ -46,7 +103,7 @@ describe("compact shell output", () => {
 	});
 
 	it("does not launder failed checks or discard a failure outside the excerpt", async () => {
-		const original = `ERROR: exact failure evidence\n${"noise\n".repeat(1000)}final status\n`;
+		const original = `${"noise\n".repeat(500)}ERROR: exact failure evidence\n${"noise\n".repeat(500)}final status\n`;
 		const result = await shell(original, 7).execute("failure", { command: "fixture", compact: true });
 		const data = result.structuredContent as BashToolOutput;
 		expect(result.isError).toBe(true);

@@ -193,7 +193,7 @@ describe("bash tool", () => {
 		const text = result.content[0]?.type === "text" ? result.content[0].text : "";
 		expect(text).toContain("\n299999\n300000\n");
 		expect(text).toMatch(
-			new RegExp(`\\[Showing lines \\d+-300000 of 300000\\. Could not save the full output: .*${code}`),
+			new RegExp(`\\[Showing beginning and end of 300000 lines .* Could not save the full output: .*${code}`),
 		);
 		expect(result.details?.fullOutputPath).toBeUndefined();
 		expect(result.details?.fullOutputError).toContain(code);
@@ -245,7 +245,7 @@ describe("bash tool", () => {
 
 		// The notice holds the temp file path, so it wraps when the temp dir path is long (macOS).
 		const rendered = stripAnsi(component.render(200).join("\n")).replace(/\s+/g, " ");
-		expect(rendered).not.toContain("[Showing lines");
+		expect(rendered).not.toContain("[Showing beginning and end");
 		expect(rendered).toMatch(new RegExp(`\\[Could not save the full output: .*${code}.*\\. Truncated: `));
 	});
 });

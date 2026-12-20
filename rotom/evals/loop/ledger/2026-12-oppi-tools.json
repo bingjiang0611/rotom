@@ -1,0 +1,15 @@
+[
+  {
+    "schema": "rotom-loop-ledger/v1",
+    "id": "L-2026-12-20-oppi-tools",
+    "date": "2026-12-20",
+    "title": "工具结果保留关键证据并兼容常见参数别名",
+    "hypothesis": "edit 的行号预览可减少只为确认修改而回读文件；bash 头尾摘录和进度折叠可保留开头错误及末尾结论；校验前归一化无歧义别名可避免无效派发。收益须在正确性不退化的前提下另测。",
+    "change": "mechanism",
+    "measurement": "离线 `node scripts/qa-tool-surface.mjs`（合成输入、faux provider、产品实际加载的工具，23 个用例）：同一 ecd4962b 基线、同一组 4 个验收文件（入口、support、fixtures 和标准 .md），未应用候选改动的独立 worktree 为 6/23；加本次候选改动的隔离重建安装连续 2 次 23/23，每次 24 次工具派发、0 次网络尝试、0 个扩展错误。两次运行与基线使用相同用例集，差异只来自候选改动；这是离线结构对照，不是真实模型 A/B。check:pi 通过，重装后的 runtime identity 与构建时的源码摘要一致。Qoder dfmodel `gate --smoke` 的 behavior-scoped-read 两侧均为 upstream_error_frame，0/1 个可评分配对；无真实模型样本。",
+    "result": "离线结构验收通过：edit 正文 2975 个 UTF‑16 代码单元（含成功回执，≤3000）、完整 patch 与失败不写入；bash 首尾、预算、退出码和原始日志字节/哈希；进度摘录无 CR/ANSI；别名与 Background 交接。这批改动的真实模型效果 unknown，不推断任务成功率、token、成本或延迟。已在隔离安装上验证；未发版，未切换日常版本。",
+    "evidence": "unmeasured",
+    "decision": "open",
+    "source": "docs/agent/tool-efficiency.md"
+  }
+]

@@ -5,6 +5,7 @@
 # Ignore only: these directories may belong to live sessions and must not be deleted.
 .pi/
 .eval/
+/.qa-tool-surface/
 
 # Reserved for local user customization.
 AGENTS.md

@@ -1,16 +1,35 @@
 import { open } from "node:fs/promises";
+import { splitIncompleteAnsiSuffix, stripAnsi } from "../../utils/ansi.ts";
 import { createOutputFileStream, type OutputFileResult, type OutputFileStream } from "../../utils/output-files.ts";
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type TruncationResult, truncateTail } from "./truncate.ts";
+import { sanitizeBinaryOutput } from "../../utils/shell.ts";
+import { OutputExcerpt, ProgressExcerpt } from "./output-excerpt.ts";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type TruncationResult } from "./truncate.ts";
 
 export interface OutputAccumulatorOptions {
 	maxLines?: number;
 	maxBytes?: number;
 	tempFilePrefix?: string;
+	/** A separate display stream; the live snapshot and full log still receive raw output. */
+	transform?: (text: string, final: boolean) => string;
+	keepCRLF?: boolean;
+}
+
+/** Sanitize shell display text without leaking fragments of ANSI sequences split across chunks. */
+export function createShellOutputSanitizer(): NonNullable<OutputAccumulatorOptions["transform"]> {
+	let pendingAnsi = "";
+	return (text, final) => {
+		const { complete, pending } = splitIncompleteAnsiSuffix(pendingAnsi + text);
+		pendingAnsi = final ? "" : pending;
+		return sanitizeBinaryOutput(stripAnsi(complete));
+	};
 }
 
 export interface OutputSnapshot {
 	content: string;
 	truncation: TruncationResult;
+	progressFolded?: boolean;
+	/** The final tool excerpt lacks some original bytes, even if its cleaned text fits. */
+	rawOutputOmitted?: boolean;
 	/** Set once the full output goes to a file. While output streams in, `saved` means the file is being written. */
 	fullOutputFile?: OutputFileResult;
 }
@@ -21,43 +40,37 @@ export interface FullOutput {
 	truncated: boolean;
 }
 
-function byteLength(text: string): number {
-	return Buffer.byteLength(text, "utf-8");
-}
-
 /**
  * Incrementally tracks streaming output with bounded memory.
  *
  * Appends decode chunks with a streaming UTF-8 decoder, keeps only a decoded
- * tail for display snapshots, and opens a temp file when the full output needs
+ * excerpt for display snapshots, and opens a temp file when the full output needs
  * to be preserved.
  */
 export class OutputAccumulator {
-	private readonly maxLines: number;
 	private readonly maxBytes: number;
-	private readonly maxRollingBytes: number;
 	private readonly tempFilePrefix: string;
+	private readonly transform: OutputAccumulatorOptions["transform"];
 	private readonly decoder = new TextDecoder();
+	private readonly rawExcerpt: OutputExcerpt;
+	private readonly displayExcerpt: OutputExcerpt;
+	private readonly progress: ProgressExcerpt;
 
 	private rawChunks: Buffer[] = [];
-	private tailText = "";
-	private tailBytes = 0;
-	private tailStartsAtLineBoundary = true;
 	private totalRawBytes = 0;
-	private totalDecodedBytes = 0;
-	private completedLines = 0;
-	private totalLines = 0;
-	private currentLineBytes = 0;
-	private hasOpenLine = false;
 	private finished = false;
+	private rawOutputOmitted = false;
 
 	private tempFile: OutputFileStream | undefined;
 
 	constructor(options: OutputAccumulatorOptions = {}) {
-		this.maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
+		const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
 		this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-		this.maxRollingBytes = Math.max(this.maxBytes * 2, 1);
 		this.tempFilePrefix = options.tempFilePrefix ?? "pi-output";
+		this.transform = options.transform;
+		this.rawExcerpt = new OutputExcerpt(maxLines, this.maxBytes);
+		this.displayExcerpt = new OutputExcerpt(maxLines, this.maxBytes);
+		this.progress = new ProgressExcerpt(this.displayExcerpt, options.keepCRLF ?? true);
 	}
 
 	append(data: Buffer): void {
@@ -66,50 +79,46 @@ export class OutputAccumulator {
 		}
 
 		this.totalRawBytes += data.length;
-		this.appendDecodedText(this.decoder.decode(data, { stream: true }));
+		this.appendDecodedText(this.decoder.decode(data, { stream: true }), false);
 
-		if (this.tempFile || this.shouldUseTempFile()) {
-			this.ensureTempFile().write(data);
-		} else if (data.length > 0) {
-			this.rawChunks.push(data);
+		if (data.length > 0) {
+			// Operations may reuse their buffer after onData returns; the spool writes asynchronously.
+			const owned = Buffer.from(data);
+			if (this.tempFile || this.shouldUseTempFile()) this.ensureTempFile().write(owned);
+			else this.rawChunks.push(owned);
 		}
 	}
 
-	finish(): void {
+	finish({ saveRaw = "progress" }: { saveRaw?: "progress" | "excerpt" | "limits" } = {}): void {
 		if (this.finished) {
 			return;
 		}
 		this.finished = true;
-		this.appendDecodedText(this.decoder.decode());
-		if (this.shouldUseTempFile()) {
+		this.appendDecodedText(this.decoder.decode(), true);
+		// A bare CR at EOF is not printable; CRLF pairs have already been kept by the excerpt.
+		if (saveRaw !== "excerpt") this.progress.finish();
+		const overLimit = this.shouldUseTempFile() || this.displayExcerpt.truncated;
+		// Compare bytes only when the original and display both fit in memory. Comparing decoded
+		// strings (or individual chunks) would miss invalid UTF-8/BOM or mistake split ANSI for a change.
+		this.rawOutputOmitted =
+			saveRaw === "excerpt" &&
+			(overLimit || !Buffer.from(this.displayExcerpt.retainedTail()).equals(Buffer.concat(this.rawChunks)));
+		if (overLimit || this.rawOutputOmitted || (saveRaw === "progress" && this.progress.folded)) {
 			this.ensureTempFile();
 		}
 	}
 
-	snapshot(options: { persistIfTruncated?: boolean } = {}): OutputSnapshot {
-		const tailTruncation = truncateTail(this.getRetainedText(), {
-			maxLines: this.maxLines,
-			maxBytes: this.maxBytes,
-		});
-		const truncated = this.totalLines > this.maxLines || this.totalDecodedBytes > this.maxBytes;
-		const truncatedBy = truncated
-			? (tailTruncation.truncatedBy ?? (this.totalDecodedBytes > this.maxBytes ? "bytes" : "lines"))
-			: null;
-		const truncation: TruncationResult = {
-			...tailTruncation,
-			truncated,
-			truncatedBy,
-			totalLines: this.totalLines,
-			totalBytes: this.totalDecodedBytes,
-			maxLines: this.maxLines,
-			maxBytes: this.maxBytes,
+	snapshot(final = false): OutputSnapshot {
+		// Consumers of live updates (including Background's foreign-bash adapter) expect a raw
+		// prefix until a log exists, and a rolling tail thereafter. Only the final result is folded.
+		const truncation = final ? this.displayExcerpt.snapshot(true) : this.rawExcerpt.snapshot();
+		return {
+			content: truncation.content,
+			truncation,
+			fullOutputFile: this.tempFile?.result,
+			progressFolded: final && this.progress.folded,
+			rawOutputOmitted: final && this.rawOutputOmitted,
 		};
-
-		if (options.persistIfTruncated && truncation.truncated) {
-			this.ensureTempFile();
-		}
-
-		return { content: truncation.content, truncation, fullOutputFile: this.tempFile?.result };
 	}
 
 	/** Flush and close the temp file. Never rejects: a failed file shows up as `failed` in later snapshots. */
@@ -157,97 +166,29 @@ export class OutputAccumulator {
 		}
 	}
 
-	getLastLineBytes(): number {
-		return this.currentLineBytes;
-	}
-
-	private appendDecodedText(text: string): void {
-		if (text.length === 0) {
-			return;
-		}
-
-		const bytes = byteLength(text);
-		this.totalDecodedBytes += bytes;
-		this.tailText += text;
-		this.tailBytes += bytes;
-		if (this.tailBytes > this.maxRollingBytes * 2) {
-			this.trimTail();
-		}
-
-		let newlines = 0;
-		let lastNewline = -1;
-		for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) {
-			newlines++;
-			lastNewline = i;
-		}
-		if (newlines === 0) {
-			this.currentLineBytes += bytes;
-			this.hasOpenLine = true;
-		} else {
-			this.completedLines += newlines;
-			const tail = text.slice(lastNewline + 1);
-			this.currentLineBytes = byteLength(tail);
-			this.hasOpenLine = tail.length > 0;
-		}
-		this.totalLines = this.completedLines + (this.hasOpenLine ? 1 : 0);
-	}
-
-	private trimTail(): void {
-		const buffer = Buffer.from(this.tailText, "utf-8");
-		if (buffer.length <= this.maxRollingBytes) {
-			this.tailBytes = buffer.length;
-			return;
-		}
-
-		let start = buffer.length - this.maxRollingBytes;
-		while (start < buffer.length && (buffer[start] & 0xc0) === 0x80) {
-			start++;
-		}
-
-		this.tailStartsAtLineBoundary = start === 0 ? this.tailStartsAtLineBoundary : buffer[start - 1] === 0x0a;
-		this.tailText = buffer.subarray(start).toString("utf-8");
-		this.tailBytes = byteLength(this.tailText);
-	}
-
-	/**
-	 * The retained tail, for display and as the fallback of `readFullOutput()`. Clipping drops the partial
-	 * first line of the tail. When the tail is only the end of one over-long line (plus blank lines),
-	 * nothing is left, so it keeps the end of that line instead.
-	 */
-	private getRetainedText(): string {
-		const clippedText = this.getSnapshotText();
-		return clippedText.trim().length === 0 ? this.tailText : clippedText;
+	private appendDecodedText(text: string, final: boolean): void {
+		this.rawExcerpt.append(text);
+		this.progress.append(this.transform ? this.transform(text, final) : text);
 	}
 
 	/** The retained tail within `maxBytes`, marked as truncated only when output is missing. */
 	private readRetainedOutput(maxBytes: number): FullOutput {
-		let bytes = Buffer.from(this.getRetainedText(), "utf-8");
+		let bytes = Buffer.from(this.rawExcerpt.retainedTail(), "utf-8");
 		if (bytes.length > maxBytes) {
 			let start = bytes.length - maxBytes;
 			while (start < bytes.length && (bytes[start] & 0xc0) === 0x80) start++;
 			bytes = bytes.subarray(start);
 		}
 		const tail = bytes.toString("utf-8");
-		const omitted = this.totalDecodedBytes - bytes.length;
+		const omitted = this.rawExcerpt.bytes - bytes.length;
 		if (omitted === 0) {
 			return { content: tail, truncated: false };
 		}
 		return { content: `[... ${omitted} bytes omitted ...]\n\n${tail}`, truncated: true };
 	}
 
-	private getSnapshotText(): string {
-		if (this.tailStartsAtLineBoundary) {
-			return this.tailText;
-		}
-
-		const firstNewline = this.tailText.indexOf("\n");
-		return firstNewline === -1 ? this.tailText : this.tailText.slice(firstNewline + 1);
-	}
-
 	private shouldUseTempFile(): boolean {
-		return (
-			this.totalRawBytes > this.maxBytes || this.totalDecodedBytes > this.maxBytes || this.totalLines > this.maxLines
-		);
+		return this.totalRawBytes > this.maxBytes || this.rawExcerpt.truncated;
 	}
 
 	private ensureTempFile(): OutputFileStream {

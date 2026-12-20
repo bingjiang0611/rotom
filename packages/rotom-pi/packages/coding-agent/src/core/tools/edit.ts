@@ -3,6 +3,7 @@ import { access as fsAccess, readFile as fsReadFile, writeFile as fsWriteFile } 
 import { type Static, Type } from "typebox";
 import { splitBom } from "../../utils/text.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
+import { isArgumentObject, normalizeStringAlias, prepareFilePath } from "./argument-aliases.ts";
 import {
 	applyEditsToNormalizedContent,
 	applyReplacementsToOriginal,
@@ -10,6 +11,7 @@ import {
 	generateEditDiff,
 	normalizeToLF,
 } from "./edit-diff.ts";
+import { formatEditResultPreview, MAX_EDIT_RESULT_LENGTH } from "./edit-result-preview.ts";
 import { withFileMutationQueue } from "./file-mutation-queue.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { type EditRenderState, editRenderers } from "./renderers/edit.ts";
@@ -46,21 +48,6 @@ export const editToolSystemPromptContribution = {
 } as const;
 
 export type EditToolInput = Static<typeof editSchema>;
-type LegacyEditToolInput = EditToolInput & {
-	oldText?: unknown;
-	newText?: unknown;
-};
-
-type SingleEditInput = { oldText: string; newText: string };
-
-function isSingleEditInput(value: unknown): value is SingleEditInput {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		return false;
-	}
-
-	const edit = value as Record<string, unknown>;
-	return typeof edit.oldText === "string" && typeof edit.newText === "string";
-}
 
 export interface EditToolDetails {
 	/** Display-oriented diff of the changes made */
@@ -95,37 +82,68 @@ export interface EditToolOptions {
 	operations?: EditOperations;
 }
 
-function prepareEditArguments(input: unknown): EditToolInput {
-	if (!input || typeof input !== "object") {
-		return input as EditToolInput;
-	}
-
-	const args = input as Record<string, unknown>;
-
-	// Some models (Opus 4.6, GLM-5.1) send edits as a JSON string instead of an array.
-	// Others send a single edit object instead of a one-element edits array.
-	if (typeof args.edits === "string") {
-		try {
-			const parsed = JSON.parse(args.edits);
-			if (Array.isArray(parsed)) {
-				args.edits = parsed;
-			} else if (isSingleEditInput(parsed)) {
-				args.edits = [parsed];
+function prepareReplacement(input: unknown, index: number, requireExactStrings = false): unknown {
+	if (!isArgumentObject(input)) return input;
+	const edit = normalizeStringAlias(input, "oldText", "old_string", `edits.${index}.oldText`);
+	const prepared = normalizeStringAlias(edit, "newText", "new_string", `edits.${index}.newText`);
+	if (requireExactStrings || prepared !== input) {
+		for (const key of ["oldText", "newText"]) {
+			if (Object.hasOwn(prepared, key) && typeof prepared[key] !== "string") {
+				throw new Error(`Invalid argument edits.${index}.${key}: expected a string.`);
 			}
-		} catch {}
-	} else if (isSingleEditInput(args.edits)) {
-		args.edits = [args.edits];
+		}
+	}
+	return prepared;
+}
+
+function prepareReplacements(input: unknown): unknown {
+	let edits = input;
+	// Some models send a JSON string or a single object instead of an array.
+	if (typeof input === "string") {
+		try {
+			const parsed: unknown = JSON.parse(input);
+			if (Array.isArray(parsed) || isArgumentObject(parsed)) edits = parsed;
+		} catch {
+			return input; // Let schema validation report the malformed value.
+		}
+	}
+	if (isArgumentObject(edits)) return [prepareReplacement(edits, 0, typeof input === "string")];
+	if (!Array.isArray(edits)) return edits;
+	const prepared = edits.map((edit, index) => prepareReplacement(edit, index));
+	return prepared.every((edit, index) => edit === edits[index]) ? edits : prepared;
+}
+
+function prepareEditArguments(input: unknown): EditToolInput {
+	if (!isArgumentObject(input)) return input as EditToolInput;
+	const args = prepareFilePath<Record<string, unknown>>(input);
+	const hasEdits = Object.hasOwn(args, "edits");
+	const hasSnakeCase = Object.hasOwn(args, "old_string") || Object.hasOwn(args, "new_string");
+	if (hasEdits && hasSnakeCase) {
+		throw new Error(
+			"Conflicting arguments: edits and top-level old_string/new_string. Put all replacements in edits.",
+		);
+	}
+	const edits = prepareReplacements(args.edits);
+	if (!hasSnakeCase && !Object.hasOwn(args, "oldText") && !Object.hasOwn(args, "newText")) {
+		return (edits === args.edits ? args : { ...args, edits }) as EditToolInput;
 	}
 
-	const legacy = args as LegacyEditToolInput;
-	if (typeof legacy.oldText !== "string" || typeof legacy.newText !== "string") {
-		return args as EditToolInput;
+	// Keep the documented camelCase append contract, but never discard an explicitly invalid edits value.
+	if (hasEdits && !Array.isArray(edits)) {
+		throw new Error(
+			"Invalid argument edits: supply an array of replacements, or omit edits to use a top-level pair.",
+		);
 	}
-
-	const edits = Array.isArray(legacy.edits) ? [...legacy.edits] : [];
-	edits.push({ oldText: legacy.oldText, newText: legacy.newText });
-	const { oldText: _oldText, newText: _newText, ...rest } = legacy;
-	return { ...rest, edits } as EditToolInput;
+	const { oldText: _oldText, newText: _newText, old_string: _oldString, new_string: _newString, ...rest } = args;
+	const index = Array.isArray(edits) ? edits.length : 0;
+	const replacement: Record<string, unknown> = {};
+	for (const key of ["oldText", "newText", "old_string", "new_string"]) {
+		if (Object.hasOwn(args, key)) replacement[key] = args[key];
+	}
+	return {
+		...rest,
+		edits: [...(Array.isArray(edits) ? edits : []), prepareReplacement(replacement, index, true)],
+	} as EditToolInput;
 }
 
 function validateEditInput(input: EditToolInput): { path: string; edits: Edit[] } {
@@ -197,8 +215,12 @@ export function createEditToolDefinition(
 					);
 				}
 				const { baseContent, newContent, replacements } = prepared;
-				// Diff before writing, so diff computation cannot fail after the write.
+				// Prepare both diff views before writing, so computation cannot fail after the write.
 				const editDiff = generateEditDiff(path, baseContent, newContent, replacements);
+				const summary = `Successfully replaced ${edits.length} block(s)`;
+				const receipt = path.length <= 512 ? `${summary} in ${path}.` : `${summary}.`;
+				// The model sees both text blocks with a newline between them.
+				const preview = formatEditResultPreview(editDiff.diff, MAX_EDIT_RESULT_LENGTH - receipt.length - 1);
 				throwIfAborted();
 
 				// Splice into the original text, so untouched lines keep their line endings. Without any CR
@@ -212,8 +234,9 @@ export function createEditToolDefinition(
 					content: [
 						{
 							type: "text",
-							text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
+							text: receipt,
 						},
+						{ type: "text", text: preview },
 					],
 					details: editDiff,
 				};

@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Container, type Terminal, Text, type TUI, TuiMainScreen } from "@earendil-works/pi-tui";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { ExtensionToolContext } from "../src/core/extensions/types.ts";
 import { createEditToolDefinition } from "../src/core/tools/edit.ts";
-import { computeEditsDiff, type Edit } from "../src/core/tools/edit-diff.ts";
+import type { Edit } from "../src/core/tools/edit-diff.ts";
 import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
@@ -89,10 +90,7 @@ describe("edit tool TUI rendering", () => {
 		);
 		const lines = (await readFile(filePath, "utf8")).trimEnd().split("\n");
 		const edits = createLargeEdits(lines);
-		const diff = await computeEditsDiff(filePath, edits, process.cwd());
-		if ("error" in diff) {
-			throw new Error(diff.error);
-		}
+		const tool = createEditToolDefinition(process.cwd());
 
 		const terminal = new FakeTerminal();
 		const tui: TUI = new TuiMainScreen(terminal);
@@ -106,7 +104,7 @@ describe("edit tool TUI rendering", () => {
 			"tool-call-1",
 			{ path: filePath, edits },
 			{},
-			createEditToolDefinition(process.cwd()),
+			tool,
 			tui,
 			process.cwd(),
 		);
@@ -130,14 +128,10 @@ describe("edit tool TUI rendering", () => {
 
 		const redrawsBeforeResult = tui.fullRedraws;
 		const clearsBeforeResult = terminal.fullClearCount;
-		component.updateResult(
-			{
-				content: [{ type: "text", text: `Successfully replaced ${edits.length} block(s) in ${filePath}.` }],
-				details: diff,
-				isError: false,
-			},
-			false,
-		);
+		const result = await tool.execute("tool-call-1", { path: filePath, edits }, undefined, undefined, {
+			cwd: dir,
+		} as ExtensionToolContext);
+		component.updateResult({ ...result, isError: false });
 		tui.requestRender();
 		await waitForRender();
 
@@ -148,56 +142,68 @@ describe("edit tool TUI rendering", () => {
 		expect(settledRender).toContain("line 50 changed");
 		expect(settledRender).toContain("line 950 changed");
 		expect(settledRender).not.toContain("Successfully replaced");
+		expect(settledRender).not.toContain("Applied diff");
+		expect(settledRender.match(/line 50 changed/g)).toHaveLength(1);
 	});
 
-	it("reconstructs the boxed preview from a settled result without argsComplete", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "pi-edit-replay-"));
-		tempDirs.push(dir);
-		const filePath = join(dir, "replay-edit.txt");
-		await writeFile(
-			filePath,
-			`${Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n")}
+	it.each([false, true])(
+		"reconstructs the boxed preview without argsComplete (then_run failed: %s)",
+		async (isError) => {
+			const dir = await mkdtemp(join(tmpdir(), "pi-edit-replay-"));
+			tempDirs.push(dir);
+			const filePath = join(dir, "replay-edit.txt");
+			await writeFile(
+				filePath,
+				`${Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n")}
 `,
-			"utf8",
-		);
-		const lines = (await readFile(filePath, "utf8")).trimEnd().split("\n");
-		const edits = createLargeEdits(lines).slice(0, 2);
-		const diff = await computeEditsDiff(filePath, edits, process.cwd());
-		if ("error" in diff) {
-			throw new Error(diff.error);
-		}
-		await rm(filePath, { force: true });
+				"utf8",
+			);
+			const lines = (await readFile(filePath, "utf8")).trimEnd().split("\n");
+			const edits = createLargeEdits(lines).slice(0, 2);
+			const tool = createEditToolDefinition(process.cwd());
+			const result = await tool.execute("tool-call-replay", { path: filePath, edits }, undefined, undefined, {
+				cwd: dir,
+			} as ExtensionToolContext);
+			await rm(filePath, { force: true });
 
-		const terminal = new FakeTerminal();
-		const tui: TUI = new TuiMainScreen(terminal);
-		const component = new ToolExecutionComponent(
-			"edit",
-			"tool-call-replay",
-			{ path: filePath, edits },
-			{},
-			createEditToolDefinition(process.cwd()),
-			tui,
-			process.cwd(),
-		);
-		tui.addChild(component);
-		tui.start();
-		await waitForRender();
+			const terminal = new FakeTerminal();
+			const tui: TUI = new TuiMainScreen(terminal);
+			const component = new ToolExecutionComponent(
+				"edit",
+				"tool-call-replay",
+				{ path: filePath, edits },
+				{},
+				tool,
+				tui,
+				process.cwd(),
+			);
+			tui.addChild(component);
+			tui.start();
+			await waitForRender();
 
-		component.updateResult(
-			{
-				content: [{ type: "text", text: `Successfully replaced ${edits.length} block(s) in ${filePath}.` }],
-				details: diff,
-				isError: false,
-			},
-			false,
-		);
-		await waitForRender();
-		await waitForRender();
+			// Action Fusion appends a separate command report and keeps the edit's details.
+			component.updateResult({
+				...result,
+				isError,
+				content: isError
+					? [...result.content, { type: "text", text: "[then_run:failed]\nCommand exited with code 7" }]
+					: result.content,
+			});
+			await waitForRender();
+			await waitForRender();
 
-		const rendered = component.render(80).join("\n");
-		expect(rendered).toContain("line 50 changed");
-		expect(rendered).toContain("line 150 changed");
-	});
+			const rendered = component.render(80).join("\n");
+			expect(rendered).toContain("line 50 changed");
+			expect(rendered).toContain("line 150 changed");
+			expect(rendered.match(/line 50 changed/g)).toHaveLength(1);
+			expect(rendered).not.toContain("Applied diff");
+			if (isError) {
+				expect(rendered).toContain("Successfully replaced");
+				expect(rendered).toContain("[then_run:failed]");
+				expect(rendered).toContain("Command exited with code 7");
+			}
+		},
+	);
 
 	it("shows a preflight error without rendering a diff when the edits do not apply", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-edit-preflight-"));

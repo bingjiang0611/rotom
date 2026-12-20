@@ -70,7 +70,7 @@ function rebuildBashResultRenderComponent(
 	const fullOutputError = result.details?.fullOutputError;
 	// The model's footer names the file or why it could not be saved; the warning below says the same.
 	const footerMarker = fullOutputPath ?? fullOutputError;
-	if (!options.isPartial && truncation?.truncated && footerMarker && output.endsWith("]")) {
+	if (!options.isPartial && footerMarker && output.endsWith("]")) {
 		const footerStart = output.lastIndexOf("\n\n[");
 		if (footerStart !== -1 && output.slice(footerStart).includes(footerMarker)) {
 			output = output.slice(0, footerStart).trimEnd();

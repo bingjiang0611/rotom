@@ -6,11 +6,8 @@
  * - Direct calls from modes that need bash execution
  */
 
-import { splitIncompleteAnsiSuffix, stripAnsi } from "../utils/ansi.ts";
-import { createOutputFileStream, type OutputFileStream } from "../utils/output-files.ts";
-import { sanitizeBinaryOutput } from "../utils/shell.ts";
 import type { BashOperations } from "./tools/bash.ts";
-import { DEFAULT_MAX_BYTES, truncateTail } from "./tools/truncate.ts";
+import { createShellOutputSanitizer, OutputAccumulator } from "./tools/output-accumulator.ts";
 
 // ============================================================================
 // Types
@@ -52,83 +49,33 @@ export async function executeBashWithOperations(
 	operations: BashOperations,
 	options?: BashExecutorOptions,
 ): Promise<BashResult> {
-	const outputChunks: string[] = [];
-	let outputBytes = 0;
-	let discardedOutput = false;
-	const maxOutputBytes = DEFAULT_MAX_BYTES * 2;
-
-	let tempFile: OutputFileStream | undefined;
-	let totalBytes = 0;
 	// Output after the command ended (from processes it left running) is not part of its result.
 	let acceptingOutput = true;
-
-	const ensureTempFile = () => {
-		if (tempFile) {
-			return;
-		}
-		tempFile = createOutputFileStream("pi-bash", ".log");
-		for (const chunk of outputChunks) {
-			tempFile.write(chunk);
-		}
-	};
-
-	const decoder = new TextDecoder();
-	// Unfinished escape sequence at the end of the previous chunk, completed by the next chunk.
-	let pendingAnsi = "";
-
-	const appendText = (rawText: string) => {
-		// Sanitize: strip ANSI, replace binary garbage, normalize newlines
-		const text = sanitizeBinaryOutput(stripAnsi(rawText)).replace(/\r/g, "");
-		if (!text) {
-			return;
-		}
-
-		// Start writing to temp file if exceeds threshold
-		if (totalBytes > DEFAULT_MAX_BYTES) {
-			ensureTempFile();
-		}
-
-		tempFile?.write(text);
-
-		// Keep rolling buffer
-		outputChunks.push(text);
-		outputBytes += text.length;
-		while (outputBytes > maxOutputBytes && outputChunks.length > 1) {
-			const removed = outputChunks.shift()!;
-			outputBytes -= removed.length;
-			discardedOutput = true;
-		}
-
-		// Stream to callback
-		if (options?.onChunk) {
-			options.onChunk(text);
-		}
-	};
-
-	const onData = (data: Buffer) => {
-		if (!acceptingOutput) {
-			return;
-		}
-		totalBytes += data.length;
-		const { complete, pending } = splitIncompleteAnsiSuffix(pendingAnsi + decoder.decode(data, { stream: true }));
-		pendingAnsi = pending;
-		appendText(complete);
-	};
-
-	const flushOutput = () => {
-		const rest = pendingAnsi + decoder.decode();
-		pendingAnsi = "";
-		appendText(rest);
-	};
+	const sanitize = createShellOutputSanitizer();
+	const output = new OutputAccumulator({
+		tempFilePrefix: "pi-bash",
+		keepCRLF: false,
+		transform(text, final) {
+			const sanitized = sanitize(text, final);
+			const delta = sanitized.replace(/\r/g, "");
+			if (delta) options?.onChunk?.(delta);
+			return sanitized;
+		},
+	});
 
 	let exitCode: number | null = null;
 	try {
-		({ exitCode } = await operations.exec(command, cwd, { onData, signal: options?.signal }));
+		({ exitCode } = await operations.exec(command, cwd, {
+			onData: (data) => {
+				if (acceptingOutput) output.append(data);
+			},
+			signal: options?.signal,
+		}));
 	} catch (err) {
 		// An aborted command still returns the output it produced so far
 		if (!options?.signal?.aborted) {
 			acceptingOutput = false;
-			await tempFile?.close();
+			await output.closeTempFile();
 			throw err;
 		}
 	}
@@ -137,24 +84,20 @@ export async function executeBashWithOperations(
 	acceptingOutput = false;
 	const cancelled = options?.signal?.aborted ?? false;
 
-	flushOutput();
-	const fullOutput = outputChunks.join("");
-	const truncationResult = truncateTail(fullOutput);
-	if (truncationResult.truncated) {
-		ensureTempFile();
-	}
-	// A failed file is dropped: the result keeps the in-memory tail without a path.
-	const saved = await tempFile?.close();
-	const truncated = discardedOutput || truncationResult.truncated;
+	output.finish();
+	await output.closeTempFile();
+	const { content, truncation, fullOutputFile, progressFolded } = output.snapshot(true);
 
 	return {
-		output: truncationResult.truncated ? truncationResult.content : fullOutput,
+		output: content,
 		exitCode: cancelled ? undefined : (exitCode ?? undefined),
 		cancelled,
-		truncated,
-		fullOutputPath: saved?.kind === "saved" ? saved.path : undefined,
+		truncated: truncation.truncated || !!progressFolded,
+		fullOutputPath: fullOutputFile?.kind === "saved" ? fullOutputFile.path : undefined,
 		// The file opens on raw bytes, before ANSI codes and carriage returns are stripped, so it can fail
 		// for output that turns out not to be truncated; nothing is missing then.
-		...(truncated && saved?.kind === "failed" ? { fullOutputError: saved.error } : {}),
+		...((truncation.truncated || progressFolded) && fullOutputFile?.kind === "failed"
+			? { fullOutputError: fullOutputFile.error }
+			: {}),
 	};
 }
