@@ -1,0 +1,126 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.5.5",
+  "piVersion": "1.10.0-rotom.1",
+  "sourceCommit": "de6705872b908d6a2fea3c16a1e284dfc13879d5",
+  "tag": "latest",
+  "sha256": "f486d68c8075d9658b9ec01a58ab0795e4d619613f03cfb409159b11bfe82093",
+  "shasum": "a4b9ca00f24bc8fcb80deff15fef94b94babeace",
+  "integrity": "sha512-qIfH+Rp8MYoDvsizjCQxexMt5WMnQOozRgQ4/oiXvJtqBWfzh/pU4FRqo2EX8XyWrPJntJEFAaZZLo+hu59XsA==",
+  "fileCount": 20277,
+  "compressedBytes": 37276578,
+  "unpackedBytes": 161583453,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.5.5.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-20T11:06:04Z",
+  "checks": {
+    "checkPi": "PASS on mac1 with Node 24.18.0",
+    "distribution": {
+      "passed": 39,
+      "failed": 0
+    },
+    "treePrivacyAudit": {
+      "status": "PASS",
+      "note": "Integrated into pack:release; the single successful pack exited 0."
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 20278,
+      "bytesChecked": 198860031,
+      "findingCount": 0
+    },
+    "historyPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 14973,
+      "bytesChecked": 614439242,
+      "commitsChecked": 1,
+      "findingCount": 0,
+      "scope": "pre-push range 462fce421bbffe2cacc45a0b5fc00b13fe9730ee..de6705872b908d6a2fea3c16a1e284dfc13879d5"
+    },
+    "isolatedInstall": {
+      "artifactFilesChecked": 20277,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "buildInfoCommit": "de6705872b908d6a2fea3c16a1e284dfc13879d5",
+      "buildInfoDirty": false
+    },
+    "isolatedUpgrade": {
+      "from": "0.5.4",
+      "to": "0.5.5",
+      "versionReadback": "0.5.5",
+      "buildInfoCommit": "de6705872b908d6a2fea3c16a1e284dfc13879d5",
+      "uninstallPassed": true
+    },
+    "defaultSmoke": {
+      "extensions": 8,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "fullSmoke": {
+      "extensions": 8,
+      "activeToolCount": 33,
+      "deferredToolsEnabled": false,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "checkPersonal": "PASS: 782/782 product tests, 113/113 Goal tests, 9/9 additional runtime/provider cases; runtimeContractGate PASS; deterministicGate PASS; referenceObservationGate DRIFT against the immutable older reference."
+  },
+  "machines": [
+    {
+      "machine": "mac1",
+      "from": "0.5.4",
+      "version": "0.5.5",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "de6705872b908d6a2fea3c16a1e284dfc13879d5",
+      "sha256": "f486d68c8075d9658b9ec01a58ab0795e4d619613f03cfb409159b11bfe82093",
+      "method": "scripts/install-release.sh into a new release directory",
+      "activeSymlink": "~/.nvm/versions/node/v24.18.0/bin/rotom -> ~/.local/share/rotom/releases/0.5.5/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20277,
+      "missing": 0,
+      "different": 0,
+      "extra": 0
+    },
+    {
+      "machine": "mac2",
+      "from": "0.5.4",
+      "version": "0.5.5",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "de6705872b908d6a2fea3c16a1e284dfc13879d5",
+      "sha256": "f486d68c8075d9658b9ec01a58ab0795e4d619613f03cfb409159b11bfe82093",
+      "method": "verified tgz copied over SSH, then scripts/install-release.sh into a new release directory",
+      "activeSymlink": "~/.local/bin/rotom -> ~/.local/share/rotom/releases/0.5.5/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20277,
+      "missing": 0,
+      "different": 0,
+      "extra": 0
+    },
+    {
+      "machine": "mac3",
+      "from": "0.5.4",
+      "version": "0.5.5",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "de6705872b908d6a2fea3c16a1e284dfc13879d5",
+      "sha256": "f486d68c8075d9658b9ec01a58ab0795e4d619613f03cfb409159b11bfe82093",
+      "method": "verified tgz copied over SSH, then scripts/install-release.sh into a new release directory",
+      "activeSymlink": "~/.local/bin/rotom -> ~/.local/share/rotom/releases/0.5.5/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20277,
+      "missing": 0,
+      "different": 0,
+      "extra": 0
+    }
+  ],
+  "activeSessionsRestarted": false,
+  "limitations": [
+    "No live model request was made during post-install verification; default and full smokes use the offline faux provider.",
+    "No background task or Scry Bridge empty-session probe was exercised for 0.5.5.",
+    "No desktop UI or interactive terminal check was run on mac2 or mac3; installation was verified by version output, build-info, symlink readback, and per-file comparison.",
+    "check-personal ran on the mac1 source tree at the frozen commit; the installed artifact was verified separately by isolated install and smoke.",
+    "The history privacy audit covers the pre-push range 462fce42..de670587, not a new full-history scan."
+  ]
+}
