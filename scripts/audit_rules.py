@@ -22,9 +22,11 @@ MAX_ARCHIVE = 64 * 1024 * 1024
 # increment. The codemode nested-call cap rebuild (about 1249 MiB) needed a
 # third approved 64 MiB increment on 2026-10-11. For the 0.5.1 release,
 # the maintainer approved 1408 MiB after measuring about 1354 MiB of coverage.
-# Further growth requires a new budget review. Per-file, archive, nesting and
-# detection limits are unchanged.
-MAX_EXPANDED = 1408 * 1024 * 1024
+# For the 0.5.4 release, the maintainer approved one more 64 MiB increment to
+# 1472 MiB after measuring 1,526,744,806 bytes (~1456 MiB) with all 434
+# history fork archives registered. Further growth requires a new budget
+# review. Per-file, archive, nesting and detection limits are unchanged.
+MAX_EXPANDED = 1472 * 1024 * 1024
 # Each fork rebuild leaves another ~32 MiB archive set in history. A history
 # blob is skipped only if its exact oid is in this ledger, which only a full
 # PASS run with --record-audited-archives writes. A new or replaced archive is

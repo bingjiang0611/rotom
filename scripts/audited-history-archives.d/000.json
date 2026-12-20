@@ -14,6 +14,10 @@
    "path": "rotom/runtime/pi/vendor/earendil-works-chord-0.85.1-rotom.1.tgz"
   },
   {
+   "oid": "0238bcd93997fe841d2b6da2e2fe549d4d8d9825",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.10.0-rotom.1.tgz"
+  },
+  {
    "oid": "029bd3e7912d9761264f75fda0f15c94f1e20243",
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.4.0-rotom.2.tgz"
   },
@@ -114,6 +118,10 @@
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.3.0-rotom.2.tgz"
   },
   {
+   "oid": "19968c9e05cb64ed4dd81d3b102233320515e3b2",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-codemode-1.10.0-rotom.1.tgz"
+  },
+  {
    "oid": "1a06952f914a7cfafd62eb9c3b98532626402218",
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-mcp-1.7.0-rotom.1.tgz"
   },
@@ -164,6 +172,10 @@
   {
    "oid": "266381fa1472d7050832ae12822857ae07ec65cb",
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-codemode-1.4.0-rotom.2.tgz"
+  },
+  {
+   "oid": "267b501800d7f46b201792ed450753d49341ba2d",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.10.0-rotom.1.tgz"
   },
   {
    "oid": "26c1feeda78eb1eaf489ae65dc25429235f3707a",
@@ -370,6 +382,14 @@
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-tui-1.4.0-rotom.3.tgz"
   },
   {
+   "oid": "5033aa91180c8ac61d2c62d37da68f86b71e866c",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-schema-1.10.0-rotom.1.tgz"
+  },
+  {
+   "oid": "5149a0f37ce6b13338ddb1038c2aaa4ebc357860",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-schema-1.10.0-rotom.1.tgz"
+  },
+  {
    "oid": "52bde176adeb2c732f49e219b95c52aeb6f03ddb",
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.5.2-rotom.1.tgz"
   },
@@ -460,26 +480,6 @@
   {
    "oid": "667080ebf9f1d4e9b6f61fc22e4de35d75a1b470",
    "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.4.0-rotom.4.tgz"
-  },
-  {
-   "oid": "68d9b06b26838fe9ab9757986385c2cedd93181c",
-   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-1.3.0-rotom.2.tgz"
-  },
-  {
-   "oid": "6942be7d424d29a36d4386e39167705cf83183d9",
-   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-1.4.0-rotom.2.tgz"
-  },
-  {
-   "oid": "6aa87fca20cf834bb1d9f93b6b3bf99ae31b546c",
-   "path": "rotom/runtime/pi/vendor/earendil-works-pi-ai-1.4.0-rotom.4.tgz"
-  },
-  {
-   "oid": "6b74dfd3db8979b6ce9b681b80f73ec3f20c8949",
-   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.3.0-rotom.3.tgz"
-  },
-  {
-   "oid": "6cc1886a1a0ac08a02c67e0d866bfe75c710f323",
-   "path": "rotom/runtime/pi/vendor/earendil-works-pi-codemode-1.3.0-rotom.2.tgz"
   }
  ]
 }
