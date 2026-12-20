@@ -12,7 +12,7 @@ export function assertQoderSurface({ assert, modelRuntime, qoder, session, envir
 		assert.equal(Boolean(auth.oauth), browserAuth);
 		assert.equal(Boolean(auth.apiKey), !browserAuth);
 		assert.equal(modelRuntime.getModel("qoder", "gmodel")?.reasoning, true, "validated IDs must resolve before account discovery for explicit selection/resume");
-		assert.equal(qoder.commands.has("qoder-models"), true);
+		assert.equal(qoder.commands.has("qoder-models"), false);
 		assert.equal(qoder.commands.has("qoder-credits"), true);
 	} else {
 		assert.equal(qoder.commands.has("qoder-models"), false);

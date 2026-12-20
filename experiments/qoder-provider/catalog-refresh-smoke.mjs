@@ -84,11 +84,11 @@ try {
     assert.equal(catalogReads, 5); assert.equal(dispatches, 4);
     summary.checks.push(`${authMode}: refresh failure stops without native retry`);
     failCatalog = false;
-    await session.prompt('/qoder-models');
+    expire();
     await session.prompt('OK');
     assert.equal(last().stopReason, 'stop'); assert.equal(catalogReads, 6); assert.equal(dispatches, 5);
     assert.equal(session.model.id, 'auto'); assert.equal(session.thinkingLevel, 'off');
-    summary.checks.push(`${authMode}: manual refresh recovery preserves selection`);
+    summary.checks.push(`${authMode}: next-prompt recovery preserves selection`);
     session.dispose(); session = undefined;
   }
   summary.pass = true;

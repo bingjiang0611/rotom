@@ -89,9 +89,9 @@ test('a failed refresh serves the last known catalog instead of spending the ret
   assert.equal((await f.run()).type, 'done');
   assert.equal(f.notices.length, shown);
   assert.deepEqual(f.counts(), { catalogReads: 3, dispatches: 2, refreshCalls: 3 });
-  // A manual refresh clears the condition, so the next request reads a fresh catalog.
+  // A later expired request reads a fresh catalog without replaying inference.
   f.setCatalogHook(undefined);
-  await f.commands.get('qoder-models').handler('', f.ctx);
+  f.expire();
   assert.equal((await f.run()).type, 'done');
   assert.deepEqual(f.counts(), { catalogReads: 4, dispatches: 3, refreshCalls: 4 });
 });

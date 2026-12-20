@@ -137,7 +137,7 @@ export async function installQoderExtension(pi, options = {}) {
   const noticeCatalogStaleReuse = () => {
     if (staleReuseNoticed) return;
     staleReuseNoticed = true;
-    policy.notify('Qoder 模型目录刷新失败，本次沿用上次已知目录并继续推理；目录可能不是最新。持续失败请检查网络，或用 /qoder-models 手动刷新。');
+    policy.notify('Qoder 模型目录刷新失败，本次沿用上次已知目录并继续推理；目录可能不是最新。持续失败请检查网络。');
   };
   let imagesOmittedNoticed = false;
   const noticeImagesOmitted = ({ images, bytes }) => {
@@ -162,15 +162,11 @@ export async function installQoderExtension(pi, options = {}) {
     onMetadata: emitMetadata,
   });
   pi.registerProvider(provider);
-  const refresh = async (ctx, force = false) => {
+  const refresh = async ctx => {
     try {
-      await refreshRegistry(ctx, { force });
-      if (force && ctx.hasUI) {
-        const entries = provider.getCatalogStatus();
-        ctx.ui.notify(entries.map(e => `${e.name} [${e.id}] — ${e.enabled && e.reviewed && e.format === 'openai' ? 'available (adapter limits apply)' : 'not enabled in adapter'}`).join('\n') || 'Qoder: log in before loading the catalog.', 'info');
-      }
+      await refreshRegistry(ctx);
     } catch {
-      if (ctx.hasUI) ctx.ui.notify('Qoder catalog refresh unavailable. No model request or retry was made. Log in, then use /qoder-models; existing catalog state was retained.', 'warning');
+      if (ctx.hasUI) ctx.ui.notify('Qoder catalog refresh unavailable. No model request or retry was made. Log in, then start a new session; existing catalog state was retained.', 'warning');
     }
   };
   pi.on('session_start', (_event, ctx) => {
@@ -180,7 +176,6 @@ export async function installQoderExtension(pi, options = {}) {
     if (ctx.mode === 'tui') return;
     return refresh(ctx);
   });
-  pi.registerCommand('qoder-models', { description: 'Refresh account Qoder model catalog; show exact IDs and adapter availability', handler: (_args, ctx) => refresh(ctx, true) });
   // UI notification only, never a conversation message: account balances must
   // not enter normal prompts, compaction, branch summaries or resumed history.
   pi.registerCommand('qoder-credits', { description: 'Read current Qoder Credit pools; no model request or inferred request debit', handler: async (_args, ctx) => {

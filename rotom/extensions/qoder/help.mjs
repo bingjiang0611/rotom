@@ -3,10 +3,10 @@
 // read it, so a code the user can see always carries the same next step. Every
 // error still starts with `Qoder: <code>`; the explanation only follows it.
 export const CODE_HELP = {
-  catalog_refresh_required: 'Qoder 模型目录尚未就绪。请运行 /qoder-models 刷新后再发送；本次未发送推理请求。',
-  catalog_refresh_failed: 'Qoder 模型目录自动刷新未完成，本次未发送推理请求；会按重试预算自动重试。持续失败请检查网络，用 /qoder-models 手动刷新；仅登录失效时重新登录并开启新会话。',
+  catalog_refresh_required: 'Qoder 模型目录尚未就绪。本次未发送推理请求；请稍后重试，持续失败请检查网络或重新登录。',
+  catalog_refresh_failed: 'Qoder 模型目录自动刷新未完成，本次未发送推理请求；会按重试预算自动重试。持续失败请检查网络；仅登录失效时重新登录并开启新会话。',
   catalog_changed_select_again: 'Qoder 模型目录或上下文能力已变化，本次未发送推理请求。请用 /model 重新选择模型。',
-  catalog_model_unavailable: '当前 Qoder 模型已不在可用目录中，本次未发送推理请求。请用 /qoder-models 查看目录，再用 /model 选择可用模型。',
+  catalog_model_unavailable: '当前 Qoder 模型已不在可用目录中，本次未发送推理请求。请用 /model 选择可用模型。',
   catalog_account_mismatch: 'Qoder 目录与请求账号不一致，本次未发送推理请求。请恢复原账号；切换账号须开启新会话。',
   reasoning_controls_not_validated: '当前 Qoder 目录不支持所选思考档位，本次未发送推理请求。请用 /model 核对模型并选择受支持的思考档位。',
   credential_expired_login_with_qodercli: 'Qoder login expired. Log in normally with Qoder CLI using the SAME account, then submit again. No automatic refresh or replay occurred.',

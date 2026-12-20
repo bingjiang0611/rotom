@@ -36,7 +36,7 @@ npm install -g --ignore-scripts @bingjiang0611/rotom
 
 ## 使用 Qoder
 
-Qoder provider 已内置并默认启用，无需安装或登录 Qoder CLI。在 rotom 内执行 `/login qoder`，打开显示的链接并在 Qoder 网页完成授权；随后执行 `/new`，再用 `/qoder-models` 刷新当前账号的模型目录、用 `/model` 选择模型。以后也可以直接指定：
+Qoder provider 已内置并默认启用，无需安装或登录 Qoder CLI。在 rotom 内执行 `/login qoder`，打开显示的链接并在 Qoder 网页完成授权；随后执行 `/new`，会话会自动读取当前账号的模型目录，再用 `/model` 选择模型。以后也可以直接指定：
 
 ```sh
 rotom --provider qoder --model lite
