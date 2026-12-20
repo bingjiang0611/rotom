@@ -135,6 +135,12 @@ Reducer 会额外请求模型，按该 provider 正常计费或消耗订阅额�
 
 这是检索能力，不是无限窗口或省钱承诺。实现、边界与限制见 [Context Layers](agent/context-layers.md)。源码启用不会热更新当前会话或已安装旧发行版。
 
+## Task List（交互终端默认开启）
+
+模型可用 `update_steps` 更新当前分支的清单。`/tasks` 或 `Alt+T` 打开只读卡片；用方向键或 PageUp/PageDown 滚动，Esc、q 或 Ctrl+C 关闭。在全屏终端也可点击 `−` 折叠、`≡` 展开、`□` 打开卡片，并用滚轮滚动。结束后隐藏已完成的清单，未完成的工作标为 `paused`；连续两条用户消息之间没有更新时清除旧清单。
+
+`ROTOM_TASKLIST=0`（也接受 `false` / `no`）关闭整个扩展。`--tools` / `--exclude-tools` 优先；print、JSON、RPC 和 rotom 的子 Agent 不启用。清单只显示计划，不算 Goal 或 Ask 的任务进展。
+
 ## Codemode 与模型能力（Pi 1.0 源码）
 
 rotom 默认提供 `codemode`：模型可用 JavaScript 编排普通文件工具、并行读取及筛选结果；显式 `--tools` / `--exclude-tools` 仍优先。用 `rotom --exclude-tools codemode` 可关闭。Goal、Ask、Subagent、Browser/Computer Use 保持模型直接调用，不在脚本中嵌套执行；QuickJS 脚本沙箱不等于被调用工具的 OS 权限隔离。

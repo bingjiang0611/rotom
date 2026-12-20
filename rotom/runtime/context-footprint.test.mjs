@@ -62,7 +62,7 @@ test("footprint report is deterministic, grouped, and labels token counts as a p
 	assert.equal(first.systemPromptSha256.length, 64);
 });
 
-test("all product tools (Goal, Background, Recall, Computer Use admin, Browser Devtools) are classified", () => {
+test("all product tools, including Task List, are classified", () => {
 	const productTools = [
 		"read", "bash", "edit", "write", "codemode", "search_tools",
 		"browser_inspect", "browser_interact", "browser_devtools",
@@ -71,7 +71,7 @@ test("all product tools (Goal, Background, Recall, Computer Use admin, Browser D
 		"subagent", "subagent_wait", "ask_user_question",
 		"goal_continue", "goal_complete", "goal_blocked", "goal_wait",
 		"job_start", "job_status", "job_stop",
-		"context_recall", "obs_recall",
+		"context_recall", "obs_recall", "update_steps",
 	];
 	const report = measureContextFootprint({
 		systemPrompt: "system prompt",
@@ -83,6 +83,7 @@ test("all product tools (Goal, Background, Recall, Computer Use admin, Browser D
 	assert.equal(report.tools.find((t) => t.name === "job_start")?.group, "Background");
 	assert.equal(report.tools.find((t) => t.name === "context_recall")?.group, "Recall");
 	assert.equal(report.tools.find((t) => t.name === "obs_recall")?.group, "Recall");
+	assert.equal(report.tools.find((t) => t.name === "update_steps")?.group, "Task List");
 	assert.equal(report.tools.find((t) => t.name === "manage_app")?.group, "Computer Use administration");
 	assert.equal(report.tools.find((t) => t.name === "browser_devtools")?.group, "Browser Devtools");
 });
@@ -193,6 +194,19 @@ test("Background job tools are required unless ROTOM_BACKGROUND=0 is reported", 
 		assert.equal(report(runtime).runtimeContractGate, "REGRESSION", "missing default-enabled job tools must not select the opt-out");
 		assert.equal(report({ ...runtime, backgroundEnabled: false }).runtimeContractGate, "PASS");
 		assert.equal(report({ ...runtime, backgroundEnabled: false }).backgroundEnabled, false);
+	}
+});
+
+test("Task List adds exactly one bounded tool in TUI only", () => {
+	for (const [deferredToolsEnabled, current] of [[true, CURRENT_RUNTIME_CONTEXT_CONTRACT_V1], [false, FULL_TOOL_CONTEXT_CONTRACT_V1]]) {
+		const base = { ...measurement([]), ...current };
+		const tui = { ...base, activeToolCount: base.activeToolCount + 1, activeToolSchemaBytes: base.activeToolSchemaBytes + 616, activeToolGuidelineBytes: base.activeToolGuidelineBytes + 2 };
+		const report = (mode, contextFootprint, tasklistEnabled) => buildContextFootprintReport({ runtime: { mode, contextFootprint, tasklistEnabled, deferredToolsEnabled }, identity: {}, elapsedMs: 0 });
+		assert.equal(report("print", base, true).runtimeContractGate, "PASS");
+		assert.equal(report("print", tui, true).runtimeContractGate, "REGRESSION");
+		assert.equal(report("tui", base, true).runtimeContractGate, "REGRESSION");
+		assert.equal(report("tui", tui, true).runtimeContractGate, "PASS");
+		assert.equal(report("tui", base, false).runtimeContractGate, "PASS");
 	}
 });
 

@@ -4,7 +4,7 @@
 - Repository: <https://github.com/narumiruna/pi-extensions> (`packages/pi-goal`)
 - Baseline: upstream `0.54.4`, 22 TypeScript source files.
 - License: MIT; original notice retained in `LICENSE`.
-- Maintained version: `0.54.4-rotom.12`, private component of [rotom](https://github.com/bingjiang0611/rotom), not an upstream or npm release.
+- Maintained version: `0.54.4-rotom.13`, private component of [rotom](https://github.com/bingjiang0611/rotom), not an upstream or npm release.
 - `.rotom.2`: Qoder Ultimate live evaluation exposed missing verdict markers when the request contained only JSON. The request now carries the same review contract outside the untrusted payload, and file tools explain the project-root path. Bounded `goal_continue`/`goal_wait` tool results and text-only user/host announcements are now visible to the reviewer for procedural requirements, but remain excluded from candidate identity and progress. The request also clarifies pre-completion timing and native control semantics; evidence retains complete records up to the existing 12KB bound instead of prematurely dropping them after six records. Strict verdict parsing, model-call/attempt limits and token/byte budgets are unchanged.
 
 ## Retained upstream behavior
@@ -69,6 +69,10 @@ Deterministic tests cover automatic continuation, length truncation, both guards
 The automatic completion reviewer now defaults to **off**. `goal_complete` completes from the model's claim unless the user explicitly sets `"completionReview": true` in `pi-goal.json` and reloads. A machine whose `pi-goal.json` still says `true` keeps the reviewer; a machine with no settings file changes behavior and no longer spends extra provider requests on review. Model-reported completion is not independently verified completion, so nothing here weakens the evidence rules: the reviewer's bounds, allowance, `review_exhausted` pause and no-replay rules are unchanged for users who opt in. No tool schema, persisted-state field, continuation limit or provider request was added; `DEFAULT_GOAL_SETTINGS` and missing-key normalization both report `false`.
 
 Rationale from the maintained fork: the reported-token admission across one Goal's reviews (24,000) is smaller than a single full review can consume (up to 4 model requests), so one `unknown` review result could exhaust the allowance before any judgment existed and left long-running Goals paused for manual acceptance. An opt-in reviewer keeps that second opinion available without charging every Goal for it.
+
+### `.rotom.13`: ignore presentation-only Task List updates
+
+`update_steps` does not reset empty-response counters or change repeated-run tool fingerprints. The mixed-batch restriction for terminal Goal controls still applies.
 
 ### `.rotom.12`: lifecycle-gated goal tools, reviewer bounds, truthful copy, and elapsed time
 

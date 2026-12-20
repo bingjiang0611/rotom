@@ -15,6 +15,11 @@ export function isGoalToolName(name: string): boolean {
 	return GOAL_TOOL_NAME_SET.has(name);
 }
 
+// Updating a presentation-only checklist is not work on the objective.
+export function countsAsGoalWork(name: string): boolean {
+	return name !== "update_steps" && !isGoalToolName(name);
+}
+
 export function goalToolsAvailable(pi: Pick<ExtensionAPI, "getActiveTools">) {
 	const active = new Set(pi.getActiveTools());
 	return REQUIRED_GOAL_TOOL_NAMES.every((name) => active.has(name));

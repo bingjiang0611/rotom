@@ -15,7 +15,6 @@ import {
 	blocksStaleGoalToolCalls,
 	findFinalAssistantMessage,
 	type GoalRuntime,
-	GOAL_TOOL_NAMES,
 	incrementGoal,
 	isGoalContextOverflow,
 	isRetryableGoalInterruption,
@@ -29,6 +28,7 @@ import {
 	type GoalLifecycleOptions,
 	registerGoalSessionLifecycle,
 } from "./session-lifecycle.js";
+import { countsAsGoalWork } from "./tool-policy.js";
 
 export function registerGoalLifecycle(
 	pi: ExtensionAPI,
@@ -185,7 +185,7 @@ export function registerGoalLifecycle(
 					"Goal lifecycle tools must be called alone; no tool in this mixed batch is authorized to execute.",
 			};
 		}
-		if (!GOAL_TOOL_NAMES.includes(event.toolName as (typeof GOAL_TOOL_NAMES)[number])) {
+		if (countsAsGoalWork(event.toolName)) {
 			runtime.markAgentToolAttempted();
 		}
 		if (

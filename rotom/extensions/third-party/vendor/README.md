@@ -59,11 +59,13 @@ The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.19`
 
 `.rotom.12` gates the 4 `goal_*` tools to `defaultActive: false` (activated on `/goal`, resume, or active restore, deactivated on complete/clear/stop while preserving explicit `--tools`/`--exclude-tools`), fixes stale default completion-review copy, raises `REVIEW_LIMITS` (`outputTokens: 8192` clamped to `model.maxTokens`, `reportedTokens: 64_000`) with `streamSimple` low reasoning when supported, and renders elapsed wall-clock time in dynamic continuation/resume prompts. `.rotom.11` made the bounded completion reviewer opt-in (`"completionReview": true`).
 
-The default product selects **`@narumitw/pi-goal@0.54.4-rotom.12`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
+`.rotom.13` excludes presentation-only `update_steps` calls from the empty-response and repeated-progress guards; terminal Goal controls must still run alone.
 
-- Archive: `narumitw-pi-goal-0.54.4-rotom.12.tgz`
-- SHA256: `8f0caac7037ea441d3ee8bbacd4f833f6d9762841a31b5d0258374f924922fc7`
-- SHA512 SRI: `sha512-FxX0/GEBL7q9hnDbj5h/gSgLyhX95WbusF71zb74x8ZW7TVt8W8oq1J0WP/yYE9A12PPWF/R/EdLNclWs6Fo3Q==`
+The default product selects **`@narumitw/pi-goal@0.54.4-rotom.13`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
+
+- Archive: `narumitw-pi-goal-0.54.4-rotom.13.tgz`
+- SHA256: `c94245b688caa726982c47699e3d8999ec94f709e57dc3aa30d7faa4315acac8`
+- SHA512 SRI: `sha512-LisE3Q0I2LGW62k+vsWw18C/XAPLLcV0H3o6WHekQuOYpwjSxZNJ7BpiXbCbIyTGcY+YgjsQ3J7QQcnnVz4siA==`
 - Upstream: `@narumitw/pi-goal`, License MIT (original notice retained in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - Source baseline: upstream `0.54.4` source tree (22 TS files), absorbing its stable system-prefix caching, budget-stop, transient-wait quiet retry and stable tool schemas. Entry is `./src/index.ts` because upstream's tarball omits the bundler script needed to reproduce `dist/index.ts`; menus lazily load the existing `@narumitw/pi-tui-kit` dependency. The fork adds automatic continuation, deterministic safety guards, a bounded selected-model file-only completion reviewer, session-bound attempts/usage, and read-only handling of unknown external effects. Historical change details and limits are in `packages/rotom-goal/UPSTREAM.md`. Older Goal archives remain maintenance-only and are not selected by the product.
 

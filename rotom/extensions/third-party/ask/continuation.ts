@@ -1,3 +1,5 @@
+import { TASKLIST_TOOL } from "../../tasklist/model.ts";
+
 export const ASK_CONTINUATION_GUIDELINE = "When an ask_user_question option means 'continue the pending task with more tool work', set that option's continueExecution field to true. After the user selects such an option, continue in the same agent run and call the next required tool before final text. Leave continueExecution false or omitted for preferences, refusal/stop options, or choices that can be completed directly in text.";
 export const ASK_CONTINUATION_RESULT = "Continuation requirement: execute the selected path now. Do not end with only an acknowledgment or plan; call the next required tool before finalizing unless the selected path is blocked.";
 export const ASK_AUTO_CONTINUATION_MESSAGE = "The user selected an option explicitly marked as requiring continued tool execution, but no next tool was called. Continue the selected path now and use the next required tool immediately; do not reply with another acknowledgment or plan.";
@@ -67,7 +69,7 @@ export function createAskContinuationController() {
 			// explicit intent. A stop/preference answer must not demand more work.
 			return armed ? enforceAskContinuationResult(result) : result;
 		},
-		onToolCall(toolName: string): void { if (armed && toolName !== "ask_user_question") armed = false; },
+		onToolCall(toolName: string): void { if (armed && toolName !== "ask_user_question" && toolName !== TASKLIST_TOOL) armed = false; },
 		onAgentEnd(messages: readonly unknown[], signal?: AbortSignal): boolean {
 			const pending = armed;
 			reset();

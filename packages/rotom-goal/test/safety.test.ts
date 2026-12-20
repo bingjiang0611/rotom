@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
 	fingerprintAutomaticRunProgress,
 	fingerprintVisibleAssistantOutput,
+	hasAssistantNonControlToolCall,
 	nextToolFreeRepeatState,
 	toolCallSignature,
 } from "../src/safety.ts";
@@ -38,6 +39,20 @@ test("changing tool arguments counts as progress and resets the guard", () => {
 	assert.equal(state.toolFreeRepeatCount, 2);
 	state = nextToolFreeRepeatState(state, withToolCall("try b", "bash", { command: "b" }), true);
 	assert.equal(state.toolFreeRepeatCount, 1, "new arguments must reset the repeat counter");
+});
+
+test("changing the checklist does not count as work or change the progress fingerprint", () => {
+	const text = "Still no work";
+	const read = withToolCall(text, "read", { path: "fixture" });
+	for (const steps of [[], [{ title: "Read fixture", status: "pending" }]]) {
+		const update = withToolCall(text, "update_steps", { steps });
+		assert.equal(hasAssistantNonControlToolCall(update), false);
+		assert.equal(toolCallSignature(update), "");
+		assert.equal(fingerprintAutomaticRunProgress(update, false), fingerprintVisibleAssistantOutput(asText(text)));
+		const combined = [...read, { role: "assistant", content: [update[0]!.content[1]] }];
+		assert.equal(hasAssistantNonControlToolCall(combined), true);
+		assert.equal(fingerprintAutomaticRunProgress(combined, true), fingerprintAutomaticRunProgress(read, true));
+	}
 });
 
 test("argument key order does not matter (stable signature)", () => {

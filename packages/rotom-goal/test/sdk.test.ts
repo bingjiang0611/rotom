@@ -154,12 +154,13 @@ test(
 
 for (const controlFirst of [true, false])
 	test(
-		`real Pi rejects mixed completion/write batch before any dispatch (control first=${controlFirst})`,
+		`real Pi rejects mixed completion/write/checklist batch before any dispatch (control first=${controlFirst})`,
 		{ timeout: 20_000 },
 		async (t) => {
 			const cwd = mkdtempSync(join(tmpdir(), "rotom-goal-mixed-"));
 			t.after(() => rmSync(cwd, { recursive: true, force: true }));
 			writeFileSync(join(cwd, "result.txt"), "verified");
+			let checklistDispatches = 0;
 			const settingsManager = SettingsManager.inMemory({
 				retry: { enabled: false },
 				compaction: { enabled: false },
@@ -173,7 +174,12 @@ for (const controlFirst of [true, false])
 				noPromptTemplates: true,
 				noThemes: true,
 				noContextFiles: true,
-				extensionFactories: [(pi: any) => goal(pi, { settingsPath: join(cwd, "missing.json") })],
+				extensionFactories: [(pi: any) => {
+					goal(pi, { settingsPath: join(cwd, "missing.json") });
+					pi.registerTool({ name: "update_steps", label: "Checklist", description: "Update checklist fixture", parameters: { type: "object" },
+						async execute() { checklistDispatches++; return { content: [], details: {} }; },
+					});
+				}],
 			});
 			await loader.reload();
 			const provider = fauxProvider({ provider: "goal-mixed-fixture", tokensPerSecond: 0 });
@@ -196,6 +202,7 @@ for (const controlFirst of [true, false])
 					const calls = [
 						fauxToolCall("goal_complete", { goal_id: current().id, summary: "verified" }),
 						fauxToolCall("write", { path: "result.txt", content: "mutated" }),
+						fauxToolCall("update_steps", {}),
 					];
 					return fauxAssistantMessage(controlFirst ? calls : calls.reverse(), {
 						stopReason: "toolUse",
@@ -227,6 +234,7 @@ for (const controlFirst of [true, false])
 			assert.equal(current().status, "paused");
 			assert.equal(provider.state.callCount, 1);
 			assert.equal(readFileSync(join(cwd, "result.txt"), "utf8"), "verified");
+			assert.equal(checklistDispatches, 0);
 			assert.equal(
 				manager.getBranch().some((e: any) => e.customType === "goal-review-result"),
 				false,

@@ -39,14 +39,14 @@ async function sdkFixture(t: any, providerName: string) {
 		extensionFactories: [
 			(pi: any) => {
 				goal(pi, { settingsPath: join(cwd, "missing.json") });
-				pi.registerTool({
-					name: "observe_fixture",
-					label: "Observe fixture",
-					description: "Record one read-only fixture observation",
+				for (const name of ["observe_fixture", "update_steps"]) pi.registerTool({
+					name,
+					label: name,
+					description: "Fixture tool",
 					parameters: Type.Object({}),
 					async execute() {
-						observed++;
-						return { content: [{ type: "text", text: "fixture observed" }], details: {} };
+						if (name === "observe_fixture") observed++;
+						return { content: [{ type: "text", text: name }], details: {} };
 					},
 				});
 			},
@@ -126,7 +126,8 @@ test("real Pi pauses after three empty automatic runs and a non-control tool res
 			sawReset = h.current()?.emptyResponseCount === 0;
 			return fauxAssistantMessage("First empty run after the observation.");
 		},
-		() => fauxAssistantMessage("Second empty run after the observation."),
+		() => fauxAssistantMessage(fauxToolCall("update_steps", {}), { stopReason: "toolUse" }),
+		() => fauxAssistantMessage("Second empty run after the observation (checklist only)."),
 		() => fauxAssistantMessage("Third empty run after the observation."),
 	]);
 	const done = settledWhen(h.session, () => h.current()?.stopReason === "empty_responses");
@@ -135,6 +136,7 @@ test("real Pi pauses after three empty automatic runs and a non-control tool res
 	assert.deepEqual(h.errors, []);
 	assert.equal(h.observed(), 1);
 	assert.equal(sawReset, true);
+	assert.ok(h.session.messages.some(message => message.role === "toolResult" && message.toolName === "update_steps" && !message.isError));
 	assert.equal(h.current()?.status, "paused");
 	assert.equal(h.current()?.stopReason, "empty_responses");
 	assert.equal(h.current()?.emptyResponseCount, 3);

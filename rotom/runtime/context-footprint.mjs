@@ -27,6 +27,7 @@ export const TOOL_FOOTPRINT_GROUPS_V1 = {
 	Goal: ["goal_continue", "goal_complete", "goal_blocked", "goal_wait"],
 	Background: ["job_start", "job_status", "job_stop"],
 	Recall: ["context_recall", "obs_recall"],
+	"Task List": ["update_steps"],
 };
 
 function utf8Bytes(value) {

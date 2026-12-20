@@ -58,6 +58,7 @@ const CONTEXT_LAYERS_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 82
 // after trimming job_start and bash guidelines by 64.7%), measured on default SDK smoke
 // against ROTOM_BACKGROUND=0 on the same checkout.
 const BACKGROUND_FOOTPRINT = { activeToolCount: 3, activeToolSchemaBytes: 1_237, activeToolGuidelineBytes: 981 };
+const TASKLIST_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 616, activeToolGuidelineBytes: 2 };
 export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// Harness unhobbling (2026-12-14):
 	// - 11 Computer Use tools deferred into `computer_use` group; `browser_inspect` and
@@ -134,6 +135,8 @@ export function buildContextFootprintReport({ runtime, identity, elapsedMs }) {
 	const deferredToolsEnabled = runtime.deferredToolsEnabled === true;
 	const contextLayersEnabled = runtime.contextLayersEnabled !== false;
 	const backgroundEnabled = runtime.backgroundEnabled !== false;
+	const mode = runtime.mode ?? "print";
+	const tasklistActive = mode === "tui" && runtime.tasklistEnabled !== false;
 	let selectedRuntimeContract = deferredToolsEnabled ? CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 : runtime.subagentExecutionScope === "owned-process-groups-v2" ? SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 : FULL_TOOL_CONTEXT_CONTRACT_V1;
 	// Only an explicit opt-out selects the smaller contract. Inferring it from
 	// missing tools would conceal a broken default-enabled registration.
@@ -145,6 +148,13 @@ export function buildContextFootprintReport({ runtime, identity, elapsedMs }) {
 	});
 	if (!contextLayersEnabled) selectedRuntimeContract = without(selectedRuntimeContract, CONTEXT_LAYERS_FOOTPRINT, "Context Layers");
 	if (!backgroundEnabled) selectedRuntimeContract = without(selectedRuntimeContract, BACKGROUND_FOOTPRINT, "Background");
+	if (tasklistActive) selectedRuntimeContract = {
+		...selectedRuntimeContract,
+		activeToolCount: selectedRuntimeContract.activeToolCount + TASKLIST_FOOTPRINT.activeToolCount,
+		activeToolSchemaBytes: selectedRuntimeContract.activeToolSchemaBytes + TASKLIST_FOOTPRINT.activeToolSchemaBytes,
+		activeToolGuidelineBytes: selectedRuntimeContract.activeToolGuidelineBytes + TASKLIST_FOOTPRINT.activeToolGuidelineBytes,
+		note: `${selectedRuntimeContract.note} TUI adds the model-only Task List tool.`,
+	};
 	const normalizedToolSchemaBytes = footprint.activeToolSchemaBytes - (runtime.toolSchemaPathOverheadBytes ?? 0);
 	const contract = {
 		activeToolCount: footprint.activeToolCount === selectedRuntimeContract.activeToolCount,
@@ -164,6 +174,8 @@ export function buildContextFootprintReport({ runtime, identity, elapsedMs }) {
 		deferredToolsEnabled,
 		contextLayersEnabled,
 		backgroundEnabled,
+		mode,
+		tasklistActive,
 		runtimeContract: selectedRuntimeContract,
 		referenceDifference: {
 			systemPromptBytes: footprint.systemPromptBytes - REFERENCE_CONTEXT_FOOTPRINT_V1.referenceSystemPromptBytes,

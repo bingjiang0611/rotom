@@ -14,6 +14,7 @@ import { verifyPiRuntime } from "./verify-pi-runtime.mjs";
 import { assertInactiveGoalSurface } from "./smoke-goal-surface.mjs";
 import { assertBackgroundSurface, backgroundToolNames } from "./smoke-background-surface.mjs";
 import { assertQoderSurface } from "./smoke-qoder-surface.mjs";
+import { TASKLIST_TOOL, tasklistEnabled } from "../extensions/tasklist/model.ts";
 
 const [piExecutable, agentDirInput] = process.argv.slice(2);
 if (!piExecutable || !agentDirInput) {
@@ -28,8 +29,9 @@ const contextLayerTools = process.env.ROTOM_CONTEXT_LAYERS === "0" ? [] : ["cont
 const backgroundTools = backgroundToolNames();
 const deferredToolsActive = deferredToolsEnabled(process.env);
 process.env[DEFERRED_DEFAULT_SURFACE_ENV] = "1";
-// smoke-runtime runs headless in print mode to measure the default interactive surface;
-// unattended report_friction registration is verified separately in observability/friction.test.ts.
+// Bind the real SDK in print by default, or TUI mode for the interactive declaration footprint.
+// Unattended report_friction registration is verified separately in observability/friction.test.ts.
+const mode = process.env.ROTOM_SMOKE_MODE === "tui" ? "tui" : "print";
 if (process.env.ROTOM_FRICTION_TOOL === undefined) process.env.ROTOM_FRICTION_TOOL = "0";
 const declarations = RESOURCE_DESCRIPTORS_V1.map((resource) => `${resource.kind}:${resolve(agentDir, resource.path)}`);
 const verified = await verifyPiRuntime({ executable: piExecutable, agentDir, resourceDeclarations: declarations });
@@ -81,7 +83,7 @@ try {
 	const loaded = loader.getExtensions();
 	assert.deepEqual(loaded.errors, []);
 	assert.deepEqual(loaded.extensions.map((extension) => resolve(extension.path)), [...extensions, nativeExtension]);
-	assert.equal(loaded.extensions.length, 7);
+	assert.equal(loaded.extensions.length, 8);
 	assert.equal(loaded.extensions.find((extension) => resolve(extension.path) === nativeExtension)?.commands.has("native-extension-smoke"), true, "Pi agentDir extensions 必须无需产品声明即可发现");
 	assert.deepEqual(skills, [resolve(agentDir, "skills/pi-subagents")], "产品只加载自有精简版 Subagent skill");
 	assert.equal(loader.getSkills().skills.filter((skill) => skill.name === "pi-subagents").length, 1, "不得同时加载上游完整指南");
@@ -114,16 +116,13 @@ try {
 		modelRuntime,
 		model: faux.getModel(),
 		thinkingLevel: "off",
-		// Omit explicit `tools` to match the real rotom launcher: Pi activates default
-		// builtins + defaultActive extension tools while keeping defaultActive:false tools
-		// (goal_*) registered but inactive until /goal activates.
 		resourceLoader: loader,
 		sessionManager: session,
 		settingsManager,
 		sessionStartEvent: { type: "session_start", reason: "startup" },
 	});
 	const lifecycleErrors = [];
-	await created.session.bindExtensions({ mode: "print", onError: (error) => lifecycleErrors.push(error) });
+	await created.session.bindExtensions({ mode, onError: (error) => lifecycleErrors.push(error) });
 	assert.deepEqual(lifecycleErrors, []);
 	assert.deepEqual(created.extensionsResult.errors, []);
 	const realToolInfos = created.session.getAllTools();
@@ -168,6 +167,9 @@ try {
 	const subagentDefinition = thirdParty?.tools.get("subagent")?.definition;
 	assert.deepEqual(subagentDefinition?.parameters?.properties?.action?.enum, [...PRODUCT_SUBAGENT_ALLOWED_ACTIONS]);
 	for (const field of PRODUCT_SUBAGENT_BLOCKED_FIELDS) assert.equal(subagentDefinition?.parameters?.properties?.[field], undefined);
+	const tasklistActive = mode === "tui" && tasklistEnabled();
+	const tasklistTools = tasklistActive ? [TASKLIST_TOOL] : [];
+	assert.equal(realToolInfos.find(tool => tool.name === TASKLIST_TOOL)?.exposure, tasklistActive ? "model-only" : undefined);
 	const activeTools = created.session.getActiveToolNames();
 	// The raw measurement stays unchanged. Only the deterministic gate removes
 	// the checkout-dependent documentation path in Codemode's declaration.
@@ -182,16 +184,14 @@ try {
 		contextFiles: loader.getAgentsFiles().agentsFiles,
 		skills: loader.getSkills().skills,
 	});
-	// rotom Goal registers its four tools with defaultActive: false so they stay out
-	// of the startup tool surface until /goal activates; inactive-call rejection is checked below.
 	if (deferredToolsActive) {
-		assert.deepEqual(new Set(activeTools), new Set([...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...contextLayerTools, ...backgroundTools, DEFERRED_TOOL_SEARCH_NAME]), "默认初始工具面必须保留 core + Ask + Browser relay + Recall + Background + loader");
+		assert.deepEqual(new Set(activeTools), new Set([...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...contextLayerTools, ...backgroundTools, ...tasklistTools, DEFERRED_TOOL_SEARCH_NAME]), "默认初始工具面必须保留 core + Ask + Browser relay + Recall + Background + loader");
 		for (const tool of RESIDENT_BROWSER_TOOL_NAMES) assert.equal(activeTools.includes(tool), true, `默认必须预加载 ${tool}`);
 		for (const tool of DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames])) assert.equal(activeTools.includes(tool), false, `默认不得预加载 ${tool}`);
 		for (const tool of goalToolNames) assert.equal(activeTools.includes(tool), false, `未激活 Goal 时不得预加载 ${tool}`);
 	} else {
 		assert.deepEqual(new Set(activeTools), new Set([
-			...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...contextLayerTools, ...backgroundTools,
+			...DEFERRED_INITIAL_TOOL_NAMES, ...SOL_PI_SESSION_TOOL_NAMES, ...contextLayerTools, ...backgroundTools, ...tasklistTools,
 			...DEFERRED_CAPABILITY_GROUPS.flatMap((group) => [...group.toolNames]),
 		]), "full opt-out 必须保留全部 deferred capability groups 且不注册 loader，Goal 仍按 /goal 激活");
 		for (const tool of goalToolNames) assert.equal(activeTools.includes(tool), false, `未激活 Goal 时不得预加载 ${tool}`);
@@ -214,7 +214,7 @@ try {
 	assert.match(scriptText, /codemode-without-mcp/);
 	assert.equal((scriptText.match(/false/g) ?? []).length, 2);
 	const restricted = await pi.createAgentSession({ cwd: businessCwd, agentDir: isolatedAgentDir, modelRuntime, model: faux.getModel(), tools: ["read"], resourceLoader: loader, sessionManager: pi.SessionManager.inMemory(businessCwd), settingsManager });
-	assert.deepEqual(restricted.session.getActiveToolNames(), ["read"], "explicit selection must not gain codemode");
+	assert.deepEqual(restricted.session.getActiveToolNames(), ["read"], "explicit selection must not gain product tools");
 	restricted.session.dispose();
 	const shutdownContext = {
 		cwd: businessCwd,
@@ -260,6 +260,8 @@ try {
 		thirdPartyRuntimeHandlersLoaded: true,
 		deferredToolsEnabled: deferredToolsActive,
 		contextLayersEnabled: process.env.ROTOM_CONTEXT_LAYERS !== "0",
+		mode,
+		tasklistEnabled: tasklistEnabled(),
 		backgroundEnabled,
 		subagentExecutionScope: process.env.PI_SUBAGENTS_EXECUTION_SCOPE === "owned-process-groups-v2" ? "owned-process-groups-v2" : "unscoped",
 		browserHandlersLoaded: true,

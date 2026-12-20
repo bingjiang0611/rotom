@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ActiveGoal } from "./persistence.js";
-import { GOAL_TOOL_NAMES } from "./tool-policy.js";
+import { countsAsGoalWork } from "./tool-policy.js";
 
 export interface ToolFreeRepeatState {
 	toolFreeRepeatCount: number;
@@ -67,7 +67,7 @@ export function hasAssistantNonControlToolCall(messages: readonly unknown[]) {
 					isRecord(block) &&
 					block.type === "toolCall" &&
 					typeof block.name === "string" &&
-					!GOAL_TOOL_NAMES.includes(block.name as (typeof GOAL_TOOL_NAMES)[number]),
+					countsAsGoalWork(block.name),
 			)
 		) {
 			return true;
@@ -115,8 +115,7 @@ export function toolCallSignature(messages: readonly unknown[]) {
 			if (
 				!isRecord(block) ||
 				block.type !== "toolCall" ||
-				(typeof block.name === "string" &&
-					GOAL_TOOL_NAMES.includes(block.name as (typeof GOAL_TOOL_NAMES)[number]))
+				(typeof block.name === "string" && !countsAsGoalWork(block.name))
 			) continue;
 			const name =
 				(typeof block.name === "string" && block.name) ||

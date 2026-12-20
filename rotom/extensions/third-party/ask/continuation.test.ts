@@ -53,6 +53,10 @@ test("ask answer 仅按所选 option 的 continueExecution 触发一次自动继
 	assert.equal(controller.onAgentEnd(stopped), true);
 	assert.equal(controller.onAgentEnd(stopped), false, "同一 ask answer 最多自动续跑一次，禁止循环");
 	controller.afterAskResult(multiAnswer, true, controller.beginAsk());
+	controller.onToolCall("update_steps");
+	assert.equal(controller.onAgentEnd(stopped), true, "a checklist is not the requested next tool");
+	controller.afterAskResult(multiAnswer, true, controller.beginAsk());
+	controller.onToolCall("update_steps");
 	controller.onToolCall("browser_inspect");
 	assert.equal(controller.onAgentEnd(stopped), false, "模型已经调用下一工具时不得额外续跑");
 	assert.equal(controller.afterAskResult(stopAnswer, false, controller.beginAsk()), stopAnswer, "停止或偏好答案不得向模型追加继续执行指令");
@@ -148,6 +152,7 @@ test("真实第三方 loader 的 Ask 只补发正常结束；Goal 中止事件�
 		assert.equal(sent.length, 0, `late result after ${lifecycle}`);
 	}
 	await arm();
+	await extension.handlers.get("tool_call").at(-1)({ toolName: "update_steps" }, ctx);
 	await end({ messages: [{ role: "assistant", stopReason: "stop" }] }, ctx);
 	await end({ messages: [{ role: "assistant", stopReason: "stop" }] }, ctx);
 	assert.equal(sent.length, 1);
