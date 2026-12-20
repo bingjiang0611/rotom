@@ -58,7 +58,7 @@ const CONTEXT_LAYERS_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 82
 // after trimming job_start and bash guidelines by 64.7%), measured on default SDK smoke
 // against ROTOM_BACKGROUND=0 on the same checkout.
 const BACKGROUND_FOOTPRINT = { activeToolCount: 3, activeToolSchemaBytes: 1_237, activeToolGuidelineBytes: 981 };
-const TASKLIST_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 616, activeToolGuidelineBytes: 2 };
+const TASKLIST_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 558, activeToolGuidelineBytes: 2 };
 export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// Harness unhobbling (2026-12-14):
 	// - 11 Computer Use tools deferred into `computer_use` group; `browser_inspect` and

@@ -200,7 +200,7 @@ test("Background job tools are required unless ROTOM_BACKGROUND=0 is reported", 
 test("Task List adds exactly one bounded tool in TUI only", () => {
 	for (const [deferredToolsEnabled, current] of [[true, CURRENT_RUNTIME_CONTEXT_CONTRACT_V1], [false, FULL_TOOL_CONTEXT_CONTRACT_V1]]) {
 		const base = { ...measurement([]), ...current };
-		const tui = { ...base, activeToolCount: base.activeToolCount + 1, activeToolSchemaBytes: base.activeToolSchemaBytes + 616, activeToolGuidelineBytes: base.activeToolGuidelineBytes + 2 };
+		const tui = { ...base, activeToolCount: base.activeToolCount + 1, activeToolSchemaBytes: base.activeToolSchemaBytes + 558, activeToolGuidelineBytes: base.activeToolGuidelineBytes + 2 };
 		const report = (mode, contextFootprint, tasklistEnabled) => buildContextFootprintReport({ runtime: { mode, contextFootprint, tasklistEnabled, deferredToolsEnabled }, identity: {}, elapsedMs: 0 });
 		assert.equal(report("print", base, true).runtimeContractGate, "PASS");
 		assert.equal(report("print", tui, true).runtimeContractGate, "REGRESSION");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "../../runtime/pi/node_modules/@earendil-works/pi-ai/dist/index.js";
-import type { Component } from "../../runtime/pi/node_modules/@earendil-works/pi-tui/dist/index.js";
+import { visibleWidth, type Component } from "../../runtime/pi/node_modules/@earendil-works/pi-tui/dist/index.js";
 import { TASKLIST_TOOL as toolName } from "./model.ts";
 import { allSteps, fixture, lines, step, testUI } from "./test-fixture.ts";
 
@@ -42,15 +42,24 @@ test("widget and card controls keep the same widget, pause unfinished work and d
 	assert.equal(lines(widget), "");
 	let card = h.card()!;
 	assert.match(lines(card), /Finished/);
+	assert.equal(card.render(52).length, 6); // four frame/title/footer rows and two tasks, leaving both margins
 	card.handleInput?.("\x1b[B");
 	assert.doesNotMatch(lines(card), /Finished/);
-	card.handleInput?.("\x1b[6~");
+	const pageDown = "\x1b[6~", pageUp = "\x1b[5~";
+	card.handleInput?.(pageDown);
+	assert.match(lines(card), /4–5\/8/);
+	card.handleInput?.(pageDown);
+	card.handleInput?.(pageDown);
 	assert.match(lines(card), /Later three/);
-	card.handleInput?.("\x1b[5~");
+	card.handleInput?.(pageUp);
+	card.handleInput?.(pageUp);
+	card.handleInput?.(pageUp);
 	assert.match(lines(card), /Finished/);
 	mouse(card, 8, 2, "wheel", 2);
 	assert.doesNotMatch(lines(card), /Finished/);
-	mouse(card, 49, 0);
+	mouse(card, 47, 0); // top border is not clickable
+	assert.equal(h.card(), card);
+	mouse(card, 47, 1);
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(h.card(), undefined);
 	assert.equal(widget.render(52).length, 1);
@@ -58,7 +67,7 @@ test("widget and card controls keep the same widget, pause unfinished work and d
 	await new Promise(resolve => setImmediate(resolve));
 	card = h.card()!;
 	lines(card);
-	mouse(card, 51, 0);
+	mouse(card, 49, 1);
 	await cmd;
 	assert.ok(widget.render(52).length > 1);
 	for (const key of ["\x1b", "q", "\x03"]) {
@@ -82,6 +91,37 @@ test("widget and card controls keep the same widget, pause unfinished work and d
 	await h.run("Plan complete", [step("All done now", "done"), step("Skipped", "skipped"), step("Failed", "failed")]);
 	assert.equal(lines(widget), "");
 	assert.equal(h.widgets.length, 1);
+});
+
+test("card frames and pads every row, including empty and truncated wide-character content", async t => {
+	const h = await fixture(t);
+	const open = async () => {
+		const command = h.session.prompt("/tasks");
+		await new Promise(resolve => setImmediate(resolve));
+		const card = h.card()!;
+		return { card, close: () => { card.handleInput?.("q"); return command; } };
+	};
+	const assertBox = (rows: string[], width: number) => {
+		assert.ok(rows.every(row => visibleWidth(row) === width));
+		assert.equal(rows[0], `╭${"─".repeat(width - 2)}╮`);
+		assert.equal(rows.at(-1), `╰${"─".repeat(width - 2)}╯`);
+		for (const row of rows.slice(1, -1)) assert.match(row, /^│ .*\x1b\[0m * │$/);
+	};
+	const empty = await open();
+	try {
+		const rows = empty.card.render(51);
+		assertBox(rows, 51);
+		assert.match(rows[2]!, /No tasks\./);
+	} finally { await empty.close(); }
+	await h.run("Plan", [step("中文".repeat(25))]);
+	const populated = await open();
+	try {
+		for (const width of [20, 21, 52]) {
+			const rows = populated.card.render(width);
+			assertBox(rows, width);
+			assert.match(rows[2]!, /○ 中文.*\.\.\./);
+		}
+	} finally { await populated.close(); }
 });
 
 test("an interrupted run shows paused, then the next run shows active until it settles", async t => {
@@ -145,6 +185,8 @@ test("an open card follows updates and pauses in the same Pi run", async t => {
 		await Promise.race([updated.promise, prompt]);
 		assert.ok(h.renders() > beforeUpdate, "updating steps requests a redraw");
 		// Page down before the next render: movement must also read the new step count.
+		card.handleInput?.("\x1b[6~");
+		card.handleInput?.("\x1b[6~");
 		card.handleInput?.("\x1b[6~");
 		assert.match(lines(card), /◉ New final step/);
 		assert.doesNotMatch(lines(card), /Old step|paused/);

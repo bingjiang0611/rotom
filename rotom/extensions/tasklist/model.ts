@@ -6,8 +6,7 @@ export function tasklistEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export const statuses = ["pending", "in_progress", "done", "skipped", "failed"] as const;
 export type Step = { title: string; status: typeof statuses[number] };
-export const titlePattern = String.raw`^(?=\s*\S)[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$`;
-const titleRegex = new RegExp(titlePattern, "u");
+const titleRegex = /^(?=\s*\S)[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u;
 
 export function readSteps(details: unknown): Step[] | undefined {
 	if (!details || typeof details !== "object" || !("steps" in details)) return;

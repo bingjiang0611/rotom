@@ -6,8 +6,8 @@
 		"title": "Add a branch-local Task List to the interactive terminal",
 		"hypothesis": "Visible plans and paused work may reduce user requests for progress or reminders. A checklist-only turn must not defeat existing Goal or Ask continuation guards.",
 		"change": "mechanism",
-		"measurement": "Deterministic Pi SDK, terminal renderer, Goal/Ask regressions, and offline static footprint; no live model samples.",
-		"result": "TUI adds one model-only declaration (616 schema bytes, no guidelines). Print is unchanged. Progress safeguards ignore the update; model adoption and intervention rate are unmeasured. Source candidate pending acceptance, not installed as a release.",
+		"measurement": "Deterministic Pi SDK, terminal renderer, Goal/Ask regressions, and offline UTF-8 footprint of the registered tool. A separately reported live model failure motivated the schema fix; this is not a live candidate comparison.",
+		"result": "TUI adds one model-only declaration (558 schema bytes, down from 616 after removing the provider-facing title pattern; no guidelines). Runtime still rejects invalid titles. The task card has a cell-aligned frame and padding. Print is unchanged. Progress safeguards ignore the update; model adoption and intervention rate are unmeasured. Source candidate pending acceptance, not installed as a release.",
 		"evidence": "unmeasured",
 		"decision": "open",
 		"source": "docs/agent/contracts/tool-surface.md"

@@ -2,11 +2,11 @@ import { parseArgs, type ExtensionAPI, type ExtensionContext } from "@earendil-w
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { copy } from "./copy.ts";
-import { isOpen, readSteps, statuses, TASKLIST_TOOL, tasklistEnabled, titlePattern, type Step } from "./model.ts";
-import { listWidget, stepLine, taskCard } from "./ui.ts";
+import { isOpen, readSteps, statuses, TASKLIST_TOOL, tasklistEnabled, type Step } from "./model.ts";
+import { listWidget, stepLine, taskCard, taskCardMargin } from "./ui.ts";
 
 const parameters = Type.Object({ steps: Type.Array(Type.Object({
-	title: Type.String({ minLength: 1, maxLength: 64, pattern: titlePattern }),
+	title: Type.String({ minLength: 1, maxLength: 64 }),
 	status: Type.Unsafe<Step["status"]>({ type: "string", enum: [...statuses] }),
 }, { additionalProperties: false }), { maxItems: 12 }) }, { additionalProperties: false });
 const empty = { render: () => [], invalidate() {} };
@@ -36,7 +36,7 @@ export default function tasklist(pi: ExtensionAPI): void {
 			await ctx.ui.custom<void>((tui, theme, _keys, done) => taskCard(tui, theme, view, mode => {
 				if (mode) display.mode = mode;
 				done();
-			}), { overlay: true, overlayOptions: { width: "85%", margin: 1 } });
+			}), { overlay: true, overlayOptions: { width: "85%", margin: taskCardMargin } });
 		} finally {
 			cardOpen = false;
 			refresh();

@@ -11,6 +11,38 @@ import { buildQoderPayload } from "../qoder/messages.mjs";
 import { TASKLIST_TOOL as toolName } from "./model.ts";
 import { allSteps, fixture, lines, step } from "./test-fixture.ts";
 
+test("update_steps exposes only portable schema constraints and rejects invalid input in execute", async t => {
+	const h = await fixture(t);
+	const { definition } = h.extension.tools.get(toolName)!;
+	const ctx = { mode: "tui" } as Parameters<typeof definition.execute>[4];
+	for (const [label, steps] of Object.entries({
+		empty: [step("")],
+		blank: [step(" \u3000 ")],
+		newline: [step("a\nb")],
+		trailingNewline: [step("a\n")],
+		control: [step("a\x1bb")],
+		format: [step("a\u200bb")],
+		lineSeparator: [step("a\u2028b")],
+		paragraphSeparator: [step("a\u2029b")],
+		tooLong: [step("😀".repeat(65))],
+		tooMany: Array.from({ length: 13 }, () => step("a")),
+		badStatus: [step("a", "other")],
+	})) {
+		await assert.rejects(() => definition.execute("invalid", { steps }, undefined, undefined, ctx),
+			/Expected up to 12 steps with nonblank single-line titles of 1–64 characters and valid statuses\./, label);
+	}
+	assert.deepEqual(JSON.parse(JSON.stringify(definition.parameters)), {
+		type: "object", required: ["steps"], additionalProperties: false,
+		properties: { steps: { type: "array", maxItems: 12, items: {
+			type: "object", required: ["title", "status"], additionalProperties: false,
+			properties: {
+				title: { type: "string", minLength: 1, maxLength: 64 },
+				status: { type: "string", enum: ["pending", "in_progress", "done", "skipped", "failed"] },
+			},
+		} } },
+	});
+});
+
 test("real Pi validates, replaces, persists and renders independent snapshots with errors visible", async t => {
 	const h = await fixture(t);
 	assert.equal(h.widgets.length, 1);
