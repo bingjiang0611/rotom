@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createCipheriv } from 'node:crypto';
 import { readLocalCredential, createCredentialAccess, QoderError } from './auth.mjs';
 import { createQoderProvider, MODEL } from './provider.mjs';
+import { CATALOG_URL } from './catalog-auth.mjs';
 import { normalizeSSE, createQoderFetch, CHAT_URL } from './transport.mjs';
 import { BINDING_TYPE, bindSessionAccount, installSessionPolicy } from './session-policy.mjs';
 
@@ -93,12 +94,15 @@ test('native adapter normalizes to safe error codes without another dispatch', a
   // request_failed (request_failed_before_output here: no content exists yet), both surfacing as a thrown QoderError (which lazyStream
   // turns into an error event) with no upstream body and no network dispatch.
   for (const [error, expected] of [[new QoderError('credential_expired_login_with_qodercli'), 'credential_expired_login_with_qodercli'], [new Error('PRIVATE fixture error'), 'request_failed_before_output']]) {
+    let reads = 0;
     const provider = await createQoderProvider({
       authMode: 'qodercli', clampMaxTokens: (_m, _c, cap) => cap,
       piAI: { ...transcript, createProvider: p => p, lazyStream: (_m, setup) => setup() },
-      getToken: () => { throw error; }, fetchImpl: () => assert.fail('network'),
+      getCredential: async () => { if (reads++ > 0) throw error; return {accessToken:'fixture',uid:'fixture',org:'',machineId:'fixture-machine',fingerprint:'a'.repeat(64)}; },
+      fetchImpl: async url => { assert.equal(url, CATALOG_URL); return Response.json({assistant:[{key:'gmodel_latest',display_name:'Fixture',source:'system',enable:true,format:'openai',is_vl:false,is_reasoning:true,max_input_tokens:200000}]}); },
     });
-    await assert.rejects(provider.api.streamSimple(MODEL, { messages: [] }), e => {
+    await provider.refreshModels({allowNetwork:true,signal:new AbortController().signal,publish:async p=>{p.update?.();return true;}});
+    await assert.rejects(provider.api.streamSimple(provider.getModels()[0], { messages: [] }), e => {
       assert.equal(e.code, expected); assert.doesNotMatch(String(e.message), /PRIVATE/); return true;
     });
   }
@@ -197,7 +201,7 @@ test('availability never binds; rotation accepted; changed account blocks before
   assert.equal(await access.getToken(), 'fixture-rotated');
   current = { accessToken: 'fixture-one', fingerprint: A };
   const fetch = createQoderFetch({ getToken: access.getToken, fetchImpl: () => { calls++; } });
-  await assert.rejects(fetch(CHAT_URL, { method: 'POST', body: JSON.stringify({ model: 'lite', messages: [], stream: true }) }), { code: 'account_changed_start_new_session' });
+  await assert.rejects(fetch(CHAT_URL, { method: 'POST', body: JSON.stringify({ model: 'gmodel_latest', messages: [], stream: true }) }), { code: 'account_changed_start_new_session' });
   assert.equal(calls, 0);
 });
 

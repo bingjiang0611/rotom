@@ -6,17 +6,16 @@ export const BASE_URL = 'https://api2-v2.qoder.sh/model/v1';
 export const CHAT_URL = `${BASE_URL}/chat/completions`;
 // Exact routing keys from the account's assistant catalog, never display-name slugs.
 // Registration separately requires a current account-scoped catalog entry.
-export const SUPPORTED_MODEL_IDS = Object.freeze(['lite', 'performance', 'auto', 'qmodel', 'kmodel', 'gmodel', 'dmodel', 'ultimate', ...LEGACY_MODEL_IDS.filter(id => id !== 'ultimate')]);
+export const SUPPORTED_MODEL_IDS = Object.freeze(['ultimate', 'gmodel_latest', 'kmodel_latest', 'dfmodel']);
 // Reasoning routes retain fixed enabled mode unless an independently reviewed
 // effort profile below is also present in the current bound account catalog.
-export const REASONING_MODEL_IDS = Object.freeze(['qmodel', 'kmodel', 'gmodel', 'dmodel', 'ultimate', ...LEGACY_MODEL_IDS.filter(id => id !== 'efficient' && id !== 'ultimate')]);
+export const REASONING_MODEL_IDS = Object.freeze(['ultimate', 'gmodel_latest', 'kmodel_latest', 'dfmodel']);
 // Reviewed request controls, intersected with each current account catalog by
 // the provider. An advertised off mode is not sufficient: several tested routes
 // still emitted reasoning when disabled, so those off controls remain excluded.
 export const VERIFIED_THINKING_LEVELS = Object.freeze(Object.fromEntries(Object.entries({
-  ultimate: ['low', 'medium', 'high', 'xhigh', 'max'], smodel: ['low', 'medium', 'high', 'xhigh', 'max'],
-  qmodel_38max: ['off', 'low', 'medium', 'xhigh'], qfmodel: ['low', 'medium', 'xhigh'],
-  kmodel_latest: ['low', 'high', 'max'], gfmodel: ['high', 'max'], dmodel: ['high', 'max'], dfmodel: ['low', 'high', 'max'],
+  ultimate: ['low', 'medium', 'high', 'xhigh', 'max'],
+  kmodel_latest: ['low', 'high', 'max'], dfmodel: ['low', 'high', 'max'],
 }).map(([id, levels]) => [id, Object.freeze(levels)])));
 export const QODER_REASONING_FORMAT = 'rotom-qoder-ultimate-v1';
 export const SONUS_REASONING_FORMAT = 'rotom-qoder-sonus-v1';

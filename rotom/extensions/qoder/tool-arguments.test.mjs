@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Agent } from '../../runtime/pi/node_modules/@earendil-works/pi-agent-core/dist/index.js';
 import * as piAI from '../../runtime/pi/node_modules/@earendil-works/pi-ai/dist/index.js';
 import { createQoderProvider, MODEL } from './provider.mjs';
+import { CATALOG_URL } from './catalog-auth.mjs';
 import { qoderChunks } from './transport.mjs';
 import { translateQoderStream } from './translate.mjs';
 
@@ -85,8 +86,9 @@ for (const required of [false, true]) {
   test(`native agent ${required ? 'rejects missing required arguments without executing' : 'executes an optional-argument tool once and continues'}`, async () => {
     let requests = 0, executions = 0;
     const provider = await createQoderProvider({
-      piAI, authMode: 'qodercli', getToken: async () => 'fixture',
-      fetchImpl: async (_url, init) => {
+      piAI, authMode: 'qodercli', getCredential: async () => ({accessToken:'fixture',uid:'fixture',org:'',machineId:'fixture-machine',fingerprint:'a'.repeat(64)}),
+      fetchImpl: async (url, init) => {
+        if (url === CATALOG_URL) return Response.json({assistant:[{key:'gmodel_latest',display_name:'Fixture',source:'system',enable:true,format:'openai',is_vl:false,is_reasoning:true,max_input_tokens:200000}]});
         requests++;
         if (requests === 1) return new Response(frame(chunk({ tool_calls: [tool('call_empty', ' \t\n')] })) + ending, { headers: { 'content-type': 'text/event-stream' } });
         assert.equal(requests, 2);
@@ -97,9 +99,11 @@ for (const required of [false, true]) {
         return new Response(frame(chunk({ content: 'finished' }, 'stop')) + frame({ choices: [], usage }) + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
       },
     });
+    await provider.refreshModels({allowNetwork:true,signal:new AbortController().signal,publish:async p=>{p.update?.();return true;}});
+    const model = provider.getModels()[0];
     const agent = new Agent({
       initialState: {
-        model: MODEL,
+        model,
         tools: [{
           name: 'context_recall', label: 'fixture', description: 'fixture',
           parameters: { type: 'object', properties: { command: { type: 'string' } }, ...(required ? { required: ['command'] } : {}), additionalProperties: false },

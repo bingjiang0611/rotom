@@ -48,7 +48,7 @@ function neverSent(error) {
   return false;
 }
 
-export async function openQoderStream({ payload, getToken, getLegacyCredential, legacyModel, fetchImpl = globalThis.fetch, modelId = 'lite', sessionId = randomUUID(), onDiagnostic, onMetering, onResponse, reasoningMode, signal } = {}) {
+export async function openQoderStream({ payload, getToken, getLegacyCredential, legacyModel, fetchImpl = globalThis.fetch, modelId = 'gmodel_latest', sessionId = randomUUID(), onDiagnostic, onMetering, onResponse, reasoningMode, signal } = {}) {
   // Models.json, onPayload and SDK overrides must never redirect credentials.
   const input = inputCapabilities(legacyModel?.id === modelId ? legacyModel : undefined);
   if (signal?.aborted) fail('aborted');
@@ -186,7 +186,7 @@ export async function openQoderStream({ payload, getToken, getLegacyCredential, 
 // failures reject the returned promise; stream-time failures surface while the
 // caller reads the body, matching the original transport behavior.
 export function createQoderFetch(options = {}) {
-  const { modelId = 'lite', legacyModel } = options;
+  const { modelId = 'gmodel_latest', legacyModel } = options;
   return async (url, init) => {
     // Models.json, onPayload and SDK overrides must never redirect credentials.
     const input = inputCapabilities(legacyModel?.id === modelId ? legacyModel : undefined);

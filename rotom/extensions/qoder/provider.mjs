@@ -28,11 +28,9 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
   let catalogState, observedCLI;
   const sourceCLI = getCredential ?? (!getToken ? () => readLocalCredential({ authDir }) : undefined);
   const readCLI = sourceCLI ? async signal => { const c = await sourceCLI(signal); observedCLI = c.fingerprint; return c; } : undefined;
-  const baseline = id => MODELS.some(m => m.id === id);
   const currentModels = () => catalogState?.models ?? DECLARED_MODELS;
   const checkCatalog = (credential, id, snapshot, staleReuse = false) => {
     if (snapshot !== catalogState) throw new QoderError('catalog_changed_select_again');
-    if (baseline(id) && (!snapshot || snapshot.fingerprint !== credential.fingerprint)) return;
     // A stale catalog reused after a failed refresh still belongs to this account; an
     // account switch must never be served from it.
     if ((!snapshot || snapshot.expiresAt <= Date.now()) && !staleReuse) throw new QoderError('catalog_refresh_required');
@@ -64,7 +62,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
     // including tool continuations and compaction. Never retry an inference.
     // Standalone/offline providers without this seam retain explicit discovery.
     let staleReuse = false;
-    if (refreshCatalog && (catalogState ? catalogState.expiresAt <= Date.now() : !baseline(model.id))) {
+    if (refreshCatalog && (catalogState ? catalogState.expiresAt <= Date.now() : true)) {
       try {
         await refreshCatalog({ signal: options.signal });
       } catch (error) {
@@ -80,7 +78,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
     }
     if (options.signal?.aborted) throw new QoderError('aborted');
     const snapshot = catalogState;
-    if ((!baseline(model.id) && !snapshot) || (snapshot?.expiresAt <= Date.now() && !staleReuse)) throw new QoderError('catalog_refresh_required');
+    if (!snapshot || (snapshot.expiresAt <= Date.now() && !staleReuse)) throw new QoderError('catalog_refresh_required');
     if (snapshot && !snapshot.models.some(m => m.id === model.id)) throw new QoderError('catalog_model_unavailable');
     const entry = snapshot?.entries.find(e => e.id === model.id), controls = controlsFor(entry), input = inputCapabilities(entry);
     if (model.contextWindow > input.contextWindow) throw new QoderError('catalog_changed_select_again');
@@ -208,9 +206,9 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
     ...provider, getModels: currentModels,
     filterModels(models, credential) {
       // A filter must never reintroduce a model removed by the caller/config.
-      if (!catalogState) return models.filter(m => baseline(m.id));
+      if (!catalogState) return [];
       const fingerprint = envelope ? credential?.fingerprint : observedCLI;
-      if (fingerprint !== catalogState.fingerprint) return models.filter(m => baseline(m.id));
+      if (fingerprint !== catalogState.fingerprint) return [];
       // Keep a stale disk catalog selectable while refresh is attempted. Dispatch
       // still requires a fresh catalog through prepare/checkCatalog.
       return models;

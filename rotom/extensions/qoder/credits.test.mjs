@@ -10,11 +10,11 @@ const quota={user_id:uid,user_quota:{total:6000,used:500,remaining:5500,unit:'Cr
 const usage={prompt_tokens:1,completion_tokens:1,total_tokens:2,credits:0.25,original_credits:0.5,billable:true};
 const frame=d=>`data: ${JSON.stringify(d)}\n\n`;
 const wire=frame({choices:[{delta:{content:'ok'},finish_reason:null}]})+frame({choices:[{delta:{},finish_reason:'stop'}],usage})+'data: [DONE]\n\n';
-const request={method:'POST',body:JSON.stringify({model:'lite',stream:true,messages:[]})};
+const request={method:'POST',body:JSON.stringify({model:'gmodel_latest',stream:true,messages:[]})};
 const response=body=>new Response(body,{headers:{'content-type':'text/event-stream'}});
 function setupPolicy(){
  const events=new Map(),commands=new Map(),entries=[],display=[],status=new Map();let sessionId=randomUUID();
- const ctx={hasUI:true,model:{provider:'qoder'},sessionManager:{getEntries:()=>entries,getSessionId:()=>sessionId},ui:{setStatus:(k,v)=>status.set(k,v),notify:(content,level)=>display.push({content,level})},modelRegistry:{find:()=>({provider:'qoder',id:'lite'}),getApiKeyAndHeaders:async()=>({ok:true,apiKey:'fixture'}),refresh:async()=>({aborted:false,errors:new Map()})}};
+ const ctx={hasUI:true,model:{provider:'qoder'},sessionManager:{getEntries:()=>entries,getSessionId:()=>sessionId},ui:{setStatus:(k,v)=>status.set(k,v),notify:(content,level)=>display.push({content,level})},modelRegistry:{find:()=>({provider:'qoder',id:'gmodel_latest'}),getApiKeyAndHeaders:async()=>({ok:true,apiKey:'fixture'}),refresh:async()=>({aborted:false,errors:new Map()})}};
  const pi={on:(k,f)=>{const list=events.get(k)??[];list.push(f);events.set(k,list);},appendEntry:(customType,data)=>entries.push({type:'custom',customType,data}),registerProvider:()=>{},registerCommand:(k,c)=>commands.set(k,c),sendMessage:m=>display.push(m)};
  return{pi,ctx,entries,display,status,commands,emit:async(k,e={},c=ctx)=>{let result;for(const f of events.get(k)??[])result=await f(e,c);return result;},switchId:()=>{sessionId=randomUUID();}};
 }
@@ -31,17 +31,17 @@ test('latest cumulative meter is not summed; malformed and incomplete streams ar
  c.observe({credits:'bad'});c.observe({credits:.4});assert.equal(c.finish('complete').status,'unknown');
 });
 test('credit aggregation is partial, deduplicated, and excludes inherited session spending and unbillable amounts',()=>{
- const entry=(requestId,more={})=>({type:'custom',customType:CREDIT_ENTRY,data:{version:1,sessionId:'current',modelId:'lite',requestId,status:'reported',outcome:'complete',billable:true,credits:.25,...more}});
+ const entry=(requestId,more={})=>({type:'custom',customType:CREDIT_ENTRY,data:{version:1,sessionId:'current',modelId:'gmodel_latest',requestId,status:'reported',outcome:'complete',billable:true,credits:.25,...more}});
  assert.deepEqual(creditSummary([entry('a'),entry('a'),entry('b',{sessionId:'parent'}),entry('c',{status:'unknown'}),entry('d',{billable:false,credits:2})],'current'),{credits:.25,reported:2,unknown:1});
  assert.equal(creditSummary([],'current').credits,null);
 });
 test('conflicting duplicate observations and overflowing totals are not a known subtotal',()=>{
- const e=(requestId,credits)=>({type:'custom',customType:CREDIT_ENTRY,data:{version:1,sessionId:'s',requestId,modelId:'lite',status:'reported',outcome:'complete',billable:true,credits}});
+ const e=(requestId,credits)=>({type:'custom',customType:CREDIT_ENTRY,data:{version:1,sessionId:'s',requestId,modelId:'gmodel_latest',status:'reported',outcome:'complete',billable:true,credits}});
  assert.deepEqual(creditSummary([e('a',1),e('a',2)],'s'),{credits:null,reported:0,unknown:1});
  assert.deepEqual(creditSummary([e('a',Number.MAX_VALUE),e('b',Number.MAX_VALUE)],'s'),{credits:null,reported:2,unknown:0});
 });
 test('malformed optional entries never serialize arbitrary nested data or become metered',()=>{
- const cycle={};cycle.self=cycle;const e={type:'custom',customType:CREDIT_ENTRY,data:{version:1,sessionId:'s',requestId:'a',modelId:'lite',status:'reported',outcome:'complete',credits:cycle,billable:true}};
+ const cycle={};cycle.self=cycle;const e={type:'custom',customType:CREDIT_ENTRY,data:{version:1,sessionId:'s',requestId:'a',modelId:'gmodel_latest',status:'reported',outcome:'complete',credits:cycle,billable:true}};
  assert.deepEqual(creditSummary([null,e,e],'s'),{credits:null,reported:0,unknown:1});
  assert.deepEqual(creditSummary([{...e,data:{...e.data,credits:1,modelId:cycle}}],'s'),{credits:null,reported:0,unknown:1});
 });
@@ -87,14 +87,14 @@ test('pre-dispatch failures create no meter event; dispatched HTTP failures are 
  const optional=createQoderFetch({getToken:async()=>'fixture',fetchImpl:async()=>response(wire),onMetering:()=>{throw new Error('optional');}});assert((await(await optional(CHAT_URL,request)).text()).includes('[DONE]'));
 });
 test('meter persistence is bound to original account/session and not copied to a switched session',async()=>{
- const s=setupPolicy(),p=installSessionPolicy(s.pi);await s.emit('session_start');p.captureBinding()(fingerprint);const record=p.captureMetering(),data={fingerprint,modelId:'lite',requestId:randomUUID(),status:'reported',outcome:'complete',credits:.2,billable:true,secret:'not persisted'};
+ const s=setupPolicy(),p=installSessionPolicy(s.pi);await s.emit('session_start');p.captureBinding()(fingerprint);const record=p.captureMetering(),data={fingerprint,modelId:'gmodel_latest',requestId:randomUUID(),status:'reported',outcome:'complete',credits:.2,billable:true,secret:'not persisted'};
  record(data);record(data);assert.equal(s.entries.filter(e=>e.customType===CREDIT_ENTRY).length,1);assert(!JSON.stringify(s.entries).includes('secret'));
  assert.equal(s.status.get('qoder-credit-usage'),undefined);assert.equal(s.status.get('qoder'),undefined);
  s.switchId();await s.emit('session_start',{}, {...s.ctx});record({...data,requestId:randomUUID()});assert.equal(s.entries.filter(e=>e.customType===CREDIT_ENTRY).length,1);assert.equal(s.status.get('qoder-credit-usage'),undefined);
 });
 test('reused context objects and in-place session changes invalidate old captures',async()=>{
  const s=setupPolicy(),p=installSessionPolicy(s.pi);await s.emit('session_start');p.captureBinding()(fingerprint);
- let valid=p.captureScope(),bind=p.captureBinding(),record=p.captureMetering();s.switchId();assert.equal(valid(),false);assert.throws(()=>bind(fingerprint),{code:'account_binding_stale'});record({fingerprint,modelId:'lite',requestId:randomUUID(),status:'reported',outcome:'complete',credits:1,billable:true});assert(!s.entries.some(e=>e.customType===CREDIT_ENTRY));
+ let valid=p.captureScope(),bind=p.captureBinding(),record=p.captureMetering();s.switchId();assert.equal(valid(),false);assert.throws(()=>bind(fingerprint),{code:'account_binding_stale'});record({fingerprint,modelId:'gmodel_latest',requestId:randomUUID(),status:'reported',outcome:'complete',credits:1,billable:true});assert(!s.entries.some(e=>e.customType===CREDIT_ENTRY));
  await s.emit('session_start');valid=p.captureScope();await s.emit('session_before_tree');assert.equal(valid(),false);
 });
 async function extension(s,fetchImpl){return installQoderExtension(s.pi,{piAI:{ ...transcript,createProvider:p=>p},getCredential:async()=>credential,authMode:'qodercli',fetchImpl});}

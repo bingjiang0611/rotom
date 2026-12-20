@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createQoderProvider } from './provider.mjs';
 import { CATALOG_URL } from './catalog-auth.mjs';
 import { CHAT_URL, QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT } from './transport.mjs';
-import { LEGACY_URL } from './legacy.mjs';
+import { LEGACY_URL, LEGACY_MODEL_IDS } from './legacy.mjs';
 import { decodeProbeBody } from '../../../experiments/qoder-provider/probe-wire.mjs';
 
 const opaque = [{ type: 'reasoning.encrypted', format: QODER_REASONING_FORMAT, id: 'own-id', data: 'own-ciphertext' }];
@@ -18,8 +18,9 @@ async function fixture(id = 'ultimate') {
     getCredential: async () => { reads++; return { accessToken: 'fixture', uid: 'fixture', org: '', machineId: 'fixture-machine', fingerprint: 'a'.repeat(64) }; },
     fetchImpl: async (url, init) => {
       if (url === CATALOG_URL) return Response.json({ assistant: [{ key: id, display_name: 'Fixture', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000 }] });
-      assert.equal(url, id === 'ultimate' ? LEGACY_URL : CHAT_URL);
-      wires.push(id === 'ultimate' ? decodeProbeBody(init.body) : JSON.parse(init.body));
+      const legacy = LEGACY_MODEL_IDS.includes(id);
+      assert.equal(url, legacy ? LEGACY_URL : CHAT_URL);
+      wires.push(legacy ? decodeProbeBody(init.body) : JSON.parse(init.body));
       return new Response('', { status: 403 });
     },
   });
@@ -29,7 +30,7 @@ async function fixture(id = 'ultimate') {
 }
 
 test('native transcript replays prompt sections and tool additions/removals before Qoder dispatch', async () => {
-  const f = await fixture('lite');
+  const f = await fixture('gmodel_latest');
   const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} } });
   const messages = freeze([
     { role: 'system', content: 'Base instructions', toolsAdded: [tool('removed')], sections: { policy: 'old policy' }, timestamp: 0 },
@@ -46,7 +47,7 @@ test('native transcript replays prompt sections and tool additions/removals befo
   assert.equal(JSON.stringify(messages), original);
 });
 
-for (const id of ['ultimate', 'gmodel', 'lite']) for (const source of [{ provider: 'foreign' }, { model: 'smodel' }, { api: 'other-api' }]) test(`${id}: foreign identity ${Object.keys(source)[0]} strips opaque/tool signatures without editing history`, async () => {
+for (const id of ['ultimate', 'kmodel_latest', 'dfmodel']) for (const source of [{ provider: 'foreign' }, { model: 'smodel' }, { api: 'other-api' }]) test(`${id}: foreign identity ${Object.keys(source)[0]} strips opaque/tool signatures without editing history`, async () => {
   const f = await fixture(id);
   const prior = assistant(source);
   prior.content[0].thinkingSignature = 'FOREIGN_OPAQUE_NOT_JSON';

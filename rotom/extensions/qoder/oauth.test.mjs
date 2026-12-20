@@ -10,6 +10,7 @@ import { createBrowserOAuth, createOAuthEnvelope, AUTH_ORIGIN, LOGIN_URL, DEVICE
 import { createQoderDeviceIdentity } from './device-id.mjs';
 import { createRefreshGuard } from './refresh-guard.mjs';
 import { createQoderProvider, MODEL } from './provider.mjs';
+import { CATALOG_URL } from './catalog-auth.mjs';
 
 const NOW = Date.now();
 const tokens = (overrides = {}) => ({ token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600, refresh_token_expires_in: 86400, user_id: 'fixture-user', ...overrides });
@@ -228,17 +229,25 @@ test('browser provider integrates dispatch binding without CLI reads or raw toke
     piAI: { ...transcript, createProvider: p => p, lazyStream: (_m, setup) => setup() },
     getCredential: () => assert.fail('CLI read'), getToken: () => assert.fail('CLI token'),
     captureBinding: () => fp => bindings.push(fp),
-    fetchImpl: async (_url, init) => { network++; assert.equal(init.headers.Authorization ?? init.headers.authorization, `Bearer ${c.access}`); return new Response(null, { status: 403 }); },
+    fetchImpl: async (url, init) => {
+      network++;
+      if (url === CATALOG_URL) return Response.json({assistant:[{key:'gmodel_latest',display_name:'Fixture',source:'system',enable:true,format:'openai',is_vl:false,is_reasoning:true,max_input_tokens:200000}]});
+      assert.equal(init.headers.Authorization ?? init.headers.authorization, `Bearer ${c.access}`);
+      return new Response(null, { status: 403 });
+    },
   });
   assert.equal(provider.auth.apiKey, undefined); assert.equal(network, 0);
   const auth = await provider.auth.oauth.toAuth(c);
   assert.equal(bindings.length, 0);
+  await provider.refreshModels({ allowNetwork: true, credential: c, signal: new AbortController().signal, publish: async p => { p.update?.(); return true; } });
+  assert.equal(network, 1); assert.equal(bindings.length, 0);
+  const model = provider.getModels()[0];
   // The binding is captured during credential resolution, before the eager
   // http_403 rejection; a raw apiKey override never resolves and never dispatches.
-  await assert.rejects(provider.api.streamSimple(MODEL, { messages: [] }, auth), { code: 'http_403' });
-  assert.deepEqual(bindings, [c.fingerprint]); assert.equal(network, 1);
-  await assert.rejects(provider.api.streamSimple(MODEL, { messages: [] }, { apiKey: 'malicious-override' }));
-  assert.equal(network, 1); assert.equal(bindings.length, 1);
+  await assert.rejects(provider.api.streamSimple(model, { messages: [] }, auth), { code: 'http_403' });
+  assert.deepEqual(bindings, [c.fingerprint]); assert.equal(network, 2);
+  await assert.rejects(provider.api.streamSimple(model, { messages: [] }, { apiKey: 'malicious-override' }));
+  assert.equal(network, 2); assert.equal(bindings.length, 1);
 });
 
 test('invalid auth mode fails closed without imports or network', async () => {

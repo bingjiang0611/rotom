@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createQoderFetch, normalizeSSE, CHAT_URL } from './transport.mjs';
 import { createQoderProvider } from './provider.mjs';
 
-const request = (signal) => ({ method: 'POST', body: JSON.stringify({ model: 'lite', messages: [], stream: true }), signal });
+const request = (signal) => ({ method: 'POST', body: JSON.stringify({ model: 'gmodel_latest', messages: [], stream: true }), signal });
 const never = () => new Promise(() => {});
 const headers = { 'content-type': 'text/event-stream' };
 const frame = value => `data: ${JSON.stringify(value)}\n\n`;
@@ -86,7 +86,7 @@ for (const status of [401, 403, 429, 500, 503]) {
 
 test('non-object payload and malformed tool declarations fail before auth', async () => {
   const fetch = createQoderFetch({ getToken: () => assert.fail('auth called') });
-  for (const value of [null, false, 2, 'x', [], { model: 'lite', messages: [], stream: true, tools: [null] }]) {
+  for (const value of [null, false, 2, 'x', [], { model: 'gmodel_latest', messages: [], stream: true, tools: [null] }]) {
     await assert.rejects(fetch(CHAT_URL, { ...request(), body: JSON.stringify(value) }), { code: 'request_scope_rejected' });
   }
 });

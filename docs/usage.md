@@ -228,7 +228,7 @@ rotom
 在 rotom 内执行 `/login qoder`，打开显示的链接并在 Qoder 网页确认账号授权；成功后执行 `/new`，启动或首次请求时会自动读取账号模型目录，再用 `/model` 选择已通过验证的模型。以后可直接启动：
 
 ```sh
-rotom --provider qoder --model lite
+rotom --provider qoder --model ultimate
 ```
 
 - 浏览器模式由 Pi 原生 `/login`、`/logout` 和凭据存储管理，默认保存到 `~/.pi/agent/auth.json`（可通过 Pi 原生 `PI_CODING_AGENT_DIR` 改变用户目录）；令牌按 Pi 凭据文件方式落盘，不是系统钥匙串。不会读取或写入 `~/.qoder`，也不使用 `ROTOM_QODER_AUTH_DIR`。
@@ -240,7 +240,7 @@ rotom --provider qoder --model lite
 **默认即浏览器模式**：未设置 `ROTOM_QODER_AUTH` 时默认走上面的 `browser`（Pi 原生登录），不再依赖 Qoder CLI。**原只读 CLI 兼容路径改为显式 opt-in**——依赖 `~/.qoder` 登录态的旧用法在升级后默认行为会改变，需显式设置 `ROTOM_QODER_AUTH=qodercli` 才能保持原只读行为。先自行登录 Qoder CLI，再启动：
 
 ```sh
-ROTOM_QODER_AUTH=qodercli rotom --provider qoder --model lite
+ROTOM_QODER_AUTH=qodercli rotom --provider qoder --model ultimate
 ```
 
 `ROTOM_QODER_AUTH` 只接受 `browser` / `qodercli`。
@@ -250,9 +250,9 @@ ROTOM_QODER_AUTH=qodercli rotom --provider qoder --model lite
 - 直接调用模型 HTTP 接口，不启动 qodercli，不嵌套 agent 循环；工具、上下文、分支和压缩仍由 Pi 管理。
 - `qodercli` 模式只读 `~/.qoder/.auth`，可用绝对 canonical `ROTOM_QODER_AUTH_DIR` 覆盖；拒绝 symlink、非私有/非本人文件。此模式不会刷新或写回 CLI 登录态；到期需用同账号正常登录后自行提交。两种模式都不能保证服务器在本地取消后停止计费。
 - provider ID 为 `qoder`；升级前保存在 `qoder-experimental` 下的浏览器登录凭据不会自动迁移，请执行 `/login qoder` 并开启新会话。旧会话的账号绑定记录仍兼容；会话绑定账号/组织/机器摘要，同账号 token 更新可继续，换账号或旧未绑定 Qoder 历史须新会话。摘要不进入模型上下文。
-- 使用服务端原始 key，不根据截图猜 ID。当前 Default 目录的 **17 项**已适配：`auto`、`ultimate`、`performance`、`efficient`、`lite`；`smodel`（Sonus）；`qmodel_38max` / `qfmodel`（Qwen3.8-Max / Flash）；`qmodel_latest` / `qmodel`（Qwen3.7-Max / Plus）；`kmodel_latest` / `kmodel`（Kimi-K3 / K2.7-Code）；`gmodel` / `gfmodel`（GLM-5.3 / Flash）；`dmodel` / `dfmodel`（DeepSeek-V4-Pro / Flash）；`mmodel`（MiniMax-M3）。仍需出现在当前账号 enabled 目录；离线仅保留 Lite/Performance 基线。
-- 除 Lite/Performance/Auto/Efficient 外，13 条路由支持原生推理与工具往返，其中八条按实测白名单与当前目录交集开放 thinking 档位（见下表）；其余仍固定 enabled，单一 medium 不代表测得的中等强度。Ultimate 旧双字段、新 COSY 三字段 item（含 `target_hash`）与 Sonus item 使用不同 Pi signature 格式完整保存，并在同模型回传时严格校验；不解密、不丢字段、不跨模型迁移签名。切换模型时，仅在出站请求副本中丢弃其他 provider/model/api 的推理内容（不再转成可见文本，与 Pi 1.3 一致）和工具签名，保留可见文本和工具调用/结果配对；空白或 redacted 推理不发送，不改写已保存的历史。同模型签名损坏仍报错，不以兼容转换掩盖。仅 Ultimate、Kimi-K3、DeepSeek-V4-Flash 开放图片和 272K 管理窗口（与 Codex 声明一致；已实测上游可吃超过 272K 输入）；其余仍为文本，沿用目录声明的真实上下文窗口（不再截断到 32K，离线基线默认 128K）。默认不发送输出 token 上限，不将目录的 1M 当成已验证容量。
-- Efficient、Qwen3.8 两项、Qwen3.7-Max、Kimi-K3、GLM-5.3-Flash、DeepSeek-V4-Flash、MiniMax-M3、Sonus、Ultimate 明确选择固定 COSY 单次推理协议；其余七项使用原 direct endpoint。推理选中状态不照搬目录能力标记；没有 CLI 子进程、远程 agent 循环或失败后回退重试。
+- 使用服务端原始 key，不根据截图猜 ID。当前适配层只开放 **4 项**：`ultimate`（Ultimate / 旗舰）、`gmodel_latest`（GLM-5.4）、`kmodel_latest`（Kimi-K3.1-Pro）、`dfmodel`（Deepseek-V4.1-Flash-1214）；其余模型即使出现在账号目录中也不会显示或派发。四项仍需出现在当前账号 enabled 目录，不再保留离线基线模型。
+- 四项路由均支持原生推理与工具往返，其中三条按实测白名单与当前目录交集开放 thinking 档位（见下表）；`gmodel_latest` 仍固定 enabled，单一 medium 不代表测得的中等强度。Ultimate 旧双字段与新 COSY 三字段 item（含 `target_hash`）使用不同 Pi signature 格式完整保存，并在同模型回传时严格校验；不解密、不丢字段、不跨模型迁移签名。切换模型时，仅在出站请求副本中丢弃其他 provider/model/api 的推理内容（不再转成可见文本，与 Pi 1.3 一致）和工具签名，保留可见文本和工具调用/结果配对；空白或 redacted 推理不发送，不改写已保存的历史。同模型签名损坏仍报错，不以兼容转换掩盖。仅 Ultimate、Kimi-K3.1-Pro、Deepseek-V4.1-Flash 开放图片和 272K 管理窗口（与 Codex 声明一致；已实测上游可吃超过 272K 输入）；`gmodel_latest` 仍为文本，沿用目录声明的真实上下文窗口（不再截断到 32K，声明前默认 128K）。默认不发送输出 token 上限，不将目录的 1M 当成已验证容量。
+- Ultimate、Kimi-K3.1-Pro、Deepseek-V4.1-Flash 明确选择固定 COSY 单次推理协议；`gmodel_latest` 使用原 direct endpoint。推理选中状态不照搬目录能力标记；没有 CLI 子进程、远程 agent 循环或失败后回退重试。
 - **覆盖当前目录不等于任意未来模型可用**：未实测的新 key、BYOK/Enterprise、未知 opaque 形状仍不开放。工具往返、原生 signature 和磁盘恢复的离线检查见维护面 [Provider 离线验证](agent/provider-verification.md)，不冒充真实 TUI 或完整业务验证。
 - COSY 目录请求固定到 Qoder 的 `api2.qoder.sh`，无 CLI/WASM 依赖。兼容版本头为已核实的 `1.1.45`（影响 Sonus 目录可见性，不是 rotom 发行版本，也不表示官方支持）。目录绑定账号、有效一小时，并通过 Pi 原生 model store 持久化模型元数据、能力字段和非敏感账号摘要；恢复时重新解析并拒绝账号不匹配，绝不写入令牌。过期缓存仍可维持模型选择和默认模型，下一次推理前通过 Pi 原生 registry 自动刷新一次（含工具续轮与压缩，最长 30 秒）；新目录仍支持当前模型、上下文和思考档位才继续，不自动换模型或降档。同作用域并发请求共享刷新；刷新失败或取消不循环重试、不重放推理，也不会静默切换模型，沿用上次已验证目录，并由下一次过期后的推理前刷新恢复。账号变化仍受会话绑定约束，切换账号须新会话。独立 SDK 直建 provider、未接入 session 刷新回调时仍须显式 `refreshModels`。目录刷新不等于模型请求；浏览器令牌到期时仍按前述原生刷新规则处理。
 - **Credit 不等于 USD 或最终账单**：完整流同时返回有效 `credits` / `billable` 才记为服务端 reported；缺失、畸形、错误或取消保持 unknown。本轮 Sonus 有明确 Credit，Lite 未返回该字段，不能据此说免费。选中 Qoder 时，普通状态统计行以 `Cr1.235` 形式显示本会话 **partial、billable-reported** 小计，固定保留三位小数；尚无观察显示 `Cr0.000`，只有未知观察显示 `Cr?`，已知小计同时存在未知观察时仍只显示数字、不追加后缀。统计行末以 `sid:<sessionId>` 显示当前 session ID。这里不显示 Pi 的 `$0` 占位，也不表示已知 USD 价格。记录包含整个会话树，但不归入继承自另一会话的费用。丢失作用域的迟到回调不写入新会话，计量不是完整审计账本或预算熔断。
@@ -266,13 +266,11 @@ ROTOM_QODER_AUTH=qodercli rotom --provider qoder --model lite
 
 | 模型 | 已验证的可选档位 |
 |---|---|
-| Ultimate、Sonus | low / medium / high / xhigh / max |
-| Qwen3.8-Max | off / low / medium / xhigh |
-| Qwen3.8-Flash | low / medium / xhigh |
-| Kimi-K3、DeepSeek-V4-Flash | low / high / max |
-| GLM-5.3-Flash、DeepSeek-V4-Pro | high / max |
+| Ultimate | low / medium / high / xhigh / max |
+| Kimi-K3.1-Pro、Deepseek-V4.1-Flash | low / high / max |
+| GLM-5.4 | 固定 enabled（未开放可选档位） |
 
-当前账号目录可能进一步收窄选项。未验证档位不映射成别的档位；尤其目录声明的 off 不一定真的关闭，除表中 Qwen3.8-Max 外不开放 off。缺少可信配置的模型退回固定 enabled。参数正确转发和工具往返通过，不证明不同档位具有单调 token/延迟差异。reasoning 请求总 deadline 为 180 秒，其余 60 秒；超时/取消不重试，也不承诺服务端停止计费。长会话、重复工具、压缩/恢复、图片和实际安装检查按[验证与交付](agent/verification.md)选择对应的当前 smoke，不把历史结果当作新版本证据。
+当前账号目录可能进一步收窄选项。未验证档位不映射成别的档位；目录声明的 off 不开放。缺少可信配置的模型退回固定 enabled。参数正确转发和工具往返通过，不证明不同档位具有单调 token/延迟差异。reasoning 请求总 deadline 为 180 秒，其余 60 秒；超时/取消不重试，也不承诺服务端停止计费。长会话、重复工具、压缩/恢复、图片和实际安装检查按[验证与交付](agent/verification.md)选择对应的当前 smoke，不把历史结果当作新版本证据。
 
 ### 图片与大上下文
 

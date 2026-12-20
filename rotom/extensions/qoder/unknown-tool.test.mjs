@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Agent } from '../../runtime/pi/node_modules/@earendil-works/pi-agent-core/dist/index.js';
 import * as piAI from '../../runtime/pi/node_modules/@earendil-works/pi-ai/dist/index.js';
 import { createQoderProvider, MODEL } from './provider.mjs';
+import { CATALOG_URL } from './catalog-auth.mjs';
 import { qoderChunks } from './transport.mjs';
 import { translateQoderStream } from './translate.mjs';
 
@@ -37,12 +38,13 @@ for (const scenario of ['typo', 'mixed batch', 'late error']) {
     let requests = 0;
     const executions = [];
     const provider = await createQoderProvider({
-      piAI, authMode: 'qodercli', getToken: async () => 'fixture',
-      fetchImpl: async (_url, init) => {
+      piAI, authMode: 'qodercli', getCredential: async () => ({accessToken:'fixture',uid:'fixture',org:'',machineId:'fixture-machine',fingerprint:'a'.repeat(64)}),
+      fetchImpl: async (url, init) => {
+        if (url === CATALOG_URL) return Response.json({assistant:[{key:'gmodel_latest',display_name:'Fixture',source:'system',enable:true,format:'openai',is_vl:false,is_reasoning:true,max_input_tokens:200000}]});
         requests++;
         assert.ok(requests <= 3, 'unexpected extra model request');
         const payload = JSON.parse(init.body);
-        assert.equal(payload.model, MODEL.id);
+        assert.equal(payload.model, model.id);
         assert.deepEqual(payload.tools.map(tool => tool.function.name), ['codemode', 'echo']);
         if (requests === 1) {
           const calls = [call('codemod', 'call_typo')];
@@ -64,9 +66,11 @@ for (const scenario of ['typo', 'mixed batch', 'late error']) {
         return response(frame(chunk({ content: 'finished' }, 'stop')) + frame({ choices: [], usage }) + 'data: [DONE]\n\n');
       },
     });
+    await provider.refreshModels({allowNetwork:true,signal:new AbortController().signal,publish:async p=>{p.update?.();return true;}});
+    const model = provider.getModels()[0];
     const agent = new Agent({
       initialState: {
-        model: MODEL,
+        model,
         tools: ['codemode', 'echo'].map(name => ({
           name, label: name, description: 'fixture',
           parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },

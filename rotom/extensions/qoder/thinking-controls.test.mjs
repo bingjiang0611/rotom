@@ -44,19 +44,13 @@ test('unreviewed/off/budget/cross-API controls fail before auth and dispatch',as
  assert.equal(h.reads,0);assert.equal(h.requests.length,0);
  await assert.rejects(h.provider.api.stream(h.model(),{messages:[]},{reasoningEffort:'low'}),{code:'http_403'});assert.equal(h.requests[0].parameters.reasoning_effort,'low');
 });
-test('off is explicit in simple API; native raw none is supported without cross-API aliasing',async()=>{
- const h=await harness('qmodel_38max');await assert.rejects(h.provider.api.streamSimple(h.model(),{messages:[]},{reasoning:'none'}),/reasoning_controls_not_validated/);assert.equal(h.reads,0);
- for(const [method,options] of [['streamSimple',{reasoning:'off'}],['stream',{reasoningEffort:'none'}]]){
-  await assert.rejects(h.provider.api[method](h.model(),{messages:[]},options),{code:'http_403'});assert.equal(h.requests.at(-1).parameters.reasoning_effort,'none');assert.equal(h.requests.at(-1).parameters.enable_thinking,false);
- }
-});
-test('an off request cannot silently accept reasoning returned by the service',async()=>{
- const h=await harness('qmodel_38max',()=>new Response('data: '+JSON.stringify({statusCodeValue:200,body:JSON.stringify({choices:[{delta:{reasoning_content:'fixture'},finish_reason:null}]})})+'\n\n',{headers:{'content-type':'text/event-stream'}}));
- const last=await terminal(h.provider.api.streamSimple(h.model(),{messages:[]},{}));
- assert.equal(last.type,'error');assert.match(last.error.errorMessage,/reasoning_not_validated/);assert.equal(h.requests.length,1);
+test('unreviewed off controls are rejected instead of enabling thinking',async()=>{
+ const h=await harness('ultimate');await assert.rejects(h.provider.api.streamSimple(h.model(),{messages:[]},{reasoning:'none'}),/reasoning_controls_not_validated/);assert.equal(h.reads,0);
+ for(const [method,options] of [['streamSimple',{reasoning:'off'}],['stream',{reasoningEffort:'none'}]])await assert.rejects(h.provider.api[method](h.model(),{messages:[]},options),/reasoning_controls_not_validated/);
+ assert.equal(h.requests.length,0);
 });
 test('post-hook effort/boolean substitution fails even if the replacement effort is also allowed',async()=>{
- const h=await harness('smodel');
+ const h=await harness('ultimate');
  for(const onPayload of [p=>{p.reasoning_effort='low';},p=>{p.enable_thinking=false;},p=>{delete p.reasoning_effort;}]){
   await assert.rejects(h.provider.api.streamSimple(h.model(),{messages:[]},{reasoning:'high',onPayload}),{code:'reasoning_mode_rejected'});
  }
@@ -74,7 +68,7 @@ test('missing/malformed and unreviewed catalog controls cannot invent new effort
   assert.equal(h.model().thinkingLevelMap.medium,'enabled');assert.equal(h.model().compat.supportsReasoningEffort,false);
   await assert.rejects(h.provider.api.streamSimple(h.model(),{messages:[]},{reasoning:'high'}),/reasoning_controls_not_validated/);
  }
- const g=await harness('gmodel');assert.equal(g.model().thinkingLevelMap.medium,'enabled');
+ const g=await harness('gmodel_latest');assert.equal(g.model().thinkingLevelMap.medium,'enabled');
  const entry=raw('ultimate');entry.thinking_config.enabled.efforts.PRIVATE={description:'PRIVATE'};
  const parsed=parseCatalog({assistant:[entry]})[0].reportedThinking;assert.doesNotMatch(JSON.stringify(parsed),/PRIVATE/);assert(Object.isFrozen(parsed.efforts));
 });

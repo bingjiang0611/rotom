@@ -7,9 +7,9 @@ import { CATALOG_TTL_MS } from './catalog.mjs';
 import { CATALOG_URL } from './catalog-auth.mjs';
 import { CHAT_URL } from './transport.mjs';
 
-const entry = (key = 'auto', patch = {}) => ({ key, display_name: 'Fixture', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000, ...patch });
+const entry = (key = 'gmodel_latest', patch = {}) => ({ key, display_name: 'Fixture', source: 'system', enable: true, format: 'openai', max_input_tokens: 1000000, is_vl: true, is_reasoning: true, context_config: { '200K': { token_count: 200000 }, '400K': { token_count: 400000 }, '1M': { token_count: 1000000 } }, ...patch });
 const deferred = () => Promise.withResolvers();
-async function fixture(t, { authMode = 'qodercli', modelId = 'auto', modelPatch = {} } = {}) {
+async function fixture(t, { authMode = 'qodercli', modelId = 'gmodel_latest', modelPatch = {} } = {}) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const machineId = randomUUID(), uid = 'fixture', org = '';
   const oauth = { type: 'oauth', qoderAuthVersion: 1, access: 'fixture', refresh: 'fixture-refresh', expires: Date.now() + 86400000, refreshExpires: Date.now() + 172800000, machineId, uid, org,
@@ -82,7 +82,7 @@ test('a failed refresh serves the last known catalog instead of spending the ret
   // The refresh failure is absorbed: one inference, not a bounded retry of the whole turn.
   assert.equal((await f.run()).type, 'done');
   assert.deepEqual(f.counts(), { catalogReads: 2, dispatches: 1, refreshCalls: 2 });
-  assert.equal(f.provider.getModels()[0].id, 'auto');
+  assert.equal(f.provider.getModels()[0].id, 'gmodel_latest');
   assert.match(f.notices.at(-1), /沿用上次已知目录/); assert.doesNotMatch(JSON.stringify(f.notices), /PRIVATE/);
   // Expired again, failing again: still one dispatch and one notice for the session.
   const shown = f.notices.length; f.expire();
@@ -127,7 +127,7 @@ test('upstream error frames publish bounded diagnostics without the private body
   assert.doesNotMatch(JSON.stringify(f.diagnostics), /PRIVATE_UPSTREAM_BODY/);
 });
 
-for (const changed of [[entry('lite')], [entry('auto', { enable: false })], [entry('auto', { format: 'anthropic' })]]) test('removed, disabled or unsupported model never dispatches after refresh', async t => {
+for (const changed of [[entry('qmodel')], [entry('gmodel_latest', { enable: false })], [entry('gmodel_latest', { format: 'anthropic' })]]) test('removed, disabled or unsupported model never dispatches after refresh', async t => {
   const f = await fixture(t); f.expire(); f.setCatalog(changed);
   await assert.rejects(f.run(), /catalog_model_unavailable/);
   assert.deepEqual(f.counts(), { catalogReads: 2, dispatches: 0, refreshCalls: 2 });
@@ -135,7 +135,7 @@ for (const changed of [[entry('lite')], [entry('auto', { enable: false })], [ent
 
 test('narrowed context is rechecked against the refreshed snapshot', async t => {
   const f = await fixture(t, { modelId: 'ultimate' });
-  f.expire(); f.setCatalog([entry('ultimate', { max_input_tokens: 4096 })]);
+  f.expire(); f.setCatalog([entry('ultimate', { max_input_tokens: 4096, context_config: undefined })]);
   await assert.rejects(f.run({ reasoning: 'medium' }), /catalog_changed_select_again/);
   assert.equal(f.counts().dispatches, 0);
 });
@@ -146,14 +146,6 @@ test('refresh does not silently downgrade a removed thinking effort', async t =>
   assert.equal(f.model.thinkingLevelMap.high, 'high');
   f.expire(); f.setCatalog([entry('ultimate', thinking({ low: { is_default: true } }))]);
   await assert.rejects(f.run({ reasoning: 'high' }), /reasoning_controls_not_validated/);
-  assert.deepEqual(f.counts(), { catalogReads: 2, dispatches: 0, refreshCalls: 2 });
-});
-
-for (const patch of [{ thinking_config: { enabled: { efforts: { high: {} } } } }, {}]) test('removed off support cannot silently enable thinking for an omitted simple option', async t => {
-  const f = await fixture(t, { modelId: 'qmodel_38max', modelPatch: { is_reasoning: true, thinking_config: { disabled: {}, enabled: { efforts: { high: {} } } } } });
-  assert.equal(f.model.thinkingLevelMap.off, 'none');
-  f.expire(); f.setCatalog([entry('qmodel_38max', { is_reasoning: true, ...patch })]);
-  await assert.rejects(f.run(), /catalog_changed_select_again/);
   assert.deepEqual(f.counts(), { catalogReads: 2, dispatches: 0, refreshCalls: 2 });
 });
 
@@ -177,7 +169,7 @@ test('registry deadline bounds a noncooperative refresh, then serves the last kn
   release.resolve(); await new Promise(setImmediate);
   // The deadline ends the refresh, not the turn: one dispatch with the catalog already known.
   assert.deepEqual(f.counts(), { catalogReads: 2, dispatches: 1, refreshCalls: 2 });
-  assert.deepEqual(f.provider.filterModels(f.provider.getModels()).map(model => model.id), ['auto']);
+  assert.deepEqual(f.provider.filterModels(f.provider.getModels()).map(model => model.id), ['gmodel_latest']);
 });
 
 test('inference failure after refresh is not retried or treated as another catalog expiry', async t => {

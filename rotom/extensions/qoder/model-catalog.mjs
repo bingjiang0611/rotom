@@ -11,13 +11,13 @@ import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, VERIFIED_THINKING_L
 
 export const PROVIDER_ID = 'qoder';
 export const MODEL = {
-  id: 'lite', name: 'Qoder Lite',
+  id: 'ultimate', name: 'Qoder Ultimate',
   // Self-owned api identity: the extension builds the request payload and
   // translates the response itself (messages.mjs + translate.mjs), so sessions
   // are pinned to "qoder" and never share replay history with the former
   // "openai-completions" identity. Older sessions fail model_scope by design.
   api: 'qoder', provider: PROVIDER_ID, baseUrl: BASE_URL,
-  reasoning: false, input: ['text'],
+  reasoning: true, input: ['text'],
   // Managed input window; zero means no declared output maximum in Pi.
   // The service owns the default output budget, not a guessed adapter cap.
   contextWindow: DEFAULT_CONTEXT_WINDOW, maxTokens: 0,
@@ -26,10 +26,8 @@ export const MODEL = {
   compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, supportsStrictMode: false, maxTokensField: 'max_tokens' },
 };
 
-// Offline baseline retains the two historical identities; named labels come from discovery.
-export const MODELS = Object.freeze(['lite', 'performance'].map(id => Object.freeze({
-  ...MODEL, id, name: `Qoder ${id === 'lite' ? 'Lite' : 'Performance'}`,
-})));
+// Every supported model requires a current account catalog; labels come from discovery.
+const DECLARED_NAMES = { ultimate: 'Ultimate', gmodel_latest: 'GLM-5.4', kmodel_latest: 'Kimi-K3.1-Pro', dfmodel: 'Deepseek-V4.1-Flash-1214' };
 
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export function controlsFor(entry, declared = false) {
@@ -54,7 +52,8 @@ export function catalogModel(entry, declared = false) {
 // without programmatically reselecting the user's model or thinking level.
 // Availability still filters to the baseline until discovery. Current-account
 // dispatch gates reject absent/narrowed capabilities, including stale maxima.
-export const DECLARED_MODELS = Object.freeze(SUPPORTED_MODEL_IDS.map(id => MODELS.find(m => m.id === id) ?? catalogModel({ id, name: `${id} [catalog required]` }, true)));
+export const DECLARED_MODELS = Object.freeze(SUPPORTED_MODEL_IDS.map(id => catalogModel({ id, name: DECLARED_NAMES[id] ?? id }, true)));
+export const MODELS = DECLARED_MODELS;
 
 // Pi's extension loader aliases the ai root to compat.js, so importing an
 // arbitrary ai subpath through jiti would become compat.js/api/…. Resolve the

@@ -26,8 +26,8 @@ for(const id of EXPANDED_INPUT_MODEL_IDS)test(`${id}: reviewed images and the Co
  await h.update({context_config:undefined,max_input_tokens:128000});assert.equal(h.model().contextWindow,128000);await assert.rejects(h.p.api.streamSimple(model,{messages:[]},{}),/catalog_changed_select_again/);assert.equal(h.reads,0);
  await h.update({is_vl:false});assert.deepEqual(h.model().input,['text']);await assert.rejects(h.p.api.streamSimple(h.model(),{messages:[{role:'user',content:[image]}]},{}),/images_not_validated/);assert.equal(h.reads,0);
 });
-test('all other fourteen keys remain text-only and preserve their real catalog context window without a 32K cap',async()=>{
- assert.equal(new Set(SUPPORTED_MODEL_IDS).size,17);
+test('all other supported keys remain text-only and preserve their real catalog context window without a 32K cap',async()=>{
+ assert.equal(new Set(SUPPORTED_MODEL_IDS).size,4);
  const windows=[128000,200000,256000,400000,1000000];
  for(const [i,id] of SUPPORTED_MODEL_IDS.filter(id=>!EXPANDED_INPUT_MODEL_IDS.includes(id)).entries()){
   const reported=windows[i%windows.length];
@@ -50,8 +50,9 @@ test('inputCapabilities preserves catalog context windows, derives from selector
 });
 test('startup declarations expose reviewed maxima, but unavailable accounts cannot dispatch them',async()=>{
  let reads=0;const p=await createQoderProvider({authMode:'qodercli',getCredential:async()=>{reads++;},piAI:{ ...transcript,createProvider:p=>p,lazyStream:(_m,fn)=>fn()}});
- assert.deepEqual(p.filterModels(p.models).map(m=>m.id),['lite','performance']);
+ assert.deepEqual(p.filterModels(p.models),[]);
  for(const id of EXPANDED_INPUT_MODEL_IDS){const declared=p.models.find(m=>m.id===id);assert.equal(declared.contextWindow,272000);assert.deepEqual(declared.input,['text','image']);await assert.rejects(p.api.streamSimple(declared,{messages:[{role:'user',content:[image]}]},{}),/catalog_refresh_required/);}
+ const single=p.models.find(m=>m.id==='gmodel_latest');assert.equal(single.contextWindow,128000);assert.deepEqual(single.input,['text']);
  assert.equal(reads,0);
 });
 test('malformed/absent selector declarations do not enable expanded mode, and disabled/unsupported entries cannot grant extra capacity',()=>{
