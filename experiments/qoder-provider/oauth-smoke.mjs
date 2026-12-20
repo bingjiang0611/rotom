@@ -4,8 +4,12 @@ import { mkdtemp, realpath, lstat, readFile, writeFile, rm } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createQoderProvider, MODEL, PROVIDER_ID } from '../../rotom/extensions/qoder/provider.mjs';
+import { CATALOG_URL } from '../../rotom/extensions/qoder/catalog-auth.mjs';
+import { createQoderProvider, MODELS, PROVIDER_ID } from '../../rotom/extensions/qoder/provider.mjs';
 import { createRefreshGuard } from '../../rotom/extensions/qoder/refresh-guard.mjs';
+
+const MODEL = MODELS.find(model => model.id === 'gmodel_latest');
+const catalogEntry = { key: MODEL.id, display_name: 'GLM-5.4', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000, is_vl: true, is_reasoning: true, context_config: { '200K': { token_count: 200000 } } };
 
 if (process.argv.length !== 2) throw new Error('Offline only: no arguments supported');
 const entry = process.env.ROTOM_PI;
@@ -30,7 +34,8 @@ const authFetch = async (url, init) => {
   assert.equal(path, '/api/v1/deviceToken/refresh'); refreshes++;
   return json({ device_token: 'synthetic-rotated', refresh_token: 'synthetic-rotated-refresh', expires_in: 3600, refresh_token_expires_in: 86400 });
 };
-const chatFetch = async (_url, init) => {
+const chatFetch = async (url, init) => {
+  if (url === CATALOG_URL) return json({ assistant: [catalogEntry] });
   chats++;
   assert.equal(init.headers.Authorization, 'Bearer synthetic-rotated');
   const frame = d => `data: ${JSON.stringify(d)}\n\n`;
@@ -44,10 +49,10 @@ async function runtime() {
     oauthOptions: { fetchImpl: authFetch, claimRefresh: createRefreshGuard(dir) } });
   const runtime = await pi.ModelRuntime.create({ authPath, modelsPath: null, refreshOnCreate: false });
   runtime.registerNativeProvider(provider);
-  return runtime;
+  return { runtime, provider };
 }
 try {
-  const first = await runtime(); const events = [];
+  const { runtime: first } = await runtime(); const events = [];
   assert.equal(await first.getAuth(PROVIDER_ID), undefined);
   await first.login(PROVIDER_ID, 'oauth', { notify: e => events.push(e), prompt: () => assert.fail('no secret prompts') });
   assert.equal(events.some(e => e.type === 'auth_url'), true);
@@ -58,14 +63,15 @@ try {
   const originalFingerprint = data[PROVIDER_ID].fingerprint;
   data[PROVIDER_ID].expires = 0;
   await writeFile(authPath, JSON.stringify(data), { mode: 0o600 });
-  const restored = await runtime();
+  const { runtime: restored } = await runtime();
   const auth = await Promise.all([restored.getAuth(PROVIDER_ID), restored.getAuth(PROVIDER_ID)]);
   assert.equal(refreshes, 1);
   assert.equal(auth.every(a => a.auth.apiKey.startsWith('rotom-qoder-v1.')), true);
   const updated = JSON.parse(await readFile(authPath, 'utf8'));
   assert.equal(updated[PROVIDER_ID].refresh, 'synthetic-rotated-refresh');
   assert.equal(updated[PROVIDER_ID].fingerprint, originalFingerprint);
-  const restarted = await runtime();
+  const { runtime: restarted, provider: restartedProvider } = await runtime();
+  await restartedProvider.refreshModels({ credential: updated[PROVIDER_ID], allowNetwork: true, signal: new AbortController().signal, publish: async published => { published.update?.(); return true; } });
   const result = await restarted.complete(MODEL, { messages: [{ role: 'user', content: 'Synthetic fixture', timestamp: Date.now() }] });
   assert.equal(result.stopReason, 'stop'); assert.equal(chats, 1);
   await restarted.logout(PROVIDER_ID);

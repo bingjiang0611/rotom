@@ -18,7 +18,7 @@ import { parseProbeFrames } from './reasoning-probe.mjs';
 const [mode = '--offline', id = 'gmodel', discovery] = process.argv.slice(2), live = mode === '--live', catalogOnly = discovery === '--catalog-only', discover = discovery === '--discover' || catalogOnly;
 const delayedTrailer=discovery==='--delayed-trailer',negativeTrailer=discovery==='--negative-trailer'||delayedTrailer;
 const reasoning=REASONING_MODEL_IDS.includes(id),legacy=LEGACY_MODEL_IDS.includes(id),opaque=OPAQUE_MODEL_IDS.includes(id);
-assert(process.argv.slice(2).length <= 3);assert(['--offline','--live'].includes(mode));assert(discovery === undefined || (discover && live) || (negativeTrailer && !live && (delayedTrailer || ['mmodel','smodel'].includes(id))));
+assert(process.argv.slice(2).length <= 3);assert(['--offline','--live'].includes(mode));assert(discovery === undefined || (discover && live) || (negativeTrailer && !live && (delayedTrailer || ['mmodel','smodel','dfmodel','kmodel_latest','ultimate'].includes(id))));
 const entry = process.env.ROTOM_PI;
 assert(entry && isAbsolute(entry) && lstatSync(entry).isFile() && realpathSync(entry) === entry);
 assert(process.execArgv.includes('--experimental-import-meta-resolve'));

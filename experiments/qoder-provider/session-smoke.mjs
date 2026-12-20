@@ -4,8 +4,12 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { MODEL } from '../../rotom/extensions/qoder/provider.mjs';
+import { CATALOG_URL } from '../../rotom/extensions/qoder/catalog-auth.mjs';
+import { MODELS } from '../../rotom/extensions/qoder/provider.mjs';
 import { BINDING_TYPE, installQoderExtension } from '../../rotom/extensions/qoder/session-policy.mjs';
+
+const MODEL = MODELS.find(model => model.id === 'gmodel_latest');
+const catalogEntry = { key: MODEL.id, display_name: 'GLM-5.4', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000, is_vl: true, is_reasoning: true, context_config: { '200K': { token_count: 200000 } } };
 
 // Public SDK only; synthetic cwd, no discovered instructions, tools or credentials.
 const entry = process.env.ROTOM_PI;
@@ -29,6 +33,7 @@ const frame = value => `data: ${JSON.stringify(value)}\n\n`;
 const chunk = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const finish = frame(chunk({}, 'stop')) + frame({ choices: [], usage }) + 'data: [DONE]\n\n';
 const fetchImpl = async (url, init) => {
+  if (url === CATALOG_URL) return new Response(JSON.stringify({ assistant: [catalogEntry] }), { headers: { 'content-type': 'application/json' } });
   assert.ok(++summary.requests <= (extended ? (live ? 12 : 14) : (live ? 6 : 10)), 'request budget');
   const payload = JSON.parse(init.body);
   if (!live) assert.ok(!init.body.includes('a'.repeat(64)) && !init.body.includes(BINDING_TYPE));
@@ -46,7 +51,7 @@ const fetchImpl = async (url, init) => {
   return new Response(frame(chunk(delta)) + (phase === 'truncated' ? '' : finish), { headers: { 'content-type': 'text/event-stream' } });
 };
 let provider;
-const providerOptions = { piAI, openAI, fetchImpl, onDiagnostic: data => { if (summary.diagnostics.length < 12) summary.diagnostics.push({ phase, ...data }); }, ...live ? {} : { authMode: 'qodercli', getCredential: async () => ({ accessToken: 'fixture', fingerprint: fixtureFingerprint }) } };
+const providerOptions = { piAI, openAI, fetchImpl, onDiagnostic: data => { if (summary.diagnostics.length < 12) summary.diagnostics.push({ phase, ...data }); }, ...live ? {} : { authMode: 'qodercli', getCredential: async () => ({ accessToken: 'fixture', uid: 'synthetic-user', org: 'synthetic-org', machineId: 'synthetic-machine', fingerprint: fixtureFingerprint }) } };
 const settingsManager = sdk.SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false, reserveTokens: 1024, keepRecentTokens: 64 } });
 const modelRuntime = await sdk.ModelRuntime.create({ credentials: new piAI.InMemoryCredentialStore(), modelsPath: null, modelsStore: new piAI.InMemoryModelsStore(), refreshOnCreate: false, allowModelNetwork: false });
 const resourceLoader = new sdk.DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager,

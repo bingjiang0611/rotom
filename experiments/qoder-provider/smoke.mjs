@@ -3,8 +3,9 @@ import { realpath, lstat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { CATALOG_URL } from '../../rotom/extensions/qoder/catalog-auth.mjs';
 import { createQoderProvider, MODELS } from '../../rotom/extensions/qoder/provider.mjs';
-const modelArg = process.argv.find(arg => arg.startsWith('--model='))?.slice(8) ?? 'lite';
+const modelArg = process.argv.find(arg => arg.startsWith('--model='))?.slice(8) ?? 'gmodel_latest';
 const MODEL = MODELS.find(model => model.id === modelArg);
 if (!MODEL) throw new Error('Unreviewed model');
 
@@ -31,20 +32,24 @@ let networkCalls = 0;
 const summary = { mode: live ? 'live' : 'offline', provider: MODEL.provider, model: MODEL.id, rounds: [], toolExecutions: 0, cost: 'unknown' };
 const encode = obj => `data: ${JSON.stringify(obj)}\n\n`;
 const usage = { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35, prompt_tokens_details: { cached_tokens: 10 } };
-const fakeFetch = async (_url, init) => {
+const catalogEntry = { key: MODEL.id, display_name: 'GLM-5.4', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000, is_vl: true, is_reasoning: true, context_config: { '200K': { token_count: 200000 } } };
+const fixtureCredential = { accessToken: 'fixture-token', uid: 'synthetic-user', org: 'synthetic-org', machineId: 'synthetic-machine', fingerprint: 'a'.repeat(64) };
+const fakeFetch = async (url, init) => {
+  if (url === CATALOG_URL) return new Response(JSON.stringify({ assistant: [catalogEntry] }), { headers: { 'content-type': 'application/json' } });
   networkCalls++;
   const payload = JSON.parse(init.body);
   const first = networkCalls === 1;
   if (first) assert.ok(payload.tools.some(t => t.function.name === tools[0].name));
   else assert.ok(payload.messages.some(m => m.role === 'tool' && m.content === marker));
   const delta = first ? { tool_calls: [{ index: 0, id: 'fixture_call', type: 'function', function: { name: tools[0].name, arguments: JSON.stringify({ nonce }) } }] } : { content: marker };
-  const make = (d, finish = null) => ({ id: 'fixture', object: 'chat.completion.chunk', model: 'lite', choices: [{ index: 0, delta: d, finish_reason: finish }] });
+  const make = (d, finish = null) => ({ id: 'fixture', object: 'chat.completion.chunk', model: MODEL.id, choices: [{ index: 0, delta: d, finish_reason: finish }] });
   const final = JSON.stringify({ choices: [], usage, raw_usage: { private_account: 'must not escape' } });
   const at = final.indexOf('private_account') + 4;
   const wire = encode(make(delta)) + encode(make({}, 'stop')) + `data: ${final.slice(0, at)}\n${final.slice(at)}\n\n` + 'data: [DONE]\n\n';
   return new Response(wire, { headers: { 'content-type': 'text/event-stream' } });
 };
-const provider = await createQoderProvider({ piAI, openAI, ...live ? {} : { authMode: 'qodercli', getToken: async () => 'fixture-token', fetchImpl: fakeFetch } });
+const provider = await createQoderProvider({ piAI, openAI, ...live ? {} : { authMode: 'qodercli', getToken: async () => 'fixture-token', getCredential: async () => fixtureCredential, fetchImpl: fakeFetch } });
+if (!live) await provider.refreshModels({ allowNetwork: true, signal: new AbortController().signal, publish: async published => { published.update?.(); return true; } });
 async function run(options = {}) {
   const events = {};
   const stream = provider.streamSimple(MODEL, context, { maxTokens: 256, sessionId: nonce, ...options });

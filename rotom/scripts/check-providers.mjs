@@ -91,8 +91,8 @@ export async function verificationCases() {
     smoke('direct-tool-roundtrip-cli-fixture', 'smoke.mjs'),
     smoke('session-restore-compaction-cli-fixture', 'session-smoke.mjs', ['--extended']),
     smoke('stream-cancel-replay-cli-fixture', 'stream-smoke.mjs'),
-    smoke('cosy-tool-roundtrip', 'catalog-sdk-smoke.mjs', ['--offline', 'smodel']),
-    smoke('cosy-late-error', 'catalog-sdk-smoke.mjs', ['--offline', 'smodel', '--negative-trailer']),
+    smoke('cosy-tool-roundtrip', 'catalog-sdk-smoke.mjs', ['--offline', 'dfmodel']),
+    smoke('cosy-late-error', 'catalog-sdk-smoke.mjs', ['--offline', 'dfmodel', '--negative-trailer']),
     smoke('native-output-budget', 'input-budget-smoke.mjs'),
   ];
 }

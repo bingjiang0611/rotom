@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {readFileSync,realpathSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute,resolve} from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {decodeProbeBody} from './probe-wire.mjs';
 const root=process.env.ROTOM_QODER_PROBE_PRODUCT_ROOT??resolve(import.meta.dirname,'../../rotom'),pi=process.env.ROTOM_PI;
 assert(isAbsolute(root)&&realpathSync(root)===root&&pi&&isAbsolute(pi)&&realpathSync(pi)===pi&&process.execArgv.includes('--experimental-import-meta-resolve'));
@@ -40,12 +40,16 @@ try {
  const loader=new sdk.DefaultResourceLoader({cwd:dir,agentDir:dir,settingsManager:sdk.SettingsManager.inMemory(),noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,additionalExtensionPaths:[join(root,'extensions/qoder/index.ts')]});
  await loader.reload();assert.deepEqual(loader.getExtensions().errors,[]);
  const provider=loader.getExtensions().runtime.pendingNativeProviderRegistrations.find(r=>r.provider.id==='qoder').provider;
- const model=provider.getModels().find(m=>m.id==='lite');let observed=0;
+ const model=provider.getModels().find(m=>m.id==='gmodel_latest');let observed=0;
  assert.equal(model.contextWindow,128000);
  assert.equal(model.maxTokens,0);
+ const machineId='12345678-1234-4234-8234-123456789abc',uid='synthetic-user',org='';
+ const credential={type:'oauth',qoderAuthVersion:1,access:'fixture-access',refresh:'fixture-refresh',expires:Date.now()+86400000,refreshExpires:Date.now()+172800000,machineId,uid,org,fingerprint:createHmac('sha256',machineId).update(JSON.stringify(['rotom-qoder-browser-v1',uid,org])).digest('hex')};
+ await provider.refreshModels({credential,allowNetwork:false,signal:new AbortController().signal,stored:{scope:credential.fingerprint,checkedAt:Date.now(),metadata:{version:1,assistant:[{source:'system',key:'gmodel_latest',display_name:'GLM-5.4',enable:true,format:'openai',max_input_tokens:128000,is_vl:false,is_reasoning:true}]}},publish:async published=>{published.update?.();return true;}});
+ const apiKey=(await provider.auth.oauth.toAuth(credential)).apiKey;
  for(const [input,maxTokens,expected] of [[116000,4096,4096],[128000,4096,1],[116000,16384,7904],[116000,undefined,undefined]]) {
   const context={messages:[{role:'assistant',provider:model.provider,model:model.id,api:model.api,timestamp:0,content:[{type:'text',text:'fixture'}],stopReason:'stop',usage:{input,output:0,cacheRead:0,cacheWrite:0,totalTokens:input,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}}]};
-  const result=await provider.streamSimple(model,context,{maxTokens,onPayload(payload){assert.equal(payload.max_tokens,expected);assert.equal(Object.hasOwn(payload,'max_tokens'),expected!==undefined);observed++;throw new Error('synthetic-budget-stop');}}).result();
+  const result=await provider.streamSimple(model,context,{maxTokens,apiKey,onPayload(payload){assert.equal(payload.max_tokens,expected);assert.equal(Object.hasOwn(payload,'max_tokens'),expected!==undefined);observed++;throw new Error('synthetic-budget-stop');}}).result();
   assert.equal(result.stopReason,'error');assert.match(result.errorMessage,/synthetic-budget-stop/);
  }
  assert.equal(observed,4);

@@ -3,7 +3,10 @@ import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { createQoderProvider, MODEL } from '../../rotom/extensions/qoder/provider.mjs';
+import { CATALOG_URL } from '../../rotom/extensions/qoder/catalog-auth.mjs';
+import { createQoderProvider, MODELS } from '../../rotom/extensions/qoder/provider.mjs';
+
+const MODEL = MODELS.find(model => model.id === 'gmodel_latest');
 
 const entry = process.env.ROTOM_PI;
 if (!entry || !isAbsolute(entry) || !(await lstat(entry)).isFile() || await realpath(entry) !== entry) throw new Error('Set canonical ROTOM_PI');
@@ -18,14 +21,18 @@ const live = process.argv.includes('--live'), marker = `REPLAY_${randomUUID()}`;
 const summary = { mode: live ? 'live' : 'offline', requests: 0, checks: {}, rounds: [], cost: 'unknown' };
 let phase = 'abort';
 const frame = value => `data: ${JSON.stringify(value)}\n\n`;
+const catalogEntry = { key: MODEL.id, display_name: 'GLM-5.4', source: 'system', enable: true, format: 'openai', max_input_tokens: 200000, is_vl: true, is_reasoning: true, context_config: { '200K': { token_count: 200000 } } };
+const fixtureCredential = { accessToken: 'fixture', uid: 'synthetic-user', org: 'synthetic-org', machineId: 'synthetic-machine', fingerprint: 'a'.repeat(64) };
 const fetchImpl = async (url, init) => {
+  if (url === CATALOG_URL) return new Response(JSON.stringify({ assistant: [catalogEntry] }), { headers: { 'content-type': 'application/json' } });
   assert.ok(++summary.requests <= 3);
   if (live) return globalThis.fetch(url, init);
   const first = frame({ choices: [{ index: 0, delta: { content: phase === 'abort' ? '1' : marker }, finish_reason: null }] });
   if (phase === 'abort') return new Response(new ReadableStream({ start(out) { out.enqueue(new TextEncoder().encode(first)); } }), { headers: { 'content-type': 'text/event-stream' } });
   return new Response(first + frame({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + frame({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }) + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
 };
-const provider = await createQoderProvider({ piAI, openAI, fetchImpl, ...live ? {} : { authMode: 'qodercli', getToken: async () => 'fixture' } });
+const provider = await createQoderProvider({ piAI, openAI, fetchImpl, ...live ? {} : { authMode: 'qodercli', getToken: async () => 'fixture', getCredential: async () => fixtureCredential } });
+if (!live) await provider.refreshModels({ allowNetwork: true, signal: new AbortController().signal, publish: async published => { published.update?.(); return true; } });
 async function run(context, signal, onDelta) {
   const stream = provider.streamSimple(MODEL, context, { maxTokens: 256, signal });
   let deltas = 0;
