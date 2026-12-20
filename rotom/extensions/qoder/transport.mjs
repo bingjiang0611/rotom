@@ -3,7 +3,7 @@ import { QoderError } from './auth.mjs';
 import { createCreditCollector } from './credits.mjs';
 import { LEGACY_URL, LEGACY_MODEL_IDS, legacyBody, legacyHeaders } from './legacy.mjs';
 import {
-  BASE_URL, CHAT_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, VERIFIED_THINKING_LEVELS,
+  BASE_URL, CHAT_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, SUPPORTED_MODEL_FORMATS, VERIFIED_THINKING_LEVELS,
   QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT,
   OPAQUE_MODEL_IDS, DEFAULT_CONTEXT_WINDOW, EXPANDED_INPUT_MODEL_IDS,
   MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW,
@@ -12,7 +12,7 @@ import {
 import { STREAM_DONE, qoderChunks, normalizeSSE } from './stream-parser.mjs';
 
 export {
-  BASE_URL, CHAT_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, VERIFIED_THINKING_LEVELS,
+  BASE_URL, CHAT_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, SUPPORTED_MODEL_FORMATS, VERIFIED_THINKING_LEVELS,
   QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT,
   OPAQUE_MODEL_IDS, DEFAULT_CONTEXT_WINDOW, EXPANDED_INPUT_MODEL_IDS,
   MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW,
@@ -103,7 +103,7 @@ export async function openQoderStream({ payload, getToken, getLegacyCredential, 
   if (maxTokens !== undefined && (!Number.isSafeInteger(maxTokens) || maxTokens < 1)) fail('request_limits_rejected');
   const requestId = randomUUID();
   payload.metadata = { context: { request_id: requestId, request_set_id: requestId, session_id: sessionId, task_id: 'common', client_type: 'rotom' } };
-  const legacy = LEGACY_MODEL_IDS.includes(modelId);
+  const legacy = LEGACY_MODEL_IDS.includes(modelId) || legacyModel?.source === 'organization';
   const wireBody = legacy ? legacyBody(payload, legacyModel, requestId, sessionId, reasoningMode, input) : JSON.stringify(payload);
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -126,7 +126,7 @@ export async function openQoderStream({ payload, getToken, getLegacyCredential, 
       // never consult a mutable current-user record after authentication.
       const credential = getLegacyCredential?.();
       if (credential?.accessToken !== token) fail('legacy_auth_unavailable');
-      headers = legacyHeaders(credential, wireBody, modelId);
+      headers = legacyHeaders(credential, wireBody, modelId, legacyModel);
     }
     response = await abortable(async () => {
       dispatchStarted = true;

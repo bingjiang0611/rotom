@@ -1,6 +1,6 @@
 import { QoderError } from './auth.mjs';
-import { LEGACY_MODEL_IDS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW } from './legacy.mjs';
-export { MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW };
+import { LEGACY_MODEL_IDS, SUPPORTED_MODEL_FORMATS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW } from './legacy.mjs';
+export { MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, SUPPORTED_MODEL_FORMATS };
 
 export const BASE_URL = 'https://api2-v2.qoder.sh/model/v1';
 export const CHAT_URL = `${BASE_URL}/chat/completions`;
@@ -27,7 +27,7 @@ export const DEFAULT_CONTEXT_WINDOW = 128000;
 export const EXPANDED_INPUT_MODEL_IDS = Object.freeze(['ultimate', 'kmodel_latest', 'dfmodel']);
 const validContext = (n) => Number.isSafeInteger(n) && n >= MIN_CONTEXT_WINDOW && n <= MAX_CONTEXT_WINDOW;
 export function inputCapabilities(entry) {
-  const active = entry?.enabled === true && entry.reviewed === true && entry.format === 'openai';
+  const active = entry?.enabled === true && entry.reviewed === true && SUPPORTED_MODEL_FORMATS.includes(entry.format);
   const reviewed = active && EXPANDED_INPUT_MODEL_IDS.includes(entry.id);
   const expanded = reviewed && entry.reportedContexts?.includes(400000) === true;
   // Pi's window includes answer/safety space and the native compaction reserve,

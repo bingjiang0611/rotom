@@ -1,5 +1,5 @@
 import { readLocalCredential, createCredentialAccess, QoderError } from './auth.mjs';
-import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, openQoderStream, abortable, validateReasoningSignature, OPAQUE_MODEL_IDS, VERIFIED_THINKING_LEVELS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, inputCapabilities, imageByteLength } from './transport.mjs';
+import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, SUPPORTED_MODEL_FORMATS, openQoderStream, abortable, validateReasoningSignature, OPAQUE_MODEL_IDS, VERIFIED_THINKING_LEVELS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, inputCapabilities, imageByteLength } from './transport.mjs';
 import { buildQoderPayload, isSameModelAssistant } from './messages.mjs';
 import { beforeOutputError, translateQoderStream } from './translate.mjs';
 import { catalogMetadata, fetchCatalog, parseCatalogMetadata, CATALOG_TTL_MS } from './catalog.mjs';
@@ -234,7 +234,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
         let entries;
         try { entries = parseCatalogMetadata(context.stored.metadata); } catch { entries = undefined; }
         if (entries) {
-          const models = Object.freeze(entries.filter(e => e.enabled && e.reviewed && e.format === 'openai').map(e => catalogModel(e)));
+          const models = Object.freeze(entries.filter(e => e.enabled && e.reviewed && SUPPORTED_MODEL_FORMATS.includes(e.format)).map(e => catalogModel(e)));
           const checkedAt = Number.isSafeInteger(context.stored.checkedAt) ? context.stored.checkedAt : 0;
           if (!(await context.publish({ update: () => { catalogState = { fingerprint: c.fingerprint, expiresAt: checkedAt + CATALOG_TTL_MS, entries, models }; } }))) return;
         }
@@ -242,7 +242,7 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
       if (!context.allowNetwork || context.signal.aborted) return;
       if (!context.force && catalogState?.fingerprint === c.fingerprint && catalogState.expiresAt > Date.now()) return;
       const entries = await fetchCatalog(c, { fetchImpl, signal: context.signal });
-      const models = Object.freeze(entries.filter(e => e.enabled && e.reviewed && e.format === 'openai').map(e => catalogModel(e)));
+      const models = Object.freeze(entries.filter(e => e.enabled && e.reviewed && SUPPORTED_MODEL_FORMATS.includes(e.format)).map(e => catalogModel(e)));
       if (context.signal.aborted) return;
       const checkedAt = Date.now();
       await context.publish({
