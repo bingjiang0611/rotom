@@ -47,7 +47,7 @@ function harness({ statuses, menu, guide }: { statuses: PermissionStatus[]; menu
 			if (queue.length > 0) current = queue.shift()!;
 			return current;
 		},
-		async registerPermissions() { calls.push("register"); },
+		async registerPermissions(kind) { calls.push(kind ? `register:${kind}` : "register"); },
 		async openPermissionPane(kind) { calls.push(`pane:${kind}`); },
 		async restartHelper() { calls.push("restart"); },
 		pollMs: 1,
@@ -78,13 +78,13 @@ test("without a panel the menu flow is unchanged", async () => {
 	const { calls, ctx, bridge } = harness({ statuses: [NONE, ALL], menu: [OPEN_AX, "Recheck (restarts helper)"] });
 	const status = await ensurePermissions(ctx, bridge, "/tmp/helper.app");
 	assert.deepEqual(status, ALL);
-	assert.deepEqual(calls, ["register", "menu:2", "pane:accessibility", "menu:2", "restart"]);
+	assert.deepEqual(calls, ["register:accessibility", "register:screenRecording", "menu:2", "pane:accessibility", "menu:2", "restart"]);
 });
 
 test("a helper that cannot draw the panel keeps the menu flow and opens nothing by itself", async () => {
 	const { calls, ctx, bridge } = harness({ statuses: [NONE, ALL], menu: [OPEN_AX, "Recheck (restarts helper)"], guide: "rejected" });
 	await ensurePermissions(ctx, bridge, "/tmp/helper.app");
-	assert.deepEqual(calls, ["register", "guide:cp", "menu:2", "pane:accessibility", "menu:2", "restart"]);
+	assert.deepEqual(calls, ["register:accessibility", "guide:cp", "register:screenRecording", "menu:2", "pane:accessibility", "menu:2", "restart"]);
 });
 
 test("with the panel, grants are picked up without Recheck and panes follow them", async () => {
@@ -92,8 +92,8 @@ test("with the panel, grants are picked up without Recheck and panes follow them
 	const status = await ensurePermissions(ctx, bridge, "/tmp/helper.app");
 	assert.deepEqual(status, ALL);
 	assert.deepEqual(squash(calls), [
-		"register", "guide:cp", "pane:accessibility",
-		"menu:2", "guide:cp", "guide:gc", "pane:screenRecording",
+		"register:accessibility", "guide:cp", "pane:accessibility",
+		"menu:2", "guide:cp", "guide:gc", "register:screenRecording", "pane:screenRecording",
 		// The menu is redrawn with only the option that is still missing.
 		"menu:1", "guide:gg",
 	]);

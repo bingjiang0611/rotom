@@ -83,11 +83,11 @@ async function checkPermissions(signal?: AbortSignal): Promise<PermissionStatus>
 	};
 }
 
-async function registerPermissions(signal?: AbortSignal): Promise<void> {
-	// Raises the Accessibility prompt and performs a real ScreenCaptureKit
-	// capture attempt so pi-computer-use.app is pre-listed in both Settings
-	// panes; the user only flips toggles, no "+" path picking.
-	await macosHelper.command("registerPermissions", {}, { signal, timeoutMs: 15_000 });
+async function registerPermissions(kind: PermissionKind | undefined, signal?: AbortSignal): Promise<void> {
+	// Registers the current permission with TCC so pi-computer-use.app is
+	// pre-listed in its Settings pane; the user only flips the toggle, no "+"
+	// path picking. An undefined kind keeps the old both-at-once registration.
+	await macosHelper.command("registerPermissions", kind ? { kind } : {}, { signal, timeoutMs: 15_000 });
 }
 
 /**
@@ -149,7 +149,7 @@ export async function ensureMacosReady(
 					stillMissing: missingPermissionMessage,
 				},
 				checkPermissions: (permissionSignal) => checkPermissions(permissionSignal ?? signal),
-				registerPermissions: (permissionSignal) => registerPermissions(permissionSignal ?? signal),
+				registerPermissions: (kind, permissionSignal) => registerPermissions(kind, permissionSignal ?? signal),
 				openPermissionPane: async (kind, permissionSignal) => {
 					await macosHelper.command("openPermissionPane", { kind }, { signal: permissionSignal ?? signal });
 				},

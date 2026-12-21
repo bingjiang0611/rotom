@@ -3,7 +3,8 @@
 This is a rotom-maintained fork, not an upstream release.
 
 - Upstream baseline: `@injaneity/pi-computer-use` **0.5.1** (MIT; original `LICENSE` retained).
-- Fork version: **0.5.1-rotom.19**.
+- Fork version: **0.5.1-rotom.20**.
+- `.rotom.20`: the permission guide names the helper as macOS lists it (`CFBundleName` `pi-computer-use`) and registers one permission kind at a time, so the Screen Recording prompt no longer hijacks System Settings during the Accessibility step. The `registerPermissions` RPC accepts an optional `kind`; omitted keeps the old both-at-once behavior. The macOS arm64, x64 and universal helpers are rebuilt from this source tree; Windows and Linux artifacts remain byte-for-byte from `.rotom.19`.
 - `.rotom.19`: adds the helper `permissionGuide` step panel (`native/macos/permission_guide.swift`), the display name "Rotom Computer Use" and placeholder icon (`assets/macos/AppIcon.icns`) in both bundle builders. The first-use permission menu drives the panel when the helper can draw it. Bundle id, `.app` name and `CFBundleName` are unchanged; helper protocol stays 11 and support is probed by command. System Settings still lists the bundle filename (`pi-computer-use`), so the permission copy names that exact entry. The macOS arm64, x64 and universal helpers are rebuilt from this source tree; Windows and Linux artifacts remain byte-for-byte from upstream 0.5.1.
 - `.rotom.7`: create and validate the private broker socket directory before spawning the daemon, fixing `spawn node ENOENT` on first use. All native artifacts are retained byte-for-byte from `.rotom.6`; no installed helper is replaced or restarted.
 - `.rotom.6`: defer desktop permission setup until the first Computer Use tool call. Interactive startup, including a fresh isolated HOME, no longer requests Screen Recording just because the extension loaded. The native helper binaries are unchanged from `.rotom.5`.

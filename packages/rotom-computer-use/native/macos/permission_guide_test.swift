@@ -47,6 +47,8 @@ enum PermissionGuideSelfTest {
 		check("cg-to-appkit", PermissionGuidePlacement.appKitRect(fromCG: CGRect(x: 10, y: 20, width: 100, height: 50), primaryHeight: 900) == CGRect(x: 10, y: 830, width: 100, height: 50))
 
 		check("copy-language", PermissionGuideCopy.isChinese(["zh-Hans-CN", "en"]) && !PermissionGuideCopy.isChinese(["en-US", "zh-Hans"]) && !PermissionGuideCopy.isChinese([]))
+		check("list-entry-name", PermissionGuideContent.listEntryName(bundleName: "pi-computer-use", displayName: "Rotom Computer Use") == "pi-computer-use")
+		check("list-entry-name-fallback", PermissionGuideContent.listEntryName(bundleName: nil, displayName: "Rotom Computer Use") == "Rotom Computer Use")
 		let rows = PermissionGuideContent.rows(for: steps, chinese: false)
 		check("rows-numbered", rows == [
 			PermissionGuideRow(id: 1, title: "Accessibility", state: .granted),

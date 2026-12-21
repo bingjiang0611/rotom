@@ -58,8 +58,8 @@ function fakeClient({ statuses, failRestart = false, registerFails = false, laun
 			calls.push(["restart"]);
 			if (failRestart) throw new Error("stale helper");
 		},
-		async register() {
-			calls.push(["register"]);
+		async register(kind) {
+			calls.push(["register", kind]);
 			if (registerFails) throw new Error("register failed");
 		},
 		async openPane(kind) {
@@ -94,7 +94,7 @@ test("still missing after a fresh process: reset only the missing rows, then reg
 	assert.deepEqual(result.missing, ["accessibility"]);
 	assert.deepEqual(client.calls, [
 		["running"], ["status"], ["restart"], ["status"],
-		["resetGrants", ["accessibility"]], ["restart"], ["register"], ["openPane", "accessibility"],
+		["resetGrants", ["accessibility"]], ["restart"], ["register", "accessibility"], ["openPane", "accessibility"],
 		["status"],
 	]);
 	assert.equal(result.reset, true);
@@ -134,7 +134,8 @@ test("with the panel, panes open one at a time and follow the grants", async () 
 		["openPane", "accessibility"],
 		// Nothing granted yet: the refresh is only a heartbeat, the pane stays put.
 		["status"], ["guide", ["accessibility:current", "screenRecording:pending"]],
-		["status"], ["guide", ["accessibility:granted", "screenRecording:current"]], ["openPane", "screenRecording"],
+		["status"], ["guide", ["accessibility:granted", "screenRecording:current"]],
+		["register", "screenRecording"], ["openPane", "screenRecording"],
 		// The finished panel is left for the helper to remove.
 		["status"], ["guide", ["accessibility:granted", "screenRecording:granted"]],
 	]);
@@ -148,6 +149,7 @@ test("a helper built before the panel keeps the old behaviour", async () => {
 	assert.equal(reports[0].guided, false);
 	assert.deepEqual(afterRegister(client.calls), [
 		["guide", ["accessibility:current", "screenRecording:pending"]],
+		["register", "screenRecording"],
 		["openPane", "accessibility"], ["openPane", "screenRecording"],
 		["status"],
 	]);
@@ -158,7 +160,9 @@ test("a call that does not wait never shows a panel nobody would advance", async
 	const reports = [];
 	await preparePermissions(client, { timeoutMs: 0, report: (entry) => reports.push(entry) });
 	assert.equal(reports[0].guided, false);
-	assert.deepEqual(afterRegister(client.calls), [["openPane", "accessibility"], ["openPane", "screenRecording"], ["status"]]);
+	assert.deepEqual(afterRegister(client.calls), [
+		["register", "screenRecording"], ["openPane", "accessibility"], ["openPane", "screenRecording"], ["status"],
+	]);
 });
 
 test("a missed panel refresh does not end the wait", async () => {
@@ -201,7 +205,8 @@ test("a helper that dies after the panes open is relaunched once, never thrown",
 	assert.equal(result.ready, true);
 	assert.deepEqual(client.calls, [
 		["running"], ["status"], ["restart"], ["status"],
-		["resetGrants", ["accessibility", "screenRecording"]], ["restart"], ["register"],
+		["resetGrants", ["accessibility", "screenRecording"]], ["restart"],
+		["register", "accessibility"], ["register", "screenRecording"],
 		["openPane", "accessibility"], ["openPane", "screenRecording"],
 		["status"], ["launch"], ["status"],
 	]);

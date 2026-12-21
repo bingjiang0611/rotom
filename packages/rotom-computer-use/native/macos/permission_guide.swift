@@ -147,15 +147,22 @@ struct PermissionGuideContent {
 		}
 	}
 
+	/// System Settings lists CFBundleName, not CFBundleDisplayName. The copy and the
+	/// draggable tile must use the name the user finds in the pane.
+	static func listEntryName(bundleName: String?, displayName: String?) -> String {
+		bundleName ?? displayName ?? "pi-computer-use"
+	}
+
 	/// The name and icon are read from the running bundle: they are what the user
 	/// has to find in the System Settings list, whatever the bundle is called.
 	@MainActor
 	static func make(steps: [PermissionGuideStep]) -> PermissionGuideContent {
 		let chinese = PermissionGuideCopy.isChinese(Locale.preferredLanguages)
 		let bundle = Bundle.main
-		let appName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-			?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
-			?? "pi-computer-use"
+		let appName = listEntryName(
+			bundleName: bundle.object(forInfoDictionaryKey: "CFBundleName") as? String,
+			displayName: bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+		)
 		return PermissionGuideContent(
 			title: PermissionGuideCopy.title(chinese: chinese),
 			rows: rows(for: steps, chinese: chinese),

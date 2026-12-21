@@ -204,8 +204,8 @@ export function createHelperClient(options = {}) {
 			}
 			throw new Error(helperPermissionCopy.staleProcess);
 		},
-		async register() {
-			await request("registerPermissions", {}, 15_000);
+		async register(kind) {
+			await request("registerPermissions", kind ? { kind } : {}, 15_000);
 		},
 		async openPane(kind) {
 			await request("openPermissionPane", { kind }, 5_000);
@@ -267,6 +267,9 @@ async function startGuide(client, kinds) {
 			const next = kinds.find((kind) => missing.includes(kind));
 			if (next === undefined || next === current) return;
 			current = next;
+			// Register the kind when its step becomes current so the later system
+			// prompt cannot hijack the pane opened for an earlier step.
+			await client.register(next);
 			await client.openPane(next);
 		},
 		async close() {
@@ -327,7 +330,11 @@ async function repairPermissions(client, options) {
 	const missing = missingKinds(status);
 	const bundleId = await client.resetGrants(missing);
 	await client.restart();
-	await client.register();
+	// Register one kind at a time: the first before the panel appears, later ones
+	// when their step becomes current, so the Screen Recording prompt cannot
+	// hijack the pane opened for step 1. A helper that cannot draw the panel gets
+	// every missing kind registered before its panes open, as before.
+	await client.register(missing[0]);
 	const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
 	// The panel advances only while this call polls, so a call that returns at once
 	// keeps the old behaviour, as does a helper that cannot draw the panel.
@@ -335,8 +342,12 @@ async function repairPermissions(client, options) {
 	try {
 		// Each pane replaces the previous one in System Settings. With the panel the user
 		// is walked through them in order; without it every missing pane is still opened.
-		if (guide) await client.openPane(missing[0]);
-		else for (const kind of missing) await client.openPane(kind);
+		if (guide) {
+			await client.openPane(missing[0]);
+		} else {
+			for (const kind of missing.slice(1)) await client.register(kind);
+			for (const kind of missing) await client.openPane(kind);
+		}
 		report({ phase: "waiting", status, missing, bundleId, guided: guide !== undefined });
 
 		while (deadline > 0 && Date.now() < deadline) {

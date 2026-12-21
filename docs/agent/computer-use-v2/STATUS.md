@@ -29,6 +29,10 @@ Computer Use `0.5.1-rotom.9` 已取消全部操作授权，包括敏感操作、
 
 仲裁仍按**协作式**描述：helper 已有 token/HMAC、过期和撤销校验实现，但 B4 未通过真机验收，角色自报也没有变成本机同一用户下的身份隔离。Computer Use 默认免操作授权；仲裁和用户停止不是 OS 沙箱。
 
+## 授权引导面板命名与注册顺序修复（`.rotom.20`，仅离线验证）
+
+2026-12-22：真机截图发现面板写着 `Rotom Computer Use`，但 macOS 屏幕录制弹窗与系统设置列表显示 `pi-computer-use`；面板第 1 步为 Accessibility 时，先触发的屏幕录制提示会把系统设置切到 Screen Recording 页。`.rotom.20` 让面板文案与可拖拽图标使用 `CFBundleName`（列表项名），并让 `registerPermissions` 接受可选 `kind`：客户端在每一步只注册当前缺失项；省略 `kind` 的旧客户端与旧 helper 保持原行为。已通过组件权限流单测、`helper-permissions` 单测、TypeScript 检查、Swift 原生自测与 `.rotom.20` 归档打包校验；尚未在真机上重放修复后的首次授权流程。
+
 ## 授权引导面板（`.rotom.19`，真机已验证，未发布）
 
 2026-12-17 新增并打包 `native/macos/permission_guide.swift`、helper 的 `permissionGuide` 命令、`rotom/runtime/helper-permissions.mjs` 驱动逻辑和首次调用菜单接入；行为合同见 [本机执行合同](../contracts/local-execution.md)。组件为 `@injaneity/pi-computer-use@0.5.1-rotom.19`，归档与摘要已同步到 `product-config.mjs`、lockfile 和 `vendor/README.md`；旧 helper 遇到未知命令仍回退到原菜单/打开全部页面流程。

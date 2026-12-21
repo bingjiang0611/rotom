@@ -28,12 +28,13 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.19`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.20`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.19.tgz` (earlier archives are retained unchanged).
-- SHA256: `6d1397282574cfe356a307d8260e11efc6a26069028ab412ae9b651de56fec3c`
-- SHA512 SRI: `sha512-RV2MXqbBaA6bXU6wxqQWmNfpCG1oGS1ZeycPR4vYc4ck5ZEKlPjnsAcYUK5Bd17CLjxYwjOtcYp7YA51QRA5WQ==`
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.20.tgz` (earlier archives are retained unchanged).
+- SHA256: `4f2935a13138ca681d7eb0e54e394d4577fcd159249bf05b8ad39a90b82ffeb4`
+- SHA512 SRI: `sha512-C4WAdqpeFKFoEHXxzFaWWOV9RIT8YmR7iQ4FRQZIjUZ5xjcoyz8Ut1GC7O1B9F1WJTGAlI90GDyv0Qk/rmg+PQ==`
 
+- `.rotom.20`: the permission guide names the helper as System Settings lists it (`pi-computer-use`) and registers one permission kind at a time, so the Screen Recording prompt does not hijack the Accessibility step. `registerPermissions` accepts an optional `kind`; omitted keeps the old both-at-once behavior. macOS helpers rebuilt from this source tree; Windows and Linux stay byte-for-byte from `.rotom.19`.
 - `.rotom.19` adds the helper `permissionGuide` step panel, the display name "Rotom Computer Use" and placeholder icon (`assets/macos/AppIcon.icns`) in both bundle builders; the first-use permission menu drives the panel when the helper can draw it. The macOS arm64, x64 and universal helpers are rebuilt from this source tree (universal app carries `Contents/Resources/AppIcon.icns`, `CFBundleDisplayName` and `CFBundleIconFile`, ad-hoc signed); Windows and Linux artifacts remain byte-for-byte from upstream 0.5.1. Bundle id, `.app` name and `CFBundleName` are unchanged, and helper protocol stays 11. System Settings still lists the bundle filename (`pi-computer-use`), so the permission copy names that exact entry.
 - `.rotom.18` restores the `.rotom.16` macOS Swift background fixes and rebuilt universal binary onto `main` (8 prebuilt files byte-identical to `.rotom.16`); `.rotom.17` kept TS fixes with `.rotom.15` binaries.
 - `.rotom.15` makes `outlineTruncatedV1` inspect parsed `Outline` (`root`/`nodes`) and drops redundant `restoreOutline` in `bridge.ts`. `.rotom.13`–`.rotom.15` stop incomplete/truncated scans from satisfying absence.

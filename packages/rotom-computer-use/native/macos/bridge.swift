@@ -921,7 +921,7 @@ final class Bridge {
 		case "checkPermissions":
 			return checkPermissions()
 		case "registerPermissions":
-			return try registerPermissions()
+			return try registerPermissions(request)
 		case "openPermissionPane":
 			return try openPermissionPane(request)
 		case "permissionGuide":
@@ -1226,18 +1226,36 @@ final class Bridge {
 		return result
 	}
 
-	/// Register this process's identity with TCC for both grants so the app
-	/// appears in the Settings panes BEFORE the user is sent there. The AX
-	/// request registers (and prompts for) Accessibility; on recent macOS an
-	/// app only appears under Screen Recording after a real ScreenCaptureKit
-	/// attempt, which the capturable probe performs.
-	private func registerPermissions() throws -> [String: Any] {
-		let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-		let accessibility = AXIsProcessTrustedWithOptions(options)
-		if #available(macOS 10.15, *) {
-			_ = CGRequestScreenCaptureAccess()
+	/// Register this process's identity with TCC for the requested grant so the app
+	/// appears in the Settings pane BEFORE the user is sent there. A missing
+	/// `kind` keeps the original both-at-once behavior for older clients. The AX
+	/// request registers (and prompts for) Accessibility; on recent macOS an app
+	/// only appears under Screen Recording after a real ScreenCaptureKit attempt,
+	/// which the capturable probe performs. Registering one kind at a time keeps
+	/// the Screen Recording prompt from hijacking System Settings during step 1.
+	private func registerPermissions(_ request: [String: Any]) throws -> [String: Any] {
+		let kind = request["kind"] as? String
+		if let kind, kind != "accessibility", kind != "screenRecording", kind != "screenrecording" {
+			throw BridgeFailure(message: "Unknown permission kind '\(kind)'", code: "invalid_args")
 		}
-		let capturable = screenRecordingCapturable()
+		let wantsAccessibility = kind == nil || kind == "accessibility"
+		let wantsScreenRecording = kind == nil || kind == "screenRecording" || kind == "screenrecording"
+		let accessibility: Bool
+		if wantsAccessibility {
+			let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+			accessibility = AXIsProcessTrustedWithOptions(options)
+		} else {
+			accessibility = AXIsProcessTrusted()
+		}
+		var capturable = false
+		if wantsScreenRecording {
+			if #available(macOS 10.15, *) {
+				_ = CGRequestScreenCaptureAccess()
+			}
+			capturable = screenRecordingCapturable()
+		} else if #available(macOS 10.15, *) {
+			capturable = CGPreflightScreenCaptureAccess()
+		}
 		return [
 			"accessibility": accessibility,
 			"screenRecording": capturable,

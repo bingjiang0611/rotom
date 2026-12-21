@@ -57,7 +57,7 @@ export interface PermissionBridge {
 	kinds: PermissionKindCopy[];
 	copy: PermissionFlowCopy;
 	checkPermissions(signal?: AbortSignal): Promise<PermissionStatus>;
-	registerPermissions(signal?: AbortSignal): Promise<void>;
+	registerPermissions(kind: PermissionKind | undefined, signal?: AbortSignal): Promise<void>;
 	openPermissionPane(kind: PermissionKind, signal?: AbortSignal): Promise<void>;
 	// Platforms may cache permission answers per process, so restart before
 	// recheck lets a new grant become visible to the helper.
@@ -107,7 +107,7 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
  * Drives the panel and the settings pane from the latest status. Opening the next
  * pane is the only side effect beyond drawing, and it happens once per kind.
  */
-function guideDriver(bridge: PermissionBridge, guide: PermissionGuide, signal?: AbortSignal) {
+function guideDriver(bridge: PermissionBridge, guide: PermissionGuide, signal?: AbortSignal, registeredKind?: PermissionKind) {
 	const kinds = bridge.kinds.map(({ kind }) => kind);
 	let current: PermissionKind | undefined;
 	return {
@@ -118,13 +118,17 @@ function guideDriver(bridge: PermissionBridge, guide: PermissionGuide, signal?: 
 			const next = kinds.find((kind) => missing.includes(kind));
 			if (next === undefined || next === current) return;
 			current = next;
+			// Register one kind at a time, when its step becomes current, so the
+			// later system prompt cannot hijack the pane opened for an earlier step.
+			if (next !== registeredKind) await bridge.registerPermissions(next, signal).catch(() => undefined);
+			registeredKind = next;
 			await bridge.openPermissionPane(next, signal).catch(() => undefined);
 		},
 		hide: () => guide.hide().catch(() => undefined),
 	};
 }
 
-async function startGuide(bridge: PermissionBridge, status: PermissionStatus, signal?: AbortSignal) {
+async function startGuide(bridge: PermissionBridge, status: PermissionStatus, signal: AbortSignal | undefined, registeredKind?: PermissionKind) {
 	if (!bridge.guide) return undefined;
 	const kinds = bridge.kinds.map(({ kind }) => kind);
 	try {
@@ -133,7 +137,7 @@ async function startGuide(bridge: PermissionBridge, status: PermissionStatus, si
 		// A helper built before the panel: the menu alone, exactly as before.
 		return undefined;
 	}
-	const driver = guideDriver(bridge, bridge.guide, signal);
+	const driver = guideDriver(bridge, bridge.guide, signal, registeredKind);
 	await driver.advance(status);
 	return driver;
 }
@@ -149,11 +153,17 @@ export async function ensurePermissions(
 
 	if (!ctx.hasUI) throw new Error(bridge.copy.nonInteractiveError(helperPath));
 
-	// Register before prompting so platform settings panes can already list
-	// the helper and the user only has to enable existing entries.
-	await bridge.registerPermissions(signal).catch(() => undefined);
-
-	const guide = await startGuide(bridge, status, signal);
+	// Register the first missing kind with TCC before prompting so its pane can
+	// already list the helper. Each later step registers its own kind when it
+	// becomes current, so the Screen Recording prompt cannot hijack step 1.
+	const initialMissing = missingKinds(status, bridge.kinds);
+	await bridge.registerPermissions(initialMissing[0], signal).catch(() => undefined);
+	const guide = await startGuide(bridge, status, signal, initialMissing[0]);
+	if (!guide) {
+		// A helper built before the panel: register the remaining kinds up front,
+		// exactly as the original both-at-once menu flow did.
+		for (const kind of initialMissing.slice(1)) await bridge.registerPermissions(kind, signal).catch(() => undefined);
+	}
 	try {
 		status = await promptUntilGranted(ctx, bridge, helperPath, status, guide, signal);
 		await guide?.advance(status);
@@ -223,7 +233,10 @@ async function promptUntilGranted(
 		if (!choice || choice === "Cancel") throw new Error(bridge.copy.incompleteError(helperPath));
 
 		const selected = bridge.kinds.find(({ openOption }) => choice === openOption);
-		if (selected) await bridge.openPermissionPane(selected.kind, signal);
+		if (selected) {
+			if (guide) await bridge.registerPermissions(selected.kind, signal).catch(() => undefined);
+			await bridge.openPermissionPane(selected.kind, signal);
+		}
 
 		if (choice.startsWith("Recheck")) {
 			// Restart first: permission decisions can be cached by a running
