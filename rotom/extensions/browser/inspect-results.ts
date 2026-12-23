@@ -17,17 +17,20 @@ const INSPECT_FIELD_OPERATIONS_V1: Record<string, readonly string[]> = {
 	text: ["snapshot_visible", "wait_for"], role: ["snapshot_visible"], scope: ["snapshot_visible"], diff: ["snapshot_visible"], context: ["snapshot_visible"],
 	cursor: ["snapshot", "snapshot_visible", "read_full"], status: ["wait"], all: ["close"], reason: ["request_human"],
 	extract: ["extract"], selector: ["extract", "wait_for"], waitState: ["wait_for"], timeoutMs: ["navigate", "wait", "request_human", "wait_for"],
+	limit: ["open", "navigate", "claim", "switch", "wait", "snapshot", "snapshot_visible", "read_full", "console", "network"],
 };
-function harmlessInspectDefaultV1(value: unknown) {
-	return value === undefined || value === null || value === false || value === "" || (Array.isArray(value) && value.length === 0);
+function harmlessInspectDefaultV1(field: string, value: unknown) {
+	if (value === undefined) return true;
+	// Only the documented unchecked `failedOnly` checkbox default may arrive as false.
+	return field === "failedOnly" && value === false;
 }
-/** Drop empty/false defaults aimed at other operations; reject real cross-operation fields by exact name. */
+/** Drop undefined/opaque UI defaults aimed at other operations; reject real cross-operation fields by exact name. */
 export function pruneIrrelevantInspectFieldsV1(rawParams: unknown, operation: string) {
 	const params = { ...(rawParams as Record<string, unknown>) };
 	const unexpected: string[] = [];
 	for (const [field, operations] of Object.entries(INSPECT_FIELD_OPERATIONS_V1)) {
 		if (params[field] === undefined || operations.includes(operation)) continue;
-		if (harmlessInspectDefaultV1(params[field])) { delete params[field]; continue; }
+		if (harmlessInspectDefaultV1(field, params[field])) { delete params[field]; continue; }
 		unexpected.push(field);
 	}
 	if (unexpected.length > 0) {
@@ -100,13 +103,7 @@ export async function runExtendedInspectOperationV1(
 	},
 ): Promise<unknown | undefined> {
 	const { relayClient, tabName, signal, boundedResult } = deps;
-	if (operation !== "network_body" && operation !== "extract" && operation !== "wait_for") return undefined;
-if (operation === "network_body") {
-	const requestId = safeString(params.requestId, "requestId", 256);
-	if (requestId === undefined) throw new Error("network_body 需要 requestId");
-	const raw = await relayClient.request("devtools", { tabName, devtools: "network_body", requestId }, { signal, timeoutMs: relayClientTimeoutMs("network_body", {}) });
-	return boundedResult(raw);
-}
+	if (operation !== "extract" && operation !== "wait_for") return undefined;
 if (operation === "extract") {
 	const kind = params.extract;
 	if (!["table", "forms", "links", "list"].includes(kind as string)) throw new Error("extract 需要 table/forms/links/list");

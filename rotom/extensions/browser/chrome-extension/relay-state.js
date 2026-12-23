@@ -7,13 +7,24 @@ import { LEGACY_SESSION_STATE_KEY_V1, LEGACY_SESSION_STATE_KEY_V2, createMergedS
 import { DEFAULT_AGENT_ID, restoredSessionPrincipal } from "./session-principal.js";
 import { placeAgentTabsInSharedGroup } from "./shared-tab-group.js";
 import { isMissingChromeTabError, ownedTabNotFoundError, relayUrl as safeUrl, retireOwnedTabName } from "./tab-list-status.js";
-import { DEFAULT_BROWSER_TAB_QUOTAS_V1, checkBrowserTabQuotasV1 } from "./tab-quotas.js";
+import { DEFAULT_BROWSER_TAB_QUOTAS_V1, browserTabQuotaViolationsV1, checkBrowserTabQuotasV1 } from "./tab-quotas.js";
 /**
- * Per-session work currently in flight, plus waits a person is answering. Reclaiming an
- * idle tab must never close a tab whose operation or human card is still active.
+ * Per-tab in-flight operation refcount. Human cards and demonstrations hold one, so
+ * reclaiming an idle tab can never close a tab whose operation is still active.
  */
 export const activeTabOperations = new Map();
-export const activeHumanTabs = new Set();
+export function beginTabOperation(tabId) {
+	if (!Number.isInteger(tabId) || tabId < 0) return () => undefined;
+	activeTabOperations.set(tabId, (activeTabOperations.get(tabId) ?? 0) + 1);
+	let ended = false;
+	return () => {
+		if (ended) return;
+		ended = true;
+		const next = (activeTabOperations.get(tabId) ?? 0) - 1;
+		if (next > 0) activeTabOperations.set(tabId, next);
+		else activeTabOperations.delete(tabId);
+	};
+}
 export function touchItem(item) {
 	if (item && typeof item === "object") item.lastUsedAt = Date.now();
 }
@@ -86,6 +97,11 @@ export function itemOriginV1(url) {
 export function tabQuotaDecisionV1(state, origin) {
 	const counts = agentTabCountsV1(state, origin);
 	return checkBrowserTabQuotasV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
+}
+/** Every quota dimension currently exceeded for an `open`/`claim` pre-check. */
+export function tabQuotaViolationsV1(state, origin) {
+	const counts = agentTabCountsV1(state, origin);
+	return browserTabQuotaViolationsV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
 }
 /** Refuse an over-quota `open`/`claim` before touching Chrome; never queue it. */
 export function assertTabQuotaAllowed(state, origin) {

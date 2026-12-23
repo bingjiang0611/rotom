@@ -14,7 +14,7 @@ import { navigateOwned } from "./relay-navigate.js";
 import { observation } from "./relay-observation.js";
 import { recordState, traceState } from "./relay-recording.js";
 import { boundedText, publicError, safeName, safeString } from "./relay-shared.js";
-import { activeHumanTabs, activeTabOperations, allSessionItems, assertTabQuotaAllowed, childSessionsByTabId, itemOriginV1, owned, persistState, placeInSharedAgentGroup, sessionOwningTabId, sessionOwnsTabId, sessionStates, spawnedTabOpeners, tabQuotaDecisionV1, tabReservations, touchItem } from "./relay-state.js";
+import { activeTabOperations, allSessionItems, assertTabQuotaAllowed, childSessionsByTabId, itemOriginV1, owned, persistState, placeInSharedAgentGroup, sessionOwningTabId, sessionOwnsTabId, sessionStates, spawnedTabOpeners, tabQuotaDecisionV1, tabQuotaViolationsV1, tabReservations, touchItem } from "./relay-state.js";
 import { assertOwnedWithin, closeAllOwned, closeOwned, closeOwnedIdentity, createAgentWindowTab, tabStatusValue, waitForTab } from "./relay-tabs.js";
 
 export async function handleHelloOperationV1(state, payload, assertOperation, expectedEpoch) {
@@ -41,7 +41,7 @@ function reclaimableTabsV1(state, { limit, origin }) {
 	for (const [name, item] of state.tabsByName) {
 		if (item.ownership !== "agent" || name === state.currentTabName) continue;
 		if (limit === "tabsPerOrigin" && itemOriginV1(item.url) !== origin) continue;
-		if (activeHumanTabs.has(item.tabId) || (activeTabOperations.get(name) ?? 0) > 0) continue;
+		if ((activeTabOperations.get(item.tabId) ?? 0) > 0) continue;
 		if (item.tabId === recordState.tabId || item.tabId === traceState.tabId) continue;
 		if (dialogState.get(item.tabId) !== undefined) continue;
 		candidates.push({ name, lastUsedAt: Number.isFinite(item.lastUsedAt) ? item.lastUsedAt : 0, order: candidates.length });
@@ -53,6 +53,13 @@ function reclaimableTabsV1(state, { limit, origin }) {
 /** Close this agent's least-recently-used idle background tabs until the quota allows `open`. */
 async function reclaimIdleTabsForOpenV1(state, origin, assertOperation) {
 	const reclaimed = [];
+	// Reclaiming can only reduce our own tab counts. Check every exceeded dimension
+	// before closing anything, and reject a zero quota outright since closing cannot fix it.
+	const violations = tabQuotaViolationsV1(state, origin);
+	const zero = violations.find((violation) => violation.max === 0);
+	if (zero !== undefined) throw new Error(zero.message);
+	const nonReclaimable = violations.find((violation) => reclaimableQuotaLimitV1(violation) === undefined);
+	if (nonReclaimable !== undefined) throw new Error(nonReclaimable.message);
 	for (let guard = 0; guard < 8; guard += 1) {
 		const decision = tabQuotaDecisionV1(state, origin);
 		if (decision.ok) break;

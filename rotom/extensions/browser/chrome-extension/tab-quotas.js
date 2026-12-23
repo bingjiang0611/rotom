@@ -78,22 +78,29 @@ export function reclaimableQuotaLimitV1(decision) {
  * @returns {{ok: true} | {ok: false, limit: string, current: number, max: number, origin?: string, message: string}}
  */
 export function checkBrowserTabQuotasV1(input) {
+	const [first] = browserTabQuotaViolationsV1(input);
+	return first ?? { ok: true };
+}
+
+/** Every quota dimension currently exceeded, so callers can pre-check before mutating tabs. */
+export function browserTabQuotaViolationsV1(input) {
 	const { quotas, agentIndex, agents, ownTabs, globalTabs, originTabs, origin } = input;
 	// The identifier stays in the message so a log line names the limit even without
 	// the structured fields.
 	const refuse = (limit, current, max, message) => ({ ok: false, limit, current, max, ...(limit === "tabsPerOrigin" ? { origin } : {}), message: `${message} [${limit}]` });
+	const violations = [];
 	// The first `maxAgents` sessions keep their slot; a later one cannot open tabs.
 	if (agentIndex >= quotas.maxAgents) {
-		return refuse("agents", agents, quotas.maxAgents, `同时使用浏览器的 agent 已达上限 ${quotas.maxAgents} 个（当前 ${agents} 个）；请先让其他 agent 结束会话，或 close 旧 tab 后重试`);
+		violations.push(refuse("agents", agents, quotas.maxAgents, `同时使用浏览器的 agent 已达上限 ${quotas.maxAgents} 个（当前 ${agents} 个）；请先让其他 agent 结束会话，或 close 旧 tab 后重试`));
 	}
 	if (ownTabs >= quotas.maxTabsPerAgent) {
-		return refuse("tabsPerAgent", ownTabs, quotas.maxTabsPerAgent, `每个 agent 最多 ${quotas.maxTabsPerAgent} 个 tab（当前 ${ownTabs} 个）；请先 close 旧 tab 再打开新的`);
+		violations.push(refuse("tabsPerAgent", ownTabs, quotas.maxTabsPerAgent, `每个 agent 最多 ${quotas.maxTabsPerAgent} 个 tab（当前 ${ownTabs} 个）；请先 close 旧 tab 再打开新的`));
 	}
 	if (globalTabs >= quotas.maxTabs) {
-		return refuse("tabs", globalTabs, quotas.maxTabs, `浏览器 agent tab 总数已达上限 ${quotas.maxTabs} 个（当前 ${globalTabs} 个）；请先 close 旧 tab 再打开新的`);
+		violations.push(refuse("tabs", globalTabs, quotas.maxTabs, `浏览器 agent tab 总数已达上限 ${quotas.maxTabs} 个（当前 ${globalTabs} 个）；请先 close 旧 tab 再打开新的`));
 	}
 	if (originTabs >= quotas.maxTabsPerOrigin) {
-		return refuse("tabsPerOrigin", originTabs, quotas.maxTabsPerOrigin, `同一 origin 最多 ${quotas.maxTabsPerOrigin} 个 tab（当前 ${originTabs} 个，${origin}）；请先 close 旧 tab 再打开新的`);
+		violations.push(refuse("tabsPerOrigin", originTabs, quotas.maxTabsPerOrigin, `同一 origin 最多 ${quotas.maxTabsPerOrigin} 个 tab（当前 ${originTabs} 个，${origin}）；请先 close 旧 tab 再打开新的`));
 	}
-	return { ok: true };
+	return violations;
 }

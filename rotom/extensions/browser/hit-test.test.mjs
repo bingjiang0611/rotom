@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HIT_TEST_ACTIONS_V1, HIT_TEST_MAX_ATTEMPTS_V1, hitTestNodeFactsV1, hitTestRefusalForTargetStateV1, hitTestRequiredV1, occlusionRefusalV1, occlusionVerdictV1 } from "./chrome-extension/hit-test.js";
-import { hitTestPointV1 } from "./chrome-extension/relay-dispatch.js";
+import { hitTestPointV1 } from "./chrome-extension/relay-capture.js";
 import { recordConsoleEvent, recordNetworkEvent, consoleCapture } from "./chrome-extension/relay-capture.js";
 
 test("hit-test 覆盖点按类动作，且只有显式 force 才跳过", () => {

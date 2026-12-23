@@ -16,6 +16,7 @@
 import { operationChrome } from "./operation-chrome.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { CLICK_TARGET_WAIT_MS } from "./relay-limits.js";
+import { delay } from "./relay-shared.js";
 
 export const HIT_TEST_ACTIONS_V1 = Object.freeze(["click", "dblclick", "right_click", "hover", "type"]);
 
@@ -59,6 +60,8 @@ export function hitTestNodeFactsV1(node) {
 		label: boundedString(values.get("aria-label") ?? values.get("title") ?? values.get("name"), MAX_LABEL_CHARS),
 		id: boundedString(values.get("id"), MAX_ID_CHARS),
 		...(values.get("aria-modal") === "true" || values.get("aria-modal") === "1" ? { ariaModal: true } : {}),
+		...(values.get("role") === "dialog" || values.get("role") === "alertdialog" ? { modal: true } : {}),
+		...(typeof localName === "string" && localName.toLowerCase() === "dialog" ? { modal: true } : {}),
 	};
 }
 
@@ -87,6 +90,7 @@ export function occlusionVerdictV1({ targetBackendNodeId, targetChain, hit }) {
 			label: boundedString(hit.label, MAX_LABEL_CHARS),
 			id: boundedString(hit.id, MAX_ID_CHARS),
 			...(hit.ariaModal === true ? { ariaModal: true } : {}),
+			...(hit.modal === true ? { modal: true } : {}),
 		},
 	};
 }
@@ -106,7 +110,7 @@ export function occlusionRefusalV1(occluder, point) {
 /** A modal/dialog occluder is never bypassed by probing another interior point. */
 export function modalOccluderV1(occluder) {
 	if (!occluder) return false;
-	return occluder.ariaModal === true || occluder.nodeName === "dialog" || occluder.role === "dialog" || occluder.role === "alertdialog";
+	return occluder.ariaModal === true || occluder.modal === true || occluder.nodeName === "dialog" || occluder.role === "dialog" || occluder.role === "alertdialog";
 }
 
 /** Target states that cannot receive the write at all; a disabled control ignores dispatch. */
