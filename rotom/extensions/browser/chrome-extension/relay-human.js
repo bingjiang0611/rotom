@@ -10,7 +10,7 @@
 // the only way to finish is a trusted click on our own shadow button.
 import { humanCardDecisionV1, humanReasonV1, humanWaitMsV1, installHumanCardExpressionV1, removeHumanCardExpressionV1 } from "./human-card.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
-import { activeHumanTabs, itemOriginV1 } from "./relay-state.js";
+import { beginTabOperation, itemOriginV1 } from "./relay-state.js";
 import { registerPendingWaitV1 } from "./wait-registry.js";
 
 /** Framing commands (frame tree, world creation, cleanup) are quick and must not hang. */
@@ -45,9 +45,9 @@ export async function requestHumanInterventionV1({ item, payload, assertOperatio
 	const startedAt = Date.now();
 	const deadlineAt = startedAt + waitMs;
 	const debuggee = { tabId: item.tabId };
-	activeHumanTabs.add(item.tabId);
+	const release = beginTabOperation(item.tabId);
 	try { return await requestHumanInterventionInnerV1({ item, payload, assertOperation, chrome, origin, reason, waitMs, startedAt, deadlineAt, debuggee }); }
-	finally { activeHumanTabs.delete(item.tabId); }
+	finally { release(); }
 }
 
 async function requestHumanInterventionInnerV1({ item, payload, assertOperation, chrome, origin, reason, waitMs, startedAt, deadlineAt, debuggee }) {

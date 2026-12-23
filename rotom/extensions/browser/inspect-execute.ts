@@ -25,7 +25,8 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 	const params = pruneIrrelevantInspectFieldsV1(raw, operation);
 	const tabName = params.tabName === undefined ? undefined : safeTabName(params.tabName);
 	const limit = params.limit === undefined ? Number.MAX_SAFE_INTEGER : safeInteger(params.limit, "limit", 1, Number.MAX_SAFE_INTEGER);
-	const { text, role, filtered } = observationQueryV1(params);
+	// `wait_for` has its own `text` parameter; only snapshot_visible treats text/role as a query filter.
+	const { text, role, filtered } = operation === "snapshot_visible" ? observationQueryV1(params) : { text: undefined, role: undefined, filtered: false };
 	// console takes its own bounded filters; reject them locally so a bad value
 	// never becomes a dispatched request.
 	const consoleLevel = params.level === undefined ? undefined : safeString(params.level, "level", 16);

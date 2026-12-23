@@ -1,3 +1,5 @@
+import { valueWithinRelayDeadline } from "./relay-deadline.js";
+
 /** Open shadow roots reachable from a document, bounded so a hostile page cannot fan out. */
 export function openShadowRootsOfV1(root, maxRoots = 64) {
 	const roots = [];
@@ -132,31 +134,63 @@ export function scrollTargetState() {
 	const textSource = isRoot ? ownerDocument?.body : this;
 	let text = typeof textSource?.innerText === "string" ? textSource.innerText.trim() : "";
 	const shadowText = (root) => {
+		const MAX_NODES = 2000;
+		const MAX_ROOTS = 32;
+		const MAX_DEPTH = 128;
+		const MAX_CHARS = 64 * 1024;
 		const chunks = [];
 		const seen = new Set();
-		const walk = (node) => {
-			if (!node) return;
-			if (node.nodeType === 3) { if (node.nodeValue) chunks.push(node.nodeValue); return; }
+		let visited = 0;
+		let chars = 0;
+		const visible = (node) => {
+			if (node.hidden === true) return false;
+			const view = ownerDocument?.defaultView || (typeof window !== "undefined" ? window : undefined);
+			let style;
+			try { style = view?.getComputedStyle ? view.getComputedStyle(node) : undefined; } catch { style = undefined; }
+			if (!style) return true;
+			return style.display !== "none" && style.visibility !== "hidden" && style.visibility !== "collapse" && style.contentVisibility !== "hidden";
+		};
+		const pushText = (value) => {
+			if (!value || chars >= MAX_CHARS) return;
+			const capped = value.slice(0, Math.max(0, MAX_CHARS - chars));
+			chunks.push(capped);
+			chars += capped.length;
+		};
+		const walk = (node, depth) => {
+			if (!node || visited >= MAX_NODES || chars >= MAX_CHARS || depth > MAX_DEPTH) return;
+			visited += 1;
+			if (node.nodeType === 3) { pushText(node.nodeValue); return; }
 			const tag = node.tagName ? String(node.tagName).toUpperCase() : "";
 			if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(tag)) return;
-			let shadow; try { shadow = node.shadowRoot; } catch { shadow = undefined; }
-			if (shadow && !seen.has(shadow)) {
-				seen.add(shadow);
-				const children = shadow.childNodes ? Array.from(shadow.childNodes) : shadow.children ? Array.from(shadow.children) : [];
-				for (const child of children) walk(child);
-				let nested = []; try { nested = Array.from(shadow.querySelectorAll ? shadow.querySelectorAll("*") : []); } catch { nested = []; }
-				for (const el of nested) { let inner; try { inner = el.shadowRoot; } catch { inner = undefined; } if (inner && !seen.has(inner)) { seen.add(inner); const kids = inner.childNodes ? Array.from(inner.childNodes) : []; for (const kid of kids) walk(kid); } }
+			if (node.nodeType === 1) {
+				if (!visible(node)) return;
+				let shadow; try { shadow = node.shadowRoot; } catch { shadow = undefined; }
+				if (shadow) {
+					if (!seen.has(shadow) && seen.size < MAX_ROOTS) {
+						seen.add(shadow);
+						walk(shadow, depth + 1);
+					}
+					return;
+				}
+			}
+			if (tag === "SLOT") {
+				let assigned = [];
+				try { assigned = typeof node.assignedNodes === "function" ? Array.from(node.assignedNodes({ flatten: true })) : []; } catch { assigned = []; }
+				if (assigned.length > 0) {
+					for (const child of assigned) walk(child, depth + 1);
+					return;
+				}
 			}
 			const children = node.childNodes ? Array.from(node.childNodes) : node.children ? Array.from(node.children) : [];
-			for (const child of children) walk(child);
+			for (const child of children) walk(child, depth + 1);
 		};
-		let elements = []; try { elements = Array.from(root?.querySelectorAll ? root.querySelectorAll("*") : []); } catch { elements = []; }
-		for (const el of elements) { let shadow; try { shadow = el.shadowRoot; } catch { shadow = undefined; } if (!shadow || seen.has(shadow)) continue; seen.add(shadow); const children = shadow.childNodes ? Array.from(shadow.childNodes) : shadow.children ? Array.from(shadow.children) : []; for (const child of children) walk(child); }
+		walk(root, 0);
 		return chunks.join(" ").replace(/\s+/gu, " ").trim();
 	};
 	try {
 		const extra = shadowText(textSource);
-		if (extra && !text.includes(extra)) text = [text, extra].filter(Boolean).join("\n");
+		const compact = (value) => value.replace(/\s+/gu, "").trim();
+		if (extra && !compact(text).includes(compact(extra))) text = [text, extra].filter(Boolean).join("\n");
 	} catch { /* shadow text is additive; never break the read */ }
 	return {
 		top: Number(this?.scrollTop) || 0,
@@ -204,4 +238,129 @@ export function mergeRenderedText(existing, sample, maxCharacters = 500_000) {
 	let truncated = false;
 	if (text.length > maxCharacters) { text = text.slice(0, maxCharacters); truncated = true; }
 	return { text, truncated, addedLines: added.length };
+}
+
+/** Isolated world so extract/wait_for cannot observe or call page globals. */
+export async function createIsolatedContextV1(chrome, debuggee, worldName, assertOperation) {
+	const tree = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Page.getFrameTree"), 4_000);
+	const frameId = tree.ok ? tree.value?.frameTree?.frame?.id : undefined;
+	if (typeof frameId !== "string") throw new Error("isolated frame unavailable");
+	const created = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Page.createIsolatedWorld", { frameId, worldName }), 4_000);
+	assertOperation();
+	const contextId = created.ok ? created.value?.executionContextId : undefined;
+	if (!Number.isSafeInteger(contextId)) throw new Error("isolated world unavailable");
+	return contextId;
+}
+
+export async function evaluateIsolatedV1(chrome, debuggee, expression, budgetMs, assertOperation, state, worldName) {
+	if (state.contextId === undefined) state.contextId = await createIsolatedContextV1(chrome, debuggee, worldName, assertOperation);
+	let evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", {
+		expression, contextId: state.contextId, returnByValue: true, awaitPromise: false, userGesture: false,
+	}), budgetMs);
+	if (evaluated.ok && evaluated.value?.exceptionDetails) {
+		// Navigation destroyed the isolated world; create a fresh one and retry this read-only probe once.
+		state.contextId = await createIsolatedContextV1(chrome, debuggee, `${worldName}-${Date.now()}`, assertOperation);
+		evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", {
+			expression, contextId: state.contextId, returnByValue: true, awaitPromise: false, userGesture: false,
+		}), budgetMs);
+	}
+	return evaluated;
+}
+
+const EXTRACT_FIELD_BYTES_V1 = 2_048;
+const EXTRACT_TOTAL_BYTES_V1 = 64 * 1024;
+const textEncoderV1 = new TextEncoder();
+function utf8LengthV1(value) { return textEncoderV1.encode(JSON.stringify(value) ?? "null").length; }
+function truncateUtf8V1(text, maxBytes) {
+	if (maxBytes <= 0) return "";
+	if (textEncoderV1.encode(text).length <= maxBytes) return text;
+	let result = "";
+	let bytes = 0;
+	for (const character of text) {
+		const size = textEncoderV1.encode(character).length;
+		if (bytes + size > maxBytes) break;
+		result += character;
+		bytes += size;
+	}
+	return result;
+}
+function safeDisplayUrlV1(value) {
+	try {
+		const url = new URL(value);
+		if (url.search) url.search = "?<redacted>";
+		if (url.hash) url.hash = "#<redacted>";
+		return url.href;
+	} catch { return undefined; }
+}
+function sensitiveFormFieldV1(field) {
+	const type = typeof field?.type === "string" ? field.type.toLowerCase() : "";
+	if (type === "password" || type === "hidden" || type === "file") return true;
+	const autocomplete = typeof field?.autocomplete === "string" ? field.autocomplete : "";
+	if (/(password|cc-|one[-_ ]?time[-_ ]?code|otp)/iu.test(autocomplete)) return true;
+	return /pass|secret|token|otp|cvv|cvc|auth|api[-_]?key/iu.test(`${field?.name ?? ""} ${field?.id ?? ""}`);
+}
+export function sanitizeExtractDataV1(extract, raw) {
+	let truncated = false;
+	let used = 0;
+	const SKIP = Symbol("skip");
+	const budget = EXTRACT_TOTAL_BYTES_V1 - 256;
+	const account = (bytes) => { used += bytes; };
+	const fitString = (value, key) => {
+		if (used >= budget - 16) { truncated = true; return SKIP; }
+		let text = value;
+		if (key === "href" || key === "action") {
+			const display = safeDisplayUrlV1(value);
+			text = display === undefined ? "" : display;
+		}
+		const allowance = Math.min(EXTRACT_FIELD_BYTES_V1, Math.max(0, budget - used - 16));
+		const capped = truncateUtf8V1(text, allowance);
+		if (capped !== text) truncated = true;
+		account(textEncoderV1.encode(capped).length + 6);
+		return capped;
+	};
+	const walk = (value, key) => {
+		if (typeof value === "string") return fitString(value, key);
+		if (Array.isArray(value)) {
+			const out = [];
+			for (const item of value) {
+				if (used >= budget - 16) { truncated = true; break; }
+				account(1);
+				const next = walk(item, undefined);
+				if (next !== SKIP) out.push(next);
+			}
+			return out;
+		}
+		if (value !== null && typeof value === "object") {
+			const out = {};
+			for (const name of Object.keys(value)) {
+				if (used >= budget - 16) { truncated = true; break; }
+				account(textEncoderV1.encode(name).length + 6);
+				if (extract === "forms" && name === "fields" && Array.isArray(value.fields)) {
+					const fields = [];
+					for (const field of value.fields) {
+						if (used >= budget - 16) { truncated = true; break; }
+						account(1);
+						const copy = walk(field, undefined);
+						if (copy !== SKIP) {
+							if (sensitiveFormFieldV1(field)) delete copy.value;
+							fields.push(copy);
+						}
+					}
+					out.fields = fields;
+					continue;
+				}
+				const next = walk(value[name], name);
+				if (next !== SKIP) out[name] = next;
+			}
+			return out;
+		}
+		return value;
+	};
+	let data = walk(raw, undefined);
+	if (data === SKIP) data = [];
+	if (utf8LengthV1(data) > EXTRACT_TOTAL_BYTES_V1) {
+		data = [];
+		truncated = true;
+	}
+	return { data, truncated };
 }

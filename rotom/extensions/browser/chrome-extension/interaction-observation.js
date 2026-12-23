@@ -5,11 +5,12 @@ export const INTERACTIVE_OBSERVATION_ROLES_V1 = new Set([
 	"PopUpButton", "ToggleButton", "disclosure triangle", "scrollbar",
 ]);
 export const MAX_INTERACTION_DIFF_ITEMS_V1 = 20;
+export const MAX_INTERACTION_DIFF_NODES_V1 = 200;
 export const MAX_OBSERVATION_REF_INDEX_V1 = 1_000;
 
 export function interactiveObservationNodesV1(nodes) {
 	if (!Array.isArray(nodes)) return [];
-	return nodes.filter((node) => node && typeof node === "object" && INTERACTIVE_OBSERVATION_ROLES_V1.has(node.role)).slice(0, 400);
+	return nodes.filter((node) => node && typeof node === "object" && INTERACTIVE_OBSERVATION_ROLES_V1.has(node.role)).slice(0, MAX_INTERACTION_DIFF_NODES_V1);
 }
 
 /** Remember ref -> (role, name) for a bounded time so a re-render can be re-anchored semantically. */
@@ -19,7 +20,7 @@ export function rememberObservationRefsV1(item, nodes) {
 	const index = new Map();
 	for (const node of nodes) {
 		if (!node || typeof node.ref !== "string") continue;
-		index.set(node.ref, { role: typeof node.role === "string" ? node.role : "", name: typeof node.name === "string" ? node.name : "" });
+		index.set(node.ref, { role: typeof node.role === "string" ? node.role : "", name: typeof node.name === "string" ? node.name : "", documentGeneration: item.documentGeneration });
 	}
 	while (index.size > MAX_OBSERVATION_REF_INDEX_V1) index.delete(index.keys().next().value);
 	item.observationRefIndex = index;

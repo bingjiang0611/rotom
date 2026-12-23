@@ -1,11 +1,12 @@
 // // Mouse-shaped dispatch: click, the hover/dblclick/right_click family and drag.
 // // Each action returns the effect record the coordinator reports; none of them retries.
 import { hitTestRequiredV1 } from "./hit-test.js";
+import { clearDispatchPointV1, hitTestPointV1, hitTestRecordV1 } from "./relay-capture.js";
 import { dragSequenceV1, pointerSequenceV1 } from "./pointer-events.js";
 import { HUMAN_MOVE_DELAY_MS_V1, humanInputRequestedV1, humanLandingPointV1, humanPathV1, pressHoldMsV1 } from "./human-input.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { dragInterceptionByTabId } from "./relay-capture.js";
-import { clearDispatchPointV1, coordinateHitTarget, dispatchPoint, hitTestRecordV1, interactionTargetObjectId, withBackgroundActivationGuard, withFocusEmulation } from "./relay-dispatch.js";
+import { coordinateHitTarget, dispatchPoint, interactionTargetObjectId, withBackgroundActivationGuard, withFocusEmulation } from "./relay-dispatch.js";
 import { CLICK_TARGET_WAIT_MS, TARGET_STATE_WAIT_MS } from "./relay-limits.js";
 import { delay } from "./relay-shared.js";
 
@@ -30,7 +31,7 @@ export async function dispatchClickActionV1({ target, item, payload, stateObject
 			if (humanInput && target.coordinate !== true) {
 				const nudged = humanLandingPointV1(point);
 				const verified = nudged.x === point.x && nudged.y === point.y ? { relation: "self", occluded: false }
-					: await clearDispatchPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
+					: await hitTestPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
 				const relation = hitTestRecordV1(verified);
 				landing = relation === "self" || relation === "descendant" || relation === "ancestor" ? nudged : point;
 			}
@@ -83,7 +84,7 @@ export async function dispatchPointerActionV1({ target, item, payload, stateObje
 				// descendant or an ancestor of it. Anything else (a neighbour, an overlay, an
 				// unreadable hit test) keeps the exact point the caller authorized.
 				const verified = nudged.x === point.x && nudged.y === point.y ? { relation: "self", occluded: false }
-					: await clearDispatchPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
+					: await hitTestPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
 				const relation = hitTestRecordV1(verified);
 				landing = relation === "self" || relation === "descendant" || relation === "ancestor" ? nudged : point;
 				// The browser's real pointer position is not observable from the relay, so the

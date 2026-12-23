@@ -12,7 +12,7 @@ import { demonstrationWaitMsV1, dumpDemonstrationRecorderExpressionV1, installDe
 import { humanReasonV1, installHumanCardExpressionV1, removeHumanCardExpressionV1 } from "./human-card.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { CARD_CLEANUP_WAIT_MS_V1, CARD_COMMAND_WAIT_MS_V1, createCardWorldV1, raceCardOutcomesV1, waitForCardWorldV1 } from "./relay-human.js";
-import { itemOriginV1 } from "./relay-state.js";
+import { beginTabOperation, itemOriginV1 } from "./relay-state.js";
 
 /** Recording installations are capped like the card: a login flow can cross several documents. */
 const MAX_RECORDING_INSTALLATIONS = 8;
@@ -25,6 +25,12 @@ export async function demonstrateOperationV1({ item, payload, assertOperation })
 	assertOperation();
 	if (!ORIGIN_PATTERN.test(item.url ?? "")) throw new Error("demonstrate 只适用于 http(s) 网页标签；内部页无法录制");
 	const origin = itemOriginV1(item.url);
+	const release = beginTabOperation(item.tabId);
+	try { return await demonstrateInnerV1({ item, payload, assertOperation, chrome, origin }); }
+	finally { release(); }
+}
+
+async function demonstrateInnerV1({ item, payload, assertOperation, chrome, origin }) {
 	const reason = humanReasonV1(payload.reason ?? DEFAULT_REASON);
 	const waitMs = demonstrationWaitMsV1(payload.waitMs);
 	const startedAt = Date.now();

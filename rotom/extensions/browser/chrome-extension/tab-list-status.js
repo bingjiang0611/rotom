@@ -29,7 +29,10 @@ export function applyOwnedTabUpdate(item, changeInfo) {
 	const nextUrl = typeof changeInfo.url === "string" ? changeInfo.url : undefined;
 	const startsNavigation = changeInfo.status === "loading" && item.status !== "loading";
 	const navigated = (nextUrl !== undefined && nextUrl !== item.url) || startsNavigation;
-	if (navigated) item.documentGeneration += 1;
+	if (navigated) {
+		item.documentGeneration += 1;
+		item.observationRefIndex = undefined;
+	}
 	const reportable = nextUrl === undefined ? undefined : reportableRelayUrl(nextUrl);
 	if (reportable) item.url = reportable;
 	if (changeInfo.status === "complete" || changeInfo.status === "loading") item.status = changeInfo.status;

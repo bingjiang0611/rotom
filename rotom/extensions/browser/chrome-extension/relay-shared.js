@@ -27,3 +27,17 @@ export function delay(ms) { return new Promise((resolve) => setTimeout(resolve, 
 export async function settleWithin(promise, timeoutMs = RELAY_SETTLE_MS) {
 	await Promise.race([Promise.resolve(promise).catch(() => undefined), delay(timeoutMs)]);
 }
+
+export function axValue(node, field) {
+	const value = node?.[field]?.value;
+	return typeof value === "string" ? boundedText(value) : "";
+}
+export function axStates(node) {
+	const result = [];
+	for (const property of Array.isArray(node.properties) ? node.properties : []) {
+		if (!["checked","disabled","expanded","focused","invalid","pressed","readonly","required","selected"].includes(property?.name)) continue;
+		const value = property?.value?.value;
+		if (typeof value === "boolean" || typeof value === "string" || typeof value === "number") result.push(`${property.name}=${String(value).slice(0, 32)}`);
+	}
+	return result;
+}

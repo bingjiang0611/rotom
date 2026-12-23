@@ -9,7 +9,7 @@ import { operationChrome } from "./operation-chrome.js";
 import { relayOperationDeadlineMs, valueWithinRelayDeadline } from "./relay-deadline.js";
 import { relayUrl as safeUrl } from "./tab-list-status.js";
 import { aftermathForActionV1 } from "./relay-aftermath.js";
-import { attach, selfHealForeignOverlayV1 } from "./relay-attach.js";
+import { attach, childSessionEntries, selfHealForeignOverlayV1 } from "./relay-attach.js";
 import { dialogState } from "./relay-capture.js";
 import { challengeProbeOnlyV1 } from "./relay-challenge.js";
 import { interactionSensitivity, interactionTargetObjectId, interactionTargetState } from "./relay-dispatch.js";
@@ -19,7 +19,7 @@ import { dispatchClickActionV1, dispatchDragActionV1, dispatchPointerActionV1 } 
 import { interactionTarget } from "./relay-interaction-target.js";
 import { INTERACTION_SETTLE_MS, INTERACTION_SETTLE_POLL_MS } from "./relay-limits.js";
 import { axStates, axValue, boundedInteractionReadback, observationValue } from "./relay-observation.js";
-import { INTERACTIVE_OBSERVATION_ROLES_V1, diffInteractiveNodesV1, interactiveObservationNodesV1 } from "./interaction-observation.js";
+import { INTERACTIVE_OBSERVATION_ROLES_V1, MAX_INTERACTION_DIFF_NODES_V1, diffInteractiveNodesV1, interactiveObservationNodesV1 } from "./interaction-observation.js";
 import { formatScopedAxRef } from "./scoped-ax-ref.js";
 import { safeString } from "./relay-shared.js";
 import { itemOriginV1, sessionOwningTabId, spawnedTabOpeners, touchItem } from "./relay-state.js";
@@ -27,23 +27,32 @@ import { assertOwnedWithin } from "./relay-tabs.js";
 
 export async function interactiveAxNodes(item, assertOperation) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
-	const evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand({ tabId: item.tabId }, "Accessibility.getFullAXTree"), 1_500).catch(() => undefined);
-	assertOperation();
-	const tree = evaluated?.ok ? evaluated.value?.nodes : undefined;
-	if (!Array.isArray(tree)) return interactiveObservationNodesV1(item.lastObservationNodes ?? []);
+	const scopes = [{ scopeId: "r", params: { tabId: item.tabId } }];
+	for (const entry of childSessionEntries(item.tabId)) {
+		const ready = await valueWithinRelayDeadline(entry.ready, 1_000);
+		if (ready.ok) scopes.push({ scopeId: entry.scopeId, params: { tabId: item.tabId, sessionId: entry.sessionId } });
+	}
 	const nodes = [];
 	const seen = new Set();
-	for (const node of tree) {
-		if (node?.ignored === true || !Number.isInteger(node?.backendDOMNodeId)) continue;
-		const role = axValue(node, "role");
-		if (!INTERACTIVE_OBSERVATION_ROLES_V1.has(role)) continue;
-		const ref = formatScopedAxRef(item.documentGeneration, "r", node.backendDOMNodeId);
-		if (seen.has(ref)) continue;
-		seen.add(ref);
-		nodes.push({ ref, role, name: axValue(node, "name"), states: axStates(node) });
-		if (nodes.length >= 200) break;
+	let readable = false;
+	for (const scope of scopes) {
+		const evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand(scope.params, "Accessibility.getFullAXTree"), 1_500).catch(() => undefined);
+		assertOperation();
+		const tree = evaluated?.ok ? evaluated.value?.nodes : undefined;
+		if (!Array.isArray(tree)) continue;
+		readable = true;
+		for (const node of tree) {
+			if (node?.ignored === true || !Number.isInteger(node?.backendDOMNodeId)) continue;
+			const role = axValue(node, "role");
+			if (!INTERACTIVE_OBSERVATION_ROLES_V1.has(role)) continue;
+			const ref = formatScopedAxRef(item.documentGeneration, scope.scopeId, node.backendDOMNodeId);
+			if (seen.has(ref)) continue;
+			seen.add(ref);
+			nodes.push({ ref, role, name: axValue(node, "name"), states: axStates(node) });
+			if (nodes.length >= MAX_INTERACTION_DIFF_NODES_V1) return nodes;
+		}
 	}
-	return nodes;
+	return readable ? nodes : interactiveObservationNodesV1(item.lastObservationNodes ?? []);
 }
 
 export async function performInteraction(name, item, payload, assertOperation = () => undefined) {
@@ -76,8 +85,9 @@ export async function performInteraction(name, item, payload, assertOperation = 
 	}
 	const target = await interactionTarget(name, item, payload, assertOperation);
 	assertOperation();
-	let interactiveBaseline = interactiveObservationNodesV1(item.lastObservationNodes ?? []);
-	if (interactiveBaseline.length === 0 && target.action !== "scroll") interactiveBaseline = await interactiveAxNodes(item, assertOperation);
+	// Baseline and after use the exact same AX scope and cap so OOPIF/over-cap nodes are not
+	// reported as removed.
+	const interactiveBaseline = await interactiveAxNodes(item, assertOperation);
 	if (payload.force !== undefined && typeof payload.force !== "boolean") throw new Error("interaction force invalid");
 	const force = payload.force === true;
 	// A sensitive target is refused before anything is dispatched: Pi asks the user and
@@ -217,7 +227,7 @@ export async function performInteraction(name, item, payload, assertOperation = 
 	});
 	let diff;
 	try {
-		const interactiveAfter = target.action === "scroll" ? interactiveObservationNodesV1(item.lastObservationNodes ?? []) : await interactiveAxNodes(item, assertOperation);
+		const interactiveAfter = await interactiveAxNodes(item, assertOperation);
 		diff = {
 			...diffInteractiveNodesV1(interactiveBaseline, interactiveAfter),
 			documentStatus: {

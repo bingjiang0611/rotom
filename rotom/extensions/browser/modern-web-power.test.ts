@@ -50,7 +50,7 @@ test("rendered text pierces open shadow DOM without duplicating light DOM text",
 	const textNode = { nodeType: 3, nodeValue: "Shadow Secret" };
 	const shadowRoot = { nodeType: 11, childNodes: [textNode], querySelectorAll: () => [] };
 	const host = { nodeType: 1, tagName: "DIV", shadowRoot, childNodes: [], querySelectorAll: () => [] };
-	const body = { nodeType: 1, innerText: "Light Text", querySelectorAll: () => [host] };
+	const body = { nodeType: 1, innerText: "Light Text", childNodes: [host], querySelectorAll: () => [host] };
 	const fakeWindow = { document: { body }, frames: [] };
 	const text = collectRenderedText(fakeWindow);
 	assert.match(text, /Light Text/u);
@@ -74,14 +74,18 @@ test("modal occluders fail closed while plain overlays may probe interior points
 	assert.equal(modalOccluderV1({ nodeName: "dialog" }), true);
 	assert.equal(modalOccluderV1({ ariaModal: true, role: "generic" }), true);
 	assert.equal(modalOccluderV1({ role: "generic", nodeName: "div" }), false);
+	assert.equal(modalOccluderV1({ modal: true, role: "generic" }), true);
 	assert.equal(modalOccluderV1(undefined), false);
 });
 
 test("inspect field pruning ignores harmless defaults and reports exact removal list", () => {
-	assert.deepEqual(pruneIrrelevantInspectFieldsV1({ operation: "extract", extract: "table", selector: "#t", failedOnly: false, resourceType: "", pattern: "" }, "extract"), { operation: "extract", extract: "table", selector: "#t" });
+	assert.deepEqual(pruneIrrelevantInspectFieldsV1({ operation: "extract", extract: "table", selector: "#t", failedOnly: false }, "extract"), { operation: "extract", extract: "table", selector: "#t" });
 	assert.throws(() => pruneIrrelevantInspectFieldsV1({ operation: "extract", extract: "table", requestId: "req-1" }, "extract"), /requestId/u);
+	assert.throws(() => pruneIrrelevantInspectFieldsV1({ operation: "extract", extract: "table", resourceType: "" }, "extract"), /resourceType/u, "empty strings outside their operation are rejected, not silently dropped");
+	assert.throws(() => pruneIrrelevantInspectFieldsV1({ operation: "open", tabId: null }, "open"), /tabId/u);
+	assert.throws(() => pruneIrrelevantInspectFieldsV1({ operation: "extract", extract: "table", limit: 5 }, "extract"), /limit/u);
 	assert.throws(() => pruneIrrelevantInspectFieldsV1({ operation: "snapshot", failedOnly: true, resourceType: "XHR" }, "snapshot"), /failedOnly, resourceType/u);
-	assert.deepEqual(pruneIrrelevantInspectFieldsV1({ operation: "wait_for", waitState: "visible", selector: "#ready", timeoutMs: 1000 }, "wait_for"), { operation: "wait_for", waitState: "visible", selector: "#ready", timeoutMs: 1000 });
+	assert.deepEqual(pruneIrrelevantInspectFieldsV1({ operation: "wait_for", waitState: "visible", selector: "#ready", text: "Saved", timeoutMs: 1000 }, "wait_for"), { operation: "wait_for", waitState: "visible", selector: "#ready", text: "Saved", timeoutMs: 1000 });
 });
 
 test("interactive observation diff reports added/removed/changed and remembers ref roles", () => {

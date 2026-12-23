@@ -1,12 +1,12 @@
 // // Scroll-end full document read: per-container scrolling and coverage evidence.
-import { fullReadCoverage, fullReadScrollStep, mergeRenderedText, scrollTargetState, scrollTargetTo, scrollableTextTargets } from "./full-read.js";
+import { createIsolatedContextV1, evaluateIsolatedV1, fullReadCoverage, fullReadScrollStep, mergeRenderedText, sanitizeExtractDataV1, scrollTargetState, scrollTargetTo, scrollableTextTargets } from "./full-read.js";
 import { operationChrome } from "./operation-chrome.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { attach, childSessionEntries } from "./relay-attach.js";
 import { waitForVisiblePage, withFocusEmulation } from "./relay-dispatch.js";
 import { FULL_READ_COMMAND_WAIT_MS, FULL_READ_MAX_CHARACTERS, FULL_READ_MAX_STEPS, FULL_READ_MAX_TARGETS, FULL_READ_RENDER_POLL_MS, FULL_READ_RENDER_STABLE_PASSES, FULL_READ_RENDER_WAIT_MS, FULL_READ_SCROLL_WAIT_MS, FULL_READ_STATIC_STEPS, MAX_TEXT_NODES } from "./relay-limits.js";
 import { observationValue, renderedTextNodes } from "./relay-observation.js";
-import { delay, record } from "./relay-shared.js";
+import { delay, record, safeString } from "./relay-shared.js";
 import { owned } from "./relay-state.js";
 
 export async function scopedDebuggerCommandWithin(debuggee, method, parameters, deadlineMs = FULL_READ_COMMAND_WAIT_MS, assertOperation) {
@@ -192,4 +192,103 @@ export async function fullObservation(name, item, assertOperation) {
 		item.lastObservationNodes = text.nodes;
 		return observationValue(name, item, tab, text.nodes, truncated, fullReadCoverage(sources, truncated, FULL_READ_MAX_STEPS, framesComplete));
 	}, assertOperation);
+}
+
+function structuredExtract(kind, selector) {
+	const root = (selector && document.querySelector(selector)) || document;
+	const limit = 200;
+	const text = (el, max = 200) => (el?.innerText ?? el?.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, max);
+	if (kind === "table") return Array.from(root.querySelectorAll("table")).slice(0, 20).map((table) => ({
+		caption: text(table.querySelector("caption"), 120),
+		headers: Array.from(table.querySelectorAll("thead tr:last-child th, tr:first-child th")).slice(0, 20).map((cell) => text(cell, 120)),
+		rows: Array.from(table.querySelectorAll("tbody tr")).slice(0, limit).map((row) => Array.from(row.querySelectorAll("th,td")).slice(0, 20).map((cell) => text(cell, 200))),
+	}));
+	if (kind === "links") return Array.from(root.querySelectorAll("a[href]")).slice(0, limit).map((link) => ({ text: text(link, 120), href: link.href }));
+	if (kind === "forms") return Array.from(root.querySelectorAll("form")).slice(0, 20).map((form) => ({
+		action: form.action, method: form.method,
+		fields: Array.from(form.querySelectorAll("input,select,textarea,button")).slice(0, 50).map((field) => ({
+			tag: field.tagName.toLowerCase(), type: field.type || undefined, name: field.name || undefined, id: field.id || undefined,
+			label: text(field.labels?.[0], 120) || field.getAttribute("aria-label") || undefined,
+			autocomplete: field.getAttribute("autocomplete") || undefined,
+			...((["password", "hidden", "file"].includes((field.type || "").toLowerCase()) || /(password|otp|secret|token|cvv|cvc)/iu.test(`${field.name ?? ""} ${field.id ?? ""} ${field.getAttribute("autocomplete") ?? ""}`)) ? {} : { value: field.value || undefined }),
+			placeholder: field.getAttribute("placeholder") || undefined, required: field.required || undefined,
+		})),
+	}));
+	if (kind === "list") return Array.from(root.querySelectorAll("ul,ol")).slice(0, 20).map((list) => ({
+		ordered: list.tagName.toLowerCase() === "ol",
+		items: Array.from(list.children).filter((child) => child.tagName === "LI").slice(0, limit).map((item) => text(item, 300)),
+	}));
+	return null;
+}
+
+function waitPredicate(input) {
+	const { state, selector, text } = input;
+	const visible = (element) => {
+		if (!element) return false;
+		const style = getComputedStyle(element);
+		if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+		const rect = element.getBoundingClientRect();
+		return rect.width > 0 && rect.height > 0;
+	};
+	if (state === "ready") return document.readyState === "complete";
+	if (state === "visible") return Boolean(selector) && Array.from(document.querySelectorAll(selector)).some(visible);
+	if (state === "hidden") return !selector || !Array.from(document.querySelectorAll(selector)).some(visible);
+	const bodyText = (document.body?.innerText || "").toLowerCase();
+	if (state === "text") return Boolean(text) && bodyText.includes(text.toLowerCase());
+	if (state === "gone") return !text || !bodyText.includes(text.toLowerCase());
+	return false;
+}
+
+const EXTRACT_KINDS_V1 = ["table", "forms", "links", "list"];
+const WAIT_STATES_V1 = ["visible", "hidden", "text", "gone", "ready"];
+const MAX_WAIT_FOR_MS_V1 = 30_000;
+
+export async function handleExtractOperationV1(state, payload, assertOperation) {
+	const { name, item } = owned(state, payload.tabName);
+	if (!EXTRACT_KINDS_V1.includes(payload.extract)) throw new Error("extract kind invalid");
+	const selector = payload.selector === undefined ? undefined : safeString(payload.selector, "selector", 256);
+	if (payload.selector !== undefined && selector === undefined) throw new Error("extract selector invalid");
+	await attach(item, assertOperation);
+	const debuggee = { tabId: item.tabId };
+	const chrome = globalThis.chrome;
+	const evaluated = await evaluateIsolatedV1(chrome, debuggee, `(${structuredExtract.toString()})(${JSON.stringify(payload.extract)}, ${JSON.stringify(selector ?? null)})`, 6_000, assertOperation, {}, "rotom-extract");
+	assertOperation();
+	if (!evaluated.ok) throw new Error("extract timed out");
+	if (evaluated.value?.exceptionDetails) throw new Error("extract failed on page");
+	const value = evaluated.value?.result?.value;
+	if (value === undefined || value === null) throw new Error("extract returned no data");
+	const sanitized = sanitizeExtractDataV1(payload.extract, value);
+	return { schemaVersion: 1, kind: "rotom-browser-extract", tabName: name, tabId: item.tabId, documentGeneration: item.documentGeneration, extract: payload.extract, data: sanitized.data, ...(sanitized.truncated ? { truncated: true } : {}) };
+}
+
+export async function handleWaitForOperationV1(state, payload, assertOperation) {
+	const { name, item } = owned(state, payload.tabName);
+	const waitState = payload.waitState === undefined ? "visible" : payload.waitState;
+	if (!WAIT_STATES_V1.includes(waitState)) throw new Error("wait_for state invalid");
+	const selector = payload.selector === undefined ? undefined : safeString(payload.selector, "selector", 256);
+	if (payload.selector !== undefined && selector === undefined) throw new Error("wait_for selector invalid");
+	const text = payload.text === undefined ? undefined : safeString(payload.text, "text", 512);
+	if (payload.text !== undefined && text === undefined) throw new Error("wait_for text invalid");
+	if ((waitState === "visible" || waitState === "hidden") && selector === undefined) throw new Error("wait_for visible/hidden requires selector");
+	if ((waitState === "text" || waitState === "gone") && text === undefined) throw new Error("wait_for text/gone requires text");
+	const timeoutMs = payload.timeoutMs === undefined ? 5_000 : Number(payload.timeoutMs);
+	if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || timeoutMs > MAX_WAIT_FOR_MS_V1) throw new Error("wait_for timeoutMs invalid");
+	await attach(item, assertOperation);
+	const debuggee = { tabId: item.tabId };
+	const chrome = globalThis.chrome;
+	const worldState = {};
+	const startedAt = Date.now();
+	while (true) {
+		assertOperation();
+		const remaining = Math.max(1, timeoutMs - (Date.now() - startedAt));
+		const evaluated = await evaluateIsolatedV1(chrome, debuggee, `(${waitPredicate.toString()})(${JSON.stringify({ state: waitState, selector: selector ?? null, text: text ?? null })})`, Math.min(remaining, 1_000), assertOperation, worldState, "rotom-wait-for");
+		assertOperation();
+		if (evaluated.ok && !evaluated.value?.exceptionDetails && evaluated.value?.result?.value === true) {
+			return { schemaVersion: 1, kind: "rotom-browser-wait-for", tabName: name, tabId: item.tabId, documentGeneration: item.documentGeneration, state: waitState, matched: true, timedOut: false, elapsedMs: Date.now() - startedAt };
+		}
+		if (Date.now() - startedAt >= timeoutMs) {
+			return { schemaVersion: 1, kind: "rotom-browser-wait-for", tabName: name, tabId: item.tabId, documentGeneration: item.documentGeneration, state: waitState, matched: false, timedOut: true, elapsedMs: Date.now() - startedAt };
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
 }

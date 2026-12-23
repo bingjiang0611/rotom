@@ -11,22 +11,11 @@ import { formatScopedAxRef } from "./scoped-ax-ref.js";
 import { reportableRelayUrl } from "./tab-list-status.js";
 import { attach, childSessionEntries } from "./relay-attach.js";
 import { INTERACTION_READBACK_WAIT_MS, MAX_AX_NODES, MAX_INTERACTION_TEXT_NODES, MAX_QUERY_AX_NODES, MAX_TEXT_NODES, PAGE_ALERT_WAIT_MS, TEXT_NODE_BYTES } from "./relay-limits.js";
-import { boundedText, delay, record } from "./relay-shared.js";
+import { axStates, axValue, boundedText, delay, record } from "./relay-shared.js";
 import { owned, touchItem } from "./relay-state.js";
 
-export function axValue(node, field) {
-	const value = node?.[field]?.value;
-	return typeof value === "string" ? boundedText(value) : "";
-}
-export function axStates(node) {
-	const result = [];
-	for (const property of Array.isArray(node.properties) ? node.properties : []) {
-		if (!["checked","disabled","expanded","focused","invalid","pressed","readonly","required","selected"].includes(property?.name)) continue;
-		const value = property?.value?.value;
-		if (typeof value === "boolean" || typeof value === "string" || typeof value === "number") result.push(`${property.name}=${String(value).slice(0, 32)}`);
-	}
-	return result;
-}
+export { axValue, axStates } from "./relay-shared.js";
+
 export function observationValue(name, item, tab, nodes, truncated, coverage = {}, visibilityState, ranking, diff) {
 	const observationEpoch = invalidateCoordinateObservation(item);
 	return {
@@ -174,9 +163,11 @@ export async function observation(name, item, assertOperation, payload = {}) {
 		seenBackendNodeIds.add(scopedBackendNodeId);
 		accepted.push({ node, scopeId, role, name: nameValue });
 	}
+	// Empty structural wrappers must not burn the AX budget or context neighbours.
+	const prunedAccepted = accepted.filter((record) => pruneStructuralWrappersV1([{ role: record.role, name: record.name, states: axStates(record.node) }]).length === 1);
 	// Narrowing drops nodes before ranking, so a busy header cannot push the main content out
 	// of the budget. Only the root document declares the region; child frames stay unscoped.
-	const inScope = scopePlan?.applied === "main" ? accepted.filter((record) => record.scopeId !== "r" || scopePlan.subtree.has(record.node.nodeId)) : accepted;
+	const inScope = scopePlan?.applied === "main" ? prunedAccepted.filter((record) => record.scopeId !== "r" || scopePlan.subtree.has(record.node.nodeId)) : prunedAccepted;
 	let ranking;
 	if (selection) {
 		const matchIndexes = [];

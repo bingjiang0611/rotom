@@ -51,6 +51,7 @@ export function uniqueTransferredNameV1(taken, name, fromAgentId) {
 /** Invalidate everything the previous owner minted against this tab. */
 export function resetTransferredItemV1(item) {
 	item.documentGeneration = Number.isSafeInteger(item.documentGeneration) && item.documentGeneration > 0 ? item.documentGeneration + 1 : 2;
+	item.observationRefIndex = undefined;
 	invalidateCoordinateObservation(item);
 	return item;
 }
