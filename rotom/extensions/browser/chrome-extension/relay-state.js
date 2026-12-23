@@ -8,6 +8,15 @@ import { DEFAULT_AGENT_ID, restoredSessionPrincipal } from "./session-principal.
 import { placeAgentTabsInSharedGroup } from "./shared-tab-group.js";
 import { isMissingChromeTabError, ownedTabNotFoundError, relayUrl as safeUrl, retireOwnedTabName } from "./tab-list-status.js";
 import { DEFAULT_BROWSER_TAB_QUOTAS_V1, checkBrowserTabQuotasV1 } from "./tab-quotas.js";
+/**
+ * Per-session work currently in flight, plus waits a person is answering. Reclaiming an
+ * idle tab must never close a tab whose operation or human card is still active.
+ */
+export const activeTabOperations = new Map();
+export const activeHumanTabs = new Set();
+export function touchItem(item) {
+	if (item && typeof item === "object") item.lastUsedAt = Date.now();
+}
 import { record, safeName, safeString } from "./relay-shared.js";
 
 export const sessionStates = new Map();
@@ -73,10 +82,14 @@ export function agentTabCountsV1(state, origin) {
 export function itemOriginV1(url) {
 	try { return new URL(url).origin; } catch { return undefined; }
 }
+/** Current quota decision for an `open`/`claim`, without side effects. */
+export function tabQuotaDecisionV1(state, origin) {
+	const counts = agentTabCountsV1(state, origin);
+	return checkBrowserTabQuotasV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
+}
 /** Refuse an over-quota `open`/`claim` before touching Chrome; never queue it. */
 export function assertTabQuotaAllowed(state, origin) {
-	const counts = agentTabCountsV1(state, origin);
-	const decision = checkBrowserTabQuotasV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
+	const decision = tabQuotaDecisionV1(state, origin);
 	if (!decision.ok) throw new Error(decision.message);
 }
 

@@ -1,3 +1,24 @@
+/** Open shadow roots reachable from a document, bounded so a hostile page cannot fan out. */
+export function openShadowRootsOfV1(root, maxRoots = 64) {
+	const roots = [];
+	const seen = new Set();
+	const visit = (container) => {
+		if (!container || seen.size >= maxRoots) return;
+		let elements = [];
+		try { elements = Array.from(container.querySelectorAll ? container.querySelectorAll("*") : []); } catch { return; }
+		for (const element of elements) {
+			if (seen.size >= maxRoots) return;
+			let shadow; try { shadow = element.shadowRoot; } catch { shadow = undefined; }
+			if (!shadow || seen.has(shadow)) continue;
+			seen.add(shadow);
+			roots.push(shadow);
+			visit(shadow);
+		}
+	};
+	visit(root);
+	return roots;
+}
+
 export function scrollableTextTargets(rootDocument = document, maxTargets = 3) {
 	const candidates = [];
 	const seenElements = new Set();
@@ -16,8 +37,12 @@ export function scrollableTextTargets(rootDocument = document, maxTargets = 3) {
 		const height = Math.max(1, Number(view?.innerHeight) || Number(root?.clientHeight) || 1);
 		// A short list can sit entirely between viewport sample rows. Inspect a
 		// bounded set of semantic containers too, without walking every DOM node.
+		const shadowRoots = openShadowRootsOfV1(currentDocument);
+		const queryRoots = [currentDocument, ...shadowRoots];
 		let landmarks = [];
-		try { landmarks = currentDocument.querySelectorAll('[role="list"],[role="grid"],[role="feed"],[role="tree"],[role="listbox"],main,aside'); } catch {}
+		for (const queryRoot of queryRoots) {
+			try { landmarks.push(...queryRoot.querySelectorAll('[role="list"],[role="grid"],[role="feed"],[role="tree"],[role="listbox"],main,aside')); } catch { /* detached or closed root */ }
+		}
 		discoveryTruncated ||= landmarks.length > 64;
 		for (let index = 0; index < Math.min(landmarks.length, 64); index += 1) {
 			for (let element = landmarks[index]; element; element = element.parentElement) elements.push(element);
@@ -42,7 +67,9 @@ export function scrollableTextTargets(rootDocument = document, maxTargets = 3) {
 			}
 		}
 		let frames = [];
-		try { frames = currentDocument.querySelectorAll("iframe,frame"); } catch {}
+		for (const queryRoot of queryRoots) {
+			try { frames.push(...queryRoot.querySelectorAll("iframe,frame")); } catch { /* detached or closed root */ }
+		}
 		for (const frame of frames) try { if (frame.contentDocument) documents.push(frame.contentDocument); } catch {}
 	}
 	discoveryTruncated ||= documents.some((entry) => !seenDocuments.has(entry));
@@ -103,11 +130,39 @@ export function scrollTargetState() {
 	const ownerDocument = this?.ownerDocument;
 	const isRoot = ownerDocument?.scrollingElement === this;
 	const textSource = isRoot ? ownerDocument?.body : this;
+	let text = typeof textSource?.innerText === "string" ? textSource.innerText.trim() : "";
+	const shadowText = (root) => {
+		const chunks = [];
+		const seen = new Set();
+		const walk = (node) => {
+			if (!node) return;
+			if (node.nodeType === 3) { if (node.nodeValue) chunks.push(node.nodeValue); return; }
+			const tag = node.tagName ? String(node.tagName).toUpperCase() : "";
+			if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(tag)) return;
+			let shadow; try { shadow = node.shadowRoot; } catch { shadow = undefined; }
+			if (shadow && !seen.has(shadow)) {
+				seen.add(shadow);
+				const children = shadow.childNodes ? Array.from(shadow.childNodes) : shadow.children ? Array.from(shadow.children) : [];
+				for (const child of children) walk(child);
+				let nested = []; try { nested = Array.from(shadow.querySelectorAll ? shadow.querySelectorAll("*") : []); } catch { nested = []; }
+				for (const el of nested) { let inner; try { inner = el.shadowRoot; } catch { inner = undefined; } if (inner && !seen.has(inner)) { seen.add(inner); const kids = inner.childNodes ? Array.from(inner.childNodes) : []; for (const kid of kids) walk(kid); } }
+			}
+			const children = node.childNodes ? Array.from(node.childNodes) : node.children ? Array.from(node.children) : [];
+			for (const child of children) walk(child);
+		};
+		let elements = []; try { elements = Array.from(root?.querySelectorAll ? root.querySelectorAll("*") : []); } catch { elements = []; }
+		for (const el of elements) { let shadow; try { shadow = el.shadowRoot; } catch { shadow = undefined; } if (!shadow || seen.has(shadow)) continue; seen.add(shadow); const children = shadow.childNodes ? Array.from(shadow.childNodes) : shadow.children ? Array.from(shadow.children) : []; for (const child of children) walk(child); }
+		return chunks.join(" ").replace(/\s+/gu, " ").trim();
+	};
+	try {
+		const extra = shadowText(textSource);
+		if (extra && !text.includes(extra)) text = [text, extra].filter(Boolean).join("\n");
+	} catch { /* shadow text is additive; never break the read */ }
 	return {
 		top: Number(this?.scrollTop) || 0,
 		clientHeight: Number(this?.clientHeight) || 0,
 		scrollHeight: Number(this?.scrollHeight) || 0,
-		text: typeof textSource?.innerText === "string" ? textSource.innerText.trim() : "",
+		text,
 	};
 }
 

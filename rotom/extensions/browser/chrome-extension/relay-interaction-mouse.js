@@ -11,13 +11,17 @@ import { delay } from "./relay-shared.js";
 
 export async function dispatchClickActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation, force }) {
 
-			const point = target.coordinate ? target.point : await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
+			let point = target.coordinate ? target.point : await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
 			assertOperation();
 			// A coordinate click is bound to the screenshot epoch and re-hit-tested below; a
 			// ref-bound click must prove its own point is not covered by an overlay.
-			const hitTest = target.coordinate || !hitTestRequiredV1(target.action, force)
-				? (target.coordinate ? "coordinate" : "skipped")
-				: hitTestRecordV1(await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation));
+			let hitTest;
+			if (target.coordinate || !hitTestRequiredV1(target.action, force)) hitTest = target.coordinate ? "coordinate" : "skipped";
+			else {
+				const cleared = await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation);
+				if (cleared?.point) point = cleared.point;
+				hitTest = hitTestRecordV1(cleared);
+			}
 			assertOperation();
 			// Opt-in human input. A coordinate click keeps its exact point: the caller bound it to
 			// a screenshot epoch, so the motion is added but the landing is not moved.
@@ -57,9 +61,14 @@ export async function dispatchClickActionV1({ target, item, payload, stateObject
 
 export async function dispatchPointerActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation, force }) {
 
-			const point = await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
+			let point = await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
 			assertOperation();
-			const hitTest = hitTestRequiredV1(target.action, force) ? hitTestRecordV1(await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation)) : "skipped";
+			let hitTest = "skipped";
+			if (hitTestRequiredV1(target.action, force)) {
+				const cleared = await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation);
+				if (cleared?.point) point = cleared.point;
+				hitTest = hitTestRecordV1(cleared);
+			}
 			assertOperation();
 			// Opt-in human input: a curved approach and a real press dwell. The landing point is
 			// re-hit-tested at its own coordinates, because a nudge that lands on a neighbour is

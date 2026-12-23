@@ -1,10 +1,11 @@
 import { canonicalBrowserUrlV1, browserOriginV1, BROWSER_INTERACTION_MODIFIERS_V1, type BrowserInteractionActionV1, BROWSER_INTERACTION_ACTIONS_V1 } from "./browser-relay.ts";
 import { type BrowserDialogBlockingV1, sanitizeBrowserDialogV1, sanitizeBrowserObservationV1, sanitizeBrowserInteractionEffectV1 } from "./browser-relay-sanitize.ts";
-import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
+import { sanitizeBrowserAftermathV1, sanitizeBrowserInteractionDiffV1 } from "./browser-relay-sanitize-action.ts";
 import { type BrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
 import { MAX_RESULT_BYTES } from "./tool-contract.ts";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
+import { randomBytes } from "node:crypto";
 export type BrowserRelayTabsV1 = {
 	schemaVersion: 1;
 	kind: "rotom-browser-tabs";
@@ -48,10 +49,22 @@ export function safeAgentId(value: unknown): string { const agentId = safeString
 export function safeDisplayUrl(value: string): string { const url = new URL(value); if (url.search)
 	url.search = "?<redacted>"; if (url.hash)
 	url.hash = "#<redacted>"; return url.href; }
+/** Untrusted page text is fenced by a per-call random nonce the page cannot predict. */
+export function untrustedPageFenceV1(nonce: string) {
+	return {
+		nonce,
+		open: `<untrusted-page-content nonce="${nonce}">`,
+		close: `</untrusted-page-content nonce="${nonce}">`,
+	};
+}
+const FENCE_NONCE_CHARS = 24;
+export const RESULT_FENCE_OVERHEAD_BYTES = Buffer.byteLength(`<untrusted-page-content nonce="${"0".repeat(FENCE_NONCE_CHARS)}">\n\n</untrusted-page-content nonce="${"0".repeat(FENCE_NONCE_CHARS)}">`, "utf8");
 export function browserResult(value: unknown) {
-	const text = JSON.stringify(value);
-	if (Buffer.byteLength(text, "utf8") > MAX_RESULT_BYTES)
+	const json = JSON.stringify(value);
+	if (Buffer.byteLength(json, "utf8") + RESULT_FENCE_OVERHEAD_BYTES > MAX_RESULT_BYTES)
 		throw new Error("browser tool result 超过 128 KiB");
+	const fence = untrustedPageFenceV1(randomBytes(FENCE_NONCE_CHARS / 2).toString("hex"));
+	const text = `${fence.open}\n${json}\n${fence.close}`;
 	return { content: [{ type: "text" as const, text }], details: value };
 }
 /**
@@ -155,5 +168,7 @@ export function interactionResult(value: unknown, expected: {
 		readback: sanitizeBrowserObservationV1(value.readback),
 		...(value.effect === undefined ? {} : { effect: sanitizeBrowserInteractionEffectV1(value.effect) }),
 		...(value.aftermath === undefined ? {} : { aftermath: sanitizeBrowserAftermathV1(value.aftermath) }),
+		...(value.diff === undefined ? {} : { diff: sanitizeBrowserInteractionDiffV1(value.diff) }),
+		...(value.reanchored === true ? { reanchored: true as const } : {}),
 	};
 }

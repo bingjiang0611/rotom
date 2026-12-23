@@ -56,6 +56,15 @@ export function browserTabQuotasFromEnvV1(env = {}) {
 }
 
 /**
+ * Quota failures that `open` may resolve by reclaiming one of this agent's idle tabs.
+ * Global/agent limits belong to other sessions and are never resolved by closing ours.
+ */
+export function reclaimableQuotaLimitV1(decision) {
+	if (!decision || decision.ok !== false) return undefined;
+	return decision.limit === "tabsPerOrigin" || decision.limit === "tabsPerAgent" ? decision.limit : undefined;
+}
+
+/**
  * One `open` decision.
  *
  * @param {object} input

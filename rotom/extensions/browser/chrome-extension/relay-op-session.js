@@ -5,15 +5,16 @@ import { operationChrome } from "./operation-chrome.js";
 import { sessionPrincipalFromHello, sessionPrincipalValue } from "./session-principal.js";
 import { recordedOpenerTabId } from "./spawned-tabs.js";
 import { collectListedOwnedTabs, isMissingChromeTabError, relayUrl as safeUrl, reportableRelayUrl } from "./tab-list-status.js";
-import { DEFAULT_BROWSER_TAB_QUOTAS_V1, sanitizeBrowserTabQuotasV1 } from "./tab-quotas.js";
+import { DEFAULT_BROWSER_TAB_QUOTAS_V1, reclaimableQuotaLimitV1, sanitizeBrowserTabQuotasV1 } from "./tab-quotas.js";
 import { aftermathForActionV1 } from "./relay-aftermath.js";
 import { attach, protectFromDiscard, releaseDiscardProtection } from "./relay-attach.js";
 import { dialogState, enableNetworkCapture, forgetConsoleTabV1 } from "./relay-capture.js";
 import { challengeAfterDocumentChangeV1 } from "./relay-challenge.js";
 import { navigateOwned } from "./relay-navigate.js";
 import { observation } from "./relay-observation.js";
+import { recordState, traceState } from "./relay-recording.js";
 import { boundedText, publicError, safeName, safeString } from "./relay-shared.js";
-import { allSessionItems, assertTabQuotaAllowed, childSessionsByTabId, itemOriginV1, owned, persistState, placeInSharedAgentGroup, sessionOwningTabId, sessionOwnsTabId, sessionStates, spawnedTabOpeners, tabReservations } from "./relay-state.js";
+import { activeHumanTabs, activeTabOperations, allSessionItems, assertTabQuotaAllowed, childSessionsByTabId, itemOriginV1, owned, persistState, placeInSharedAgentGroup, sessionOwningTabId, sessionOwnsTabId, sessionStates, spawnedTabOpeners, tabQuotaDecisionV1, tabReservations, touchItem } from "./relay-state.js";
 import { assertOwnedWithin, closeAllOwned, closeOwned, closeOwnedIdentity, createAgentWindowTab, tabStatusValue, waitForTab } from "./relay-tabs.js";
 
 export async function handleHelloOperationV1(state, payload, assertOperation, expectedEpoch) {
@@ -34,6 +35,39 @@ export async function handleHelloOperationV1(state, payload, assertOperation, ex
 	return { schemaVersion: 1, kind: "rotom-browser-relay-ready", protocolRevision: 26, nonce, ...sessionPrincipalValue(state), capabilities: ["tab-control", "claim-user-tabs", "handoff-user-tabs", "agent-tab-groups", "accessibility-snapshot", "rendered-document-text", "full-document-read", "virtualized-frame-scroll", "content-coverage", "oopif-accessibility", "screenshot", "direct-interaction", "cdp-mouse", "coordinate-click", "targeted-scroll", "interaction-target-state", "page-alert-readback", "targeted-keypress", "snapshot-query", "operation-deadline", "non-destructive-timeout", "in-place-recovery", "multi-client-multiplex", "cross-agent-transfer", "occlusion-hit-test", "deferred-console-capture", "bot-challenge-detection", "overlay-self-heal", "action-aftermath", "human-intervention-card", "demonstration-recording", "observation-scope-diff"] };
 }
 
+/** An owned agent tab that is safe to close: not current, busy, recording, dialog-blocked or waiting for a person. */
+function reclaimableTabsV1(state, { limit, origin }) {
+	const candidates = [];
+	for (const [name, item] of state.tabsByName) {
+		if (item.ownership !== "agent" || name === state.currentTabName) continue;
+		if (limit === "tabsPerOrigin" && itemOriginV1(item.url) !== origin) continue;
+		if (activeHumanTabs.has(item.tabId) || (activeTabOperations.get(name) ?? 0) > 0) continue;
+		if (item.tabId === recordState.tabId || item.tabId === traceState.tabId) continue;
+		if (dialogState.get(item.tabId) !== undefined) continue;
+		candidates.push({ name, lastUsedAt: Number.isFinite(item.lastUsedAt) ? item.lastUsedAt : 0, order: candidates.length });
+	}
+	candidates.sort((left, right) => left.lastUsedAt - right.lastUsedAt || left.order - right.order);
+	return candidates.map((candidate) => candidate.name);
+}
+
+/** Close this agent's least-recently-used idle background tabs until the quota allows `open`. */
+async function reclaimIdleTabsForOpenV1(state, origin, assertOperation) {
+	const reclaimed = [];
+	for (let guard = 0; guard < 8; guard += 1) {
+		const decision = tabQuotaDecisionV1(state, origin);
+		if (decision.ok) break;
+		const limit = reclaimableQuotaLimitV1(decision);
+		if (limit === undefined) throw new Error(decision.message);
+		const [candidate] = reclaimableTabsV1(state, { limit, origin });
+		if (candidate === undefined) throw new Error(`${decision.message}；本会话没有可回收的空闲后台 tab（正在执行、等待人工处理、打开弹窗或录制中的 tab 不会被关闭）`);
+		assertOperation();
+		await closeOwned(state, candidate, assertOperation);
+		reclaimed.push(candidate);
+	}
+	assertTabQuotaAllowed(state, origin);
+	return reclaimed;
+}
+
 export async function handleOpenOperationV1(state, payload, assertOperation, expectedEpoch, startedAt) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
 	const assertOwned = (item) => assertOwnedWithin(item, assertOperation);
@@ -42,8 +76,10 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 	if (state.tabsByName.has(name)) throw new Error("owned tab name already exists");
 	const url = safeUrl(payload.url);
 	if (payload.placement !== undefined && payload.placement !== "background-tab" && payload.placement !== "agent-window") throw new Error("open placement invalid");
-	// Counted here because only the service worker sees every session.
-	assertTabQuotaAllowed(state, itemOriginV1(url));
+	// Counted here because only the service worker sees every session. When this agent's
+	// own quota is full, reclaim its least-recently-used idle background tab instead of
+	// refusing work the agent can still do.
+	const reclaimedTabNames = await reclaimIdleTabsForOpenV1(state, itemOriginV1(url), assertOperation);
 	// Capture a newly created ID even if its request retires while Chrome is
 	// creating it. It has not yet been made available for any other owner.
 	assertOperation();
@@ -57,7 +93,7 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 		}
 		throw error;
 	}
-	const item = { tabId: tab.id, documentGeneration: 1, url, status: tab.status === "complete" ? "complete" : "loading", ownership: "agent", attached: false, detached: false, restoreAutoDiscardable: await protectFromDiscard(globalThis.chrome, tab.id) };
+	const item = { tabId: tab.id, documentGeneration: 1, url, status: tab.status === "complete" ? "complete" : "loading", ownership: "agent", attached: false, detached: false, lastUsedAt: Date.now(), restoreAutoDiscardable: await protectFromDiscard(globalThis.chrome, tab.id) };
 	state.tabsByName.set(name, item);
 	state.currentTabName = name;
 	try {
@@ -83,7 +119,7 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 	assertOperation();
 	const challenge = await challengeAfterDocumentChangeV1(item, payload, "open", startedAt, assertOperation);
 	const aftermath = await aftermathForActionV1({ state, item, from: item.url, generationChanged: false, spawnedTabIds: [], challenge, assertOperation });
-	return { ...opened, ...(challenge === undefined ? {} : { challenge }), aftermath };
+	return { ...opened, ...(reclaimedTabNames.length === 0 ? {} : { reclaimedTabName: reclaimedTabNames[reclaimedTabNames.length - 1], ...(reclaimedTabNames.length > 1 ? { reclaimedTabNames } : {}) }), ...(challenge === undefined ? {} : { challenge }), aftermath };
 }
 
 export async function handleDiscoverOperationV1(state, payload, assertOperation, expectedEpoch) {
@@ -117,7 +153,7 @@ export async function handleClaimOperationV1(state, payload, assertOperation, ex
 		// A claimed tab also occupies a slot: per-agent and global limits would be
 		// meaningless if only `open` respected them.
 		assertTabQuotaAllowed(state, itemOriginV1(url));
-		const item = { tabId: tab.id, documentGeneration: 1, url, status: tab.status === "complete" ? "complete" : "loading", ownership: "claimed", attached: false, detached: false, restoreAutoDiscardable: await protectFromDiscard(globalThis.chrome, tab.id) };
+		const item = { tabId: tab.id, documentGeneration: 1, url, status: tab.status === "complete" ? "complete" : "loading", ownership: "claimed", attached: false, detached: false, lastUsedAt: Date.now(), restoreAutoDiscardable: await protectFromDiscard(globalThis.chrome, tab.id) };
 		assertOperation();
 		state.tabsByName.set(name, item);
 		state.currentTabName = name;
@@ -179,6 +215,7 @@ export async function handleSwitchOperationV1(state, payload, assertOperation, e
 
 	const { name, item } = owned(state, payload.tabName);
 	state.currentTabName = name;
+	touchItem(item);
 	await persistState();
 	assertOperation();
 	return observation(name, item, assertOperation);
