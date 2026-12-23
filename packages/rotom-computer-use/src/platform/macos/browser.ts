@@ -72,8 +72,6 @@ const ELECTRON_OR_CHROMIUM_BUNDLE_IDS = new Set([
 	"com.github.GitHubClient",
 	"com.electron.app",
 	"com.scry.app",
-	"com.jetbrains.intellij",
-	"com.jetbrains.intellij.ce",
 ]);
 const ELECTRON_OR_CHROMIUM_APP_NAMES = new Set([
 	"visual studio code",
@@ -90,8 +88,6 @@ const ELECTRON_OR_CHROMIUM_APP_NAMES = new Set([
 	"github desktop",
 	"electron",
 	"scry",
-	"intellij idea",
-	"intellij idea ce",
 ]);
 
 function normalizeText(value: string): string {

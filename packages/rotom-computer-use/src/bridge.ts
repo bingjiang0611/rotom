@@ -7,11 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult, AgentToolUpdateCallback, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { canRetryInForeground, outcomeAfterCheck, outcomeAfterObservedValues, prepareAction, prepareActionBatch, type ActionEnvironment, type ActionState, type PreparedAction } from "./actions.ts";
-import { cdpClickForContext, cdpSnapshotForWindow, cdpTabForWindow, cdpDragForContext, cdpEvaluateForContext, cdpKeypressForContext, cdpMouseForContext, cdpNavigateContext, cdpScrollForContext, cdpSnapshotForContext, cdpTypeFocusedForContext, cdpTypeForContext, disconnectCdp, listCdpPageContexts, type CdpConsoleEntry, type CdpPageSnapshot } from "./cdp.ts";
+import { cdpClickForContext, cdpSnapshotForWindow, cdpTabForWindow, cdpDragForContext, cdpEvaluateForContext, cdpKeypressForContext, cdpMouseForContext, cdpNavigateContext, cdpScrollForContext, cdpSnapshotForContext, cdpSnapshotForTab, cdpTypeFocusedForContext, cdpTypeForContext, disconnectCdp, listCdpPageContexts, type CdpConsoleEntry, type CdpPageSnapshot } from "./cdp.ts";
 import { getComputerUseConfig, isBrowserUseEnabled, isHeadlessMode, loadComputerUseConfig } from "./config.ts";
 import { noteAfterAct, noteFromLook, noteRegionKeyForRef, renderNote, type WindowNote } from "./note.ts";
 import { foldToBudget, graftScopedOutline, nodeByRef, outlineHasSecureField, outlineNodeLabel, outlineNodePath, rankedTextMatch, restoreOutline, searchOutline, searchOutlineRanked, serializeOutline, serializeOutlineNodeShallow, serializeOutlineSearchMatch, type LookResponse, type Outline, type OutlineChange, type OutlineNode, type OutlineSearchMatch, type SerializedOutline, type SerializedOutlineNode, type SerializedOutlineSearchMatch } from "./outline.ts";
-import { clearArtifactCache, externalizeImage, externalizeOutline, resolveOutlineArtifact, type ImageArtifactRef, type OutlineArtifactRef } from "./artifacts.ts";
+import { clearArtifactCache, externalizeImage, externalizeOutline, resolveOutlineArtifact, setArtifactSession, type ImageArtifactRef, type OutlineArtifactRef } from "./artifacts.ts";
 import { applyOutputEnvelope, boundToolError, clearStoredOutputs, readStoredOutput, UI_TEXT_PAGE_CHARS } from "./output.ts";
 import { AGENT_TOOL_NAMES, type ActParams, type EvaluateBrowserParams, type ExpandUiParams, type ImageMode, type InspectUiParams, type LaunchBrowserParams, type FindParams, type NavigateBrowserParams, type ObserveParams, type ObserveTargetParams, type ReadTextParams, type RootSelector, type SearchUiParams, type UiAction, type WaitForParams } from "./contract.ts";
 import { toFiniteNumber } from "./platform/coerce.ts";
@@ -44,6 +44,7 @@ import { attemptWithDeliveryFallback } from "./tools/act-delivery.ts";
 import { appIntent, clipboardIntent, windowIntent } from "./tools/intents.ts";
 import { scoreWindow, shouldPreferForegroundModalWindow } from "./root-selection.ts";
 import { SavedStates, type CurrentCapture, type CurrentTarget, type OperationState } from "./state.ts";
+import { shouldUseCdpFastLane } from "./cdp-tab-pick.ts";
 import { changesBetween, outlineFingerprint, renderChanges, stabilizeRefs } from "./view.ts";
 import { redactParams, TraceRecorder, type TraceEntry } from "./trace/recorder.ts";
 import { exportTraceMarkdown } from "./trace/report.ts";
@@ -330,9 +331,11 @@ function operationState(): OperationState {
 	return savedStates.current();
 }
 
-function desktopResourceKey(target: Pick<CurrentTarget, "pid" | "windowRef" | "windowId">): string {
-	const windowRef = target.windowRef ?? (target.windowId > 0 ? String(target.windowId) : undefined);
-	return windowRef ? `desktop-window:${target.pid}:${windowRef}` : `desktop-pid:${target.pid}`;
+export function desktopResourceKey(target: Pick<CurrentTarget, "pid" | "windowRef" | "windowId">): string {
+	// OS-stable pid scope: cross-process broker arbitration, cu_session transfer and
+	// the helper's LeaseGuard all key on desktop-pid:<pid>. Session-local @rN refs
+	// are not stable across processes and must never define a lease identity.
+	return `desktop-pid:${target.pid}`;
 }
 
 function persistOperation(state: OperationState): void {
@@ -1264,7 +1267,7 @@ async function buildToolResult(
 	// window, surface console output collected since the last tool result.
 	let consoleText = "";
 	if (currentPlatformBackend.isChromeFamilyApp(result.target.appName, result.target.bundleId)) {
-		const tab = await cdpTabForWindow(result.target.windowTitle, result.target.framePoints);
+		const tab = await cdpTabForWindow(result.target.windowTitle, result.target.framePoints, result.target.pid);
 		const entries = tab?.drainConsole() ?? [];
 		if (entries.length > 0) {
 			details.console = entries;
@@ -1857,13 +1860,25 @@ async function performObserve(params: ObserveParams, signal?: AbortSignal): Prom
 	const imageMode = normalizeImageMode(image);
 	// Electron/Chromium fast lane: when a loopback CDP endpoint matches this window,
 	// observe it over CDP (<100ms, no focus steal) before falling back to AX capture.
-	if (!requestedTarget.isMinimized
-		&& (currentPlatformBackend.isChromeFamilyApp(requestedTarget.appName, requestedTarget.bundleId)
-			|| currentPlatformBackend.isElectronOrChromiumApp?.(requestedTarget.appName, requestedTarget.bundleId) === true)) {
-		const fast = await cdpSnapshotForWindow(requestedTarget.windowTitle, requestedTarget.framePoints).catch(() => undefined);
-		if (fast) {
-			const fastResourceKey = `cdp:${fast.targetId}`;
-			return browserObservationResult(fast, fastResourceKey, await resourceScheduler.syncEpoch(fastResourceKey), "observe_ui");
+	// Visual mode needs a screenshot/OCR, which CDP snapshots do not carry.
+	const browserUseAllowed = isBrowserUseEnabled()
+		|| !currentPlatformBackend.isBrowserApp(requestedTarget.appName, requestedTarget.bundleId);
+	const cdpFastEligible = shouldUseCdpFastLane({
+		isMinimized: requestedTarget.isMinimized,
+		imageMode,
+		readText,
+		browserUseAllowed,
+		isChromeFamily: currentPlatformBackend.isChromeFamilyApp(requestedTarget.appName, requestedTarget.bundleId),
+		isElectronOrChromium: currentPlatformBackend.isElectronOrChromiumApp?.(requestedTarget.appName, requestedTarget.bundleId) === true,
+	});
+	if (cdpFastEligible) {
+		const fastTab = await cdpTabForWindow(requestedTarget.windowTitle, requestedTarget.framePoints, requestedTarget.pid).catch(() => undefined);
+		if (fastTab) {
+			const fastResourceKey = `cdp:${fastTab.targetId}`;
+			const scheduledFast = await resourceScheduler.read(fastResourceKey, async () => await cdpSnapshotForTab(fastTab)).catch(() => undefined);
+			if (scheduledFast?.value) {
+				return browserObservationResult(scheduledFast.value, fastResourceKey, await resourceScheduler.syncEpoch(fastResourceKey), "observe_ui");
+			}
 		}
 	}
 	const resourceKey = desktopResourceKey(requestedTarget);
@@ -2150,12 +2165,11 @@ async function terminalDesktopActionResult(
 			};
 		}
 	} else if (targetClosed) {
-		// A close/dismiss/confirm action legitimately closing its own window is a clean,
-		// verified outcome rather than a post-action observation failure.
-		execution.verification = { status: "verified", source: "target_closed", gone: true };
-		execution.outcome = "worked";
-		delete execution.error;
+		// Closing is observable change, not proof that this action caused it or that
+		// the business goal succeeded. Never promote a failure/unknown to "worked".
+		execution.verification = { status: "observed_change", source: "target_closed", gone: true };
 	}
+	const verifiedClose = execution.verification?.status === "verified";
 	const status = targetClosed ? "target_closed" : "post_action_observation_failed";
 	const code = targetClosed ? "target_closed" : "post_action_observation_failed";
 	const message = error instanceof Error ? error.message : String(error);
@@ -2174,12 +2188,23 @@ async function terminalDesktopActionResult(
 			nativeWindowRef: target.nativeWindowRef,
 		},
 		execution,
-		error: { code, message: targetClosed && execution.verification?.status !== "failed" ? "The target window closed as a verified result of the action." : message },
+		error: {
+			code,
+			message: targetClosed
+				? verifiedClose
+					? "The target window closed as a verified result of the action."
+					: execution.verification?.status === "failed"
+						? message
+						: "The target window closed after the action; the business effect remains unproven."
+				: message,
+		},
 	};
 	const result = targetClosed
 		? execution.verification?.status === "failed"
 			? `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed before the requested postcondition could be verified.`
-			: `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed as a verified window-close outcome.`
+			: verifiedClose
+				? `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed as a verified window-close outcome.`
+				: `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed, but the business effect remains unproven.`
 		: `The action was delivered, but its source root ${target.appName} — ${target.windowTitle} could not be observed afterward: ${message}`;
 	return {
 		content: [{ type: "text", text: `${result}\nNo successor state was created. Call find_roots, then observe_ui to continue.` }],
@@ -2196,7 +2221,8 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
 		// fresh observation is structurally identical, preserved @e refs remain valid and
 		// the broker epoch is adopted; otherwise the stale restore must not dispatch.
 		const restoredFingerprint = outlineFingerprint(state.currentOutline);
-		const refreshed = await captureCurrentTarget(signal, "auto", AUTO_IMAGE_MAX_DIMENSION);
+		const rebaseKey = state.resourceKey ?? desktopResourceKey(state.currentTarget);
+		const refreshed = (await resourceScheduler.read(rebaseKey, async () => await captureCurrentTarget(signal, "auto", AUTO_IMAGE_MAX_DIMENSION))).value;
 		if (outlineFingerprint(refreshed.outline) !== restoredFingerprint) {
 			throw new Error("State is stale for a restored observation: the target UI structure changed while the session was restored. Call observe_ui again and use its fresh stateId/@e refs.");
 		}
@@ -2804,6 +2830,8 @@ export const executeSystemSurface = makeToolExecutor<{ surface: "notifications" 
 export const executeCuSession = makeToolExecutor<{ action: "status" | "release" | "transfer" | "trace_export" | "takeover" | "release_takeover"; toAgentId?: string; resourceKey?: string; pid?: number }, Record<string, unknown>>("cu_session", createCuSessionTool(desktopDeps));
 
 export function reconstructStateFromBranch(ctx: ExtensionContext): void {
+	const sessionId = typeof ctx.sessionManager?.getSessionId === "function" ? ctx.sessionManager.getSessionId() : undefined;
+	setArtifactSession(sessionId);
 	savedStates.clear();
 	clearStoredOutputs();
 	runtimeState.windowRefs.clear();

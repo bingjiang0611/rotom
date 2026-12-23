@@ -148,17 +148,18 @@ export function renderChanges(changes: OutlineChange[]): string {
 }
 
 /**
- * Structural outline fingerprint.
+ * Outline fingerprint.
  *
- * Ignores volatile per-observation fields (refs, wire refs, geometry, focus and
- * text values) and hashes the tree shape plus role/identity/label/capability
- * fields. A restored state may rebase its broker epoch when the fresh
- * observation has the same fingerprint, because every @e ref still points at
- * the same structural element.
+ * Ignores only volatile presentation/identity fields (refs, wire refs, focus)
+ * and hashes the tree shape, role/identity/label/capability fields, visible
+ * value/text, visibility/truncation flags and element geometry. A restored state
+ * may rebase its broker epoch only when the fresh observation has the same
+ * fingerprint, so changed dialog text, toggled state or moved windows fail safe.
  */
 export function outlineFingerprint(outline: Outline | SerializedOutline): string {
 	const parts: string[] = [];
 	const walk = (node: SerializedOutlineNode | OutlineNode, depth: number): void => {
+		const rect = node.rect;
 		parts.push([
 			depth,
 			node.role ?? "",
@@ -166,10 +167,15 @@ export function outlineFingerprint(outline: Outline | SerializedOutline): string
 			node.identifier ?? "",
 			node.title ?? "",
 			node.description ?? "",
+			node.value ?? "",
+			(Array.isArray(node.text) ? node.text : []).map((item) => item.string).join("\u0003"),
+			rect ? `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)}` : "",
 			(Array.isArray(node.actions) ? node.actions : []).join(","),
 			node.isTextInput ? "text" : "",
 			node.secure ? "secure" : "",
 			node.pictureOnly ? "picture" : "",
+			node.offscreen ? "offscreen" : "",
+			node.truncated ? "truncated" : "",
 		].join("\u0001"));
 		for (const child of node.children ?? []) walk(child, depth + 1);
 		parts.push(`/[${depth}]`);

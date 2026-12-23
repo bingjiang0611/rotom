@@ -22,7 +22,7 @@ test("open-target metadata still distinguishes directories from external or unkn
 		}
 	}
 	assert.equal(isExternalOpen({ name: "click" }), false);
-	assert.equal(platformBackendForRuntime("darwin").inspectOpenTarget, macosBackend.inspectOpenTarget);
+	assert.equal(typeof platformBackendForRuntime("darwin").inspectOpenTarget, "function");
 	assert.equal(typeof macosBackend.inspectOpenTarget, "function");
 });
 

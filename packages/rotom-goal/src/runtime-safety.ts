@@ -255,7 +255,10 @@ export function enforceCheckpointGuardrailOn(
 	if (goal?.status !== "active") return false;
 	const checkpoints = runtime.settings.checkpoints;
 	const windowTurns = goal.checkpointWindowTurns ?? 0;
-	const turnReached = checkpoints.automaticTurns !== null && windowTurns >= checkpoints.automaticTurns;
+	const turnReached =
+		goal.tokenBudget === undefined &&
+		checkpoints.automaticTurns !== null &&
+		windowTurns >= checkpoints.automaticTurns;
 	const windowTokens = Math.max(0, goalBudgetTokens(goal) - (goal.checkpointTokenBaseline ?? 0));
 	const tokenReached =
 		goal.tokenBudget === undefined &&

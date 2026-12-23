@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
 	artifactCacheStats,
@@ -7,6 +10,7 @@ import {
 	externalizeOutline,
 	resolveImageArtifact,
 	resolveOutlineArtifact,
+	setArtifactSession,
 } from "../src/artifacts.ts";
 import type { SerializedOutline, SerializedOutlineNode } from "../src/outline/types.ts";
 
@@ -85,4 +89,52 @@ test("cache is bounded and clears on session end", () => {
 	assert.ok(stats.outlines <= 64, `outline cache size ${stats.outlines}`);
 	clearArtifactCache();
 	assert.deepEqual(artifactCacheStats(), { outlines: 0, outlineBytes: 0, images: 0, imageBytes: 0 });
+});
+
+test("outline artifacts persist to a private bounded disk store across reload and session scope", (t) => {
+	const root = mkdtempSync(path.join(tmpdir(), "cu-artifacts-"));
+	const previous = process.env.ROTOM_CU_ARTIFACT_DIR;
+	process.env.ROTOM_CU_ARTIFACT_DIR = root;
+	t.after(() => {
+		if (previous === undefined) delete process.env.ROTOM_CU_ARTIFACT_DIR;
+		else process.env.ROTOM_CU_ARTIFACT_DIR = previous;
+		rmSync(root, { recursive: true, force: true });
+	});
+	setArtifactSession("session-a");
+	clearArtifactCache();
+	const value = outline({ lookId: "look-disk" });
+	const ref = externalizeOutline(value);
+	clearArtifactCache();
+	assert.deepEqual(resolveOutlineArtifact(ref.ref), value, "memory clear must not wipe disk-backed artifacts");
+
+	const sessionDirs = readdirSync(root);
+	assert.equal(sessionDirs.length, 1);
+	const sessionDir = path.join(root, sessionDirs[0]);
+	assert.equal(statSync(sessionDir).mode & 0o777, 0o700);
+	const file = readdirSync(sessionDir).find((name) => name.endsWith(".json"))!;
+	const filePath = path.join(sessionDir, file);
+	assert.equal(statSync(filePath).mode & 0o777, 0o600);
+
+	setArtifactSession("session-b");
+	assert.equal(resolveOutlineArtifact(ref.ref), undefined, "another session scope cannot resolve it");
+	setArtifactSession("session-a");
+	clearArtifactCache();
+	assert.equal(resolveOutlineArtifact(ref.ref)?.lookId, "look-disk");
+
+	for (let index = 0; index < 70; index += 1) {
+		externalizeOutline(outline({ lookId: `disk-${index}`, root: node({ title: `Node ${index}` }) }));
+	}
+	const files = readdirSync(sessionDir).filter((name) => name.endsWith(".json"));
+	assert.ok(files.length <= 64, `disk outline cache size ${files.length}`);
+
+	// A symlinked artifact file must be refused rather than read through.
+	const outside = path.join(root, "outside.json");
+	writeFileSync(outside, JSON.stringify(outline({ lookId: "outside" })));
+	externalizeOutline(value);
+	const liveFile = path.join(sessionDir, `${ref.digest}.json`);
+	unlinkSync(liveFile);
+	symlinkSync(outside, liveFile);
+	setArtifactSession("session-a");
+	clearArtifactCache();
+	assert.equal(resolveOutlineArtifact(ref.ref), undefined);
 });

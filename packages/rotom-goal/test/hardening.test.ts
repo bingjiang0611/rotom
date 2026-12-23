@@ -7,7 +7,7 @@ import test from "node:test";
 import { GoalCommandController } from "../src/commands.js";
 import { isRetryableGoalInterruption, isTerminalProviderGoalInterruption } from "../src/errors.js";
 import { registerGoalLifecycle } from "../src/lifecycle.js";
-import { createGoal, GoalRuntime, incrementGoal, resetGoalSafetyEpoch } from "../src/runtime.js";
+import { createGoal, GoalRuntime, goalSummary, incrementGoal, resetGoalSafetyEpoch } from "../src/runtime.js";
 import { GoalRunController } from "../src/run-protocol.js";
 import {
 	DEFAULT_GOAL_SETTINGS,
@@ -17,7 +17,11 @@ import {
 } from "../src/settings.js";
 import { GOAL_TOOL_NAMES } from "../src/tool-policy.js";
 import { registerGoalTools } from "../src/tools.js";
-import { loadGoalStateFromSession } from "../src/persistence.js";
+import {
+	createGoalStatePersistenceCursor,
+	loadGoalStateFromSession,
+	shouldPersistGoalState,
+} from "../src/persistence.js";
 
 function fixture(
 	t: any,
@@ -288,4 +292,108 @@ test("terminal provider auth, quota, and circuit-breaker errors pause instead of
 	transient.handlers.get("agent_end")({ messages: [transientError] }, transient.ctx);
 	assert.equal(transient.runtime.activeGoal!.status, "active");
 	assert.equal(transient.runtime.goalRecovery?.kind, "provider_retry");
+});
+
+test("structural persistence signature covers baseline, accounting version, and safety counters", () => {
+	const base = createGoal("Signature objective", undefined, 0);
+	base.usageAccountingVersion = 2;
+	base.emptyResponseCount = 0;
+	base.toolFreeRepeatCount = 0;
+	base.providerRecoveryWaitAttempts = 0;
+	const cursor = createGoalStatePersistenceCursor(base, 1_000);
+	assert.equal(shouldPersistGoalState(base, cursor, 1_001), false);
+	const mutations: Array<(goal: typeof base) => void> = [
+		(goal) => { goal.baselineTokens = 500; },
+		(goal) => { delete goal.usageAccountingVersion; },
+		(goal) => { goal.emptyResponseCount = 1; },
+		(goal) => { goal.toolFreeRepeatCount = 1; },
+		(goal) => { goal.lastToolFreeOutputFingerprint = "abc"; },
+		(goal) => { goal.providerRecoveryWaitAttempts = 1; },
+	];
+	for (const mutate of mutations) {
+		const next = structuredClone(base);
+		mutate(next);
+		assert.equal(shouldPersistGoalState(next, cursor, 1_001), true);
+	}
+});
+
+test("session_before_compact persists even when usage recording is unavailable and session_tree resets tracking", (t) => {
+	const settings = {
+		continuationLimits: { automaticTurns: null },
+		checkpoints: { automaticTurns: null, tokens: null },
+	};
+	const h = fixture(t, { settings });
+	h.runtime.settings = normalizeGoalSettings(settings)!;
+	h.runtime.persistGoal(h.runtime.activeGoal!);
+	h.runtime.beginAgentRun(null, undefined);
+	h.runtime.activeGoal = { ...h.runtime.activeGoal!, tokensUsed: 1_234 };
+	const before = goalStateEntries(h.entries).length;
+	assert.equal(h.runtime.canRecordGoalUsage(), false);
+	h.handlers.get("session_before_compact")({}, h.ctx);
+	const persisted = goalStateEntries(h.entries);
+	assert.equal(persisted.length, before + 1);
+	assert.equal(persisted.at(-1).data.goal.tokensUsed, 1_234);
+
+	h.runtime.persistGoal(h.runtime.activeGoal!);
+	assert.ok(h.runtime.goalStatePersistence);
+	h.handlers.get("session_tree")({}, h.ctx);
+	assert.equal(h.runtime.goalStatePersistence, undefined);
+
+	h.runtime.persistGoal(h.runtime.activeGoal!);
+	assert.ok(h.runtime.goalStatePersistence);
+	h.runtime.activeGoal = { ...h.runtime.activeGoal!, status: "paused" };
+	h.handlers.get("session_compact")({ reason: "manual", willRetry: false }, h.ctx);
+	assert.equal(h.runtime.goalStatePersistence, undefined);
+});
+
+test("retryable errors mentioning 401/403 or transient OAuth refresh stay retryable; usage_limited wins cause", (t) => {
+	for (const errorMessage of [
+		"429 rate limit exceeded, retry after 401 seconds",
+		"503 Service Unavailable (stream 403 reset)",
+		"OAuth credential refresh failed: fetch failed (caused by: ECONNRESET)",
+	]) {
+		const assistant = { role: "assistant", content: [], stopReason: "error", errorMessage };
+		assert.equal(isTerminalProviderGoalInterruption(assistant), false, errorMessage);
+		assert.equal(isRetryableGoalInterruption(assistant), true, errorMessage);
+	}
+	for (const errorMessage of [
+		"HTTP 401 Unauthorized: invalid api key",
+		"status 403 Forbidden",
+		"403 Forbidden",
+		"invalid credentials",
+	]) {
+		const assistant = { role: "assistant", content: [], stopReason: "error", errorMessage };
+		assert.equal(isTerminalProviderGoalInterruption(assistant), true, errorMessage);
+	}
+	const h = fixture(t);
+	const billed = {
+		role: "assistant",
+		content: [],
+		stopReason: "error",
+		errorMessage: "403 Forbidden: insufficient credits / billing",
+	};
+	h.handlers.get("agent_end")({ messages: [billed] }, h.ctx);
+	assert.equal(h.runtime.activeGoal!.status, "usage_limited");
+	assert.notEqual(h.runtime.activeGoal!.stopReason, "provider_terminal");
+});
+
+test("explicit-budget goals skip default turn checkpoints and summary shows token window usage", (t) => {
+	const budgeted = fixture(t, { tokenBudget: 1_000_000 });
+	budgeted.runtime.settings = DEFAULT_GOAL_SETTINGS;
+	for (let turn = 1; turn <= 65; turn++) {
+		addUsage(budgeted, 1_000);
+		assert.equal(automaticTurn(budgeted), false);
+		assert.equal(budgeted.runtime.activeGoal!.status, "active");
+	}
+	assert.equal(budgeted.runtime.activeGoal!.checkpointWindowTurns, 65);
+
+	const tokenPause = fixture(t);
+	tokenPause.runtime.settings = {
+		...DEFAULT_GOAL_SETTINGS,
+		checkpoints: { automaticTurns: null, tokens: 1_000 },
+	};
+	addUsage(tokenPause, 1_500);
+	assert.equal(automaticTurn(tokenPause), true);
+	const summary = goalSummary(tokenPause.runtime.activeGoal!, 60);
+	assert.match(summary, /Soft checkpoint pause: 1 automatic responses and 1\.5k tokens in this window/);
 });

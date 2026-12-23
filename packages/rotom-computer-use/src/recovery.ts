@@ -206,7 +206,10 @@ export function computerUseEvidenceResult<T extends { content: Array<{ type: str
 		if (verificationSource === "target_closed" && check === "verified") {
 			summary += " The target window closed as a verified outcome of the action; a fresh observation is required to continue.";
 		}
-		if (outcome !== "worked" || check === "failed" || check === "preexisting" || check === "unproven" || check === "no_observed_change" || (resultNeedsObservation(result) && !(verificationSource === "target_closed" && check === "verified"))) {
+		if (verificationSource === "target_closed" && check === "observed_change") {
+			summary += " The target window closed after dispatch; closure alone does not prove this action caused it or fulfilled the task.";
+		}
+		if (outcome !== "worked" || check === "failed" || check === "preexisting" || check === "unproven" || check === "no_observed_change" || (verificationSource === "target_closed" && check === "observed_change") || (resultNeedsObservation(result) && !(verificationSource === "target_closed" && check === "verified"))) {
 			summary += " Business effect remains unproven; a failed postcondition is not proof of no effect. Check the successor state or a read-only application side effect before any further write. Do not retry or switch to open/press/click/Enter merely because verification failed; do not activate the app as a workaround.";
 		} else {
 			summary += " This is tool-level evidence, not proof of the full business task.";

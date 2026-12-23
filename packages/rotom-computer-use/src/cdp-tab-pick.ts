@@ -28,7 +28,7 @@ export interface CdpPageTarget {
  */
 export async function pickTab(pages: CdpPageTarget[], windowTitle: string, frame?: WindowFrame): Promise<CdpPageTarget | undefined> {
 	const matches = pages.filter((target) => titlesMatch(target.title, windowTitle));
-	if (matches.length === 0) return pages.length === 1 ? pages[0] : undefined;
+	if (matches.length === 0) return undefined;
 	if (matches.length === 1) return matches[0];
 
 	const wanted = windowTitle.trim().toLowerCase();
@@ -77,4 +77,21 @@ export function titlesMatch(tabTitle: string, windowTitle: string): boolean {
 	const win = windowTitle.trim().toLowerCase();
 	if (!tab || !win) return false;
 	return tab === win || win.startsWith(tab) || tab.startsWith(win);
+}
+/** Pure eligibility decision for the Electron/Chromium CDP observation fast lane. */
+export function shouldUseCdpFastLane(input: {
+	isMinimized: boolean;
+	imageMode: "auto" | "always" | "never";
+	readText: "auto" | "always" | "never";
+	browserUseAllowed: boolean;
+	isChromeFamily: boolean;
+	isElectronOrChromium: boolean;
+}): boolean {
+	return (
+		!input.isMinimized &&
+		input.imageMode !== "always" &&
+		input.readText !== "always" &&
+		input.browserUseAllowed &&
+		(input.isChromeFamily || input.isElectronOrChromium)
+	);
 }
