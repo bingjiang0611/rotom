@@ -32,8 +32,28 @@ function causedByHuman(incident: Incident): boolean {
  * A periodic re-send of an instruction that was already answered counts as noise, not as the agent
  * needing a person. The harvest marks it; everything else still counts.
  */
-function routineRepeat(incident: Incident): boolean {
+export function isRoutineRepeat(incident: Incident): boolean {
 	return incident.kind === "user_repeat" && incident.detail.routine === true;
+}
+
+function isStructuralIntervention(incident: Incident): boolean {
+	return isIntervention(incident.kind) && causedByHuman(incident);
+}
+
+/** Single source of truth for whether an incident adds to the intervention totals. */
+export function countsAsIntervention(incident: Incident): boolean {
+	return isStructuralIntervention(incident) && !isRoutineRepeat(incident);
+}
+
+/** Single source of truth for whether a counted intervention also enters north-star v2. */
+export function countsAsNorthStarV2(incident: Incident): boolean {
+	return countsAsIntervention(incident) && (incident.kind !== "user_interrupt" || incident.detail.triage === "quality");
+}
+
+/** What the incident contributed before the routine-repeat exclusion was applied. */
+export function interventionContributionIgnoringRoutine(incident: Incident): { intervention: boolean; v2: boolean } {
+	const intervention = isStructuralIntervention(incident);
+	return { intervention, v2: intervention && (incident.kind !== "user_interrupt" || incident.detail.triage === "quality") };
 }
 
 export function northStar(incidents: readonly Incident[], intervenedEntries: number): NorthStar {
@@ -45,10 +65,10 @@ export function northStar(incidents: readonly Incident[], intervenedEntries: num
 	const interventionModels: Record<string, number> = {};
 	const v2Models: Record<string, number> = {};
 	for (const incident of incidents) {
-		if (!isIntervention(incident.kind) || !causedByHuman(incident) || routineRepeat(incident)) continue;
+		if (!countsAsIntervention(incident)) continue;
 		const model = typeof incident.detail.model === "string" ? incident.detail.model : "unknown";
 		interventionModels[model] = (interventionModels[model] ?? 0) + 1;
-		if (incident.kind !== "user_interrupt" || incident.detail.triage === "quality") v2Models[model] = (v2Models[model] ?? 0) + 1;
+		if (countsAsNorthStarV2(incident)) v2Models[model] = (v2Models[model] ?? 0) + 1;
 	}
 	const interventions = intervenedEntries + interrupts.length - excluded;
 	// v2 swaps every counted interrupt for the quality ones, so a self-retract stops counting.

@@ -107,6 +107,7 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 	const sessions: SessionSummary[] = [];
 	const incidents: Incident[] = [];
 	const compactions: CompactionObservation[] = [];
+	const pendingCompactions: Array<{ lines: readonly string[]; incidents: Incident[] }> = [];
 	const seenCompactions = new Set<string>();
 	const toolUse: ToolUseObservation[] = [];
 	const seenToolEntries = new Set<string>();
@@ -135,12 +136,17 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 		}
 		sessions.push(result.session);
 		incidents.push(...result.incidents);
-		compactions.push(...analyzeCompactions(lines, result.incidents, seenCompactions));
+		pendingCompactions.push({ lines, incidents: result.incidents });
 		const observed = analyzeToolUse(lines, seenToolEntries);
 		if (observed) toolUse.push(observed);
 	}
 
 	applyRoutineRepeats(sessions, markRoutineRepeats(shared));
+	// Compaction intervention windows read the same marked incidents, so routine repeats
+	// cannot leak into the post-compaction rates either.
+	for (const pending of pendingCompactions) {
+		compactions.push(...analyzeCompactions(pending.lines, pending.incidents, seenCompactions));
+	}
 	const classified = options.classify && shared.turnCandidates ? await classifyTurns(shared.turnCandidates, sessions, options.classify, incidents) : undefined;
 
 	const stamp = now.toISOString().replace(/[:.]/gu, "-");

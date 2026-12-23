@@ -12,6 +12,7 @@ import { clip, comparableText, correctionPattern, correctionPatterns, humanText,
 import { createHarvestShared, type HarvestShared, type RepeatCandidate, type TurnCandidate } from "./harvest-shared.ts";
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
+import { EditRetryTracker, isSchemaValidationError } from "./harvest-edit-retry.ts";
 
 // Re-exported so detectors, reports and tests keep one import surface.
 export { isBareContinue, isCorrection, similarity } from "./harvest-text.ts";
@@ -54,8 +55,6 @@ import type { SessionSummary } from "./session-summary.ts";
 import { SERVED_MODEL } from "./gate-smoke.ts";
 export type { SessionSummary } from "./session-summary.ts";
 
-const READ_TOOLS = new Set(["read", "obs_recall"]);
-const EDIT_TOOLS = new Set(["edit", "write", "multi_edit", "apply_patch"]);
 /** Independent of the run, a paused Goal needs no action; the cause is already an incident. */
 const BENIGN_GOAL_PAUSES = new Set(["explicit_pause", "session_restored", "agent_interruption"]);
 /**
@@ -117,7 +116,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 		const recentUsers: { entry: Entry; text: string }[] = [];
 		const callArgs = new Map<string, { name: string; path?: string; action: string }>();
 		const lastResultByAction = new Map<string, { isError: boolean; streak: number }>();
-		const failedEditPaths = new Map<string, string>(); // path -> entryId of failed edit
+		const editRetries = new EditRetryTracker();
 		let lastGoalPause: string | undefined;
 		// A retrying provider produces one failed request per attempt; that is one incident.
 		let errorRun: { entryId: string; attempts: number; incident?: Incident } | undefined;
@@ -189,7 +188,7 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				recentUsers.push({ entry, text: comparable });
 				if (recentUsers.length > 3) recentUsers.shift();
 				lastResultByAction.clear();
-				failedEditPaths.clear();
+				editRetries.clear();
 				errorRun = undefined;
 				continue;
 			}
@@ -215,16 +214,8 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 					const target = isRecord(block.arguments) && typeof block.arguments.path === "string" ? block.arguments.path : undefined;
 					const command = isRecord(block.arguments) && typeof block.arguments.command === "string" ? block.arguments.command : undefined;
 					callArgs.set(block.id, { name: block.name, path: target, action: `${block.name}\u0000${command ?? target ?? ""}` });
-					if (target && EDIT_TOOLS.has(block.name) && failedEditPaths.has(target)) {
-						add({
-							kind: "edit_retry_without_read",
-							entryId: entry.id,
-							timestamp: entry.timestamp,
-							detail: { tool: block.name, failedAt: failedEditPaths.get(target) ?? "" },
-						});
-						failedEditPaths.delete(target);
-					}
-					if (target && READ_TOOLS.has(block.name)) failedEditPaths.delete(target);
+					const retry = editRetries.onToolCall(block.id, block.name, target, entry);
+					if (retry) add({ kind: "edit_retry_without_read", ...retry });
 				}
 				const errorText = typeof message.errorMessage === "string" ? message.errorMessage : "";
 				if (message.stopReason === "aborted") {
@@ -275,7 +266,10 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				if (isError) toolErrorIds.add(entry.id);
 				// A failed fused follow-up is a command outcome; the mutation itself was applied.
 				const mutationFailed = isError && !resultText.includes(THEN_RUN_FAILED);
-				const call = typeof message.toolCallId === "string" ? callArgs.get(message.toolCallId) : undefined;
+				const schemaValidationError = isError && isSchemaValidationError(resultText);
+				const genuineEditFailure = mutationFailed && !schemaValidationError;
+				const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : undefined;
+				const call = toolCallId ? callArgs.get(toolCallId) : undefined;
 				const action = call?.action ?? toolName;
 				const previous = lastResultByAction.get(action);
 				const streak = mutationFailed ? (previous?.isError ? previous.streak + 1 : 1) : 0;
@@ -289,7 +283,8 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 						...withExcerpt({ error: clip(resultText) }),
 					});
 				}
-				if (mutationFailed && call?.path && EDIT_TOOLS.has(toolName)) failedEditPaths.set(call.path, entry.id);
+				const retry = editRetries.onToolResult(toolCallId, toolName, call?.path, resultText, entry.id, genuineEditFailure);
+				if (retry) add({ kind: "edit_retry_without_read", ...retry });
 			}
 		}
 
