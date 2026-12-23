@@ -7,7 +7,10 @@
 // keeps the AX/CGEvent path, so with the env var unset this module is inert.
 
 import { randomUUID } from "node:crypto";
+import { discoverCdpPorts } from "./cdp-discovery.ts";
 import { cdpSnapshotOutline } from "./cdp-outline.ts";
+
+export { configuredCdpPorts, discoverCdpPorts, parseCdpPortsFromPsOutput, resetCdpDiscoveryCache } from "./cdp-discovery.ts";
 import type { SerializedOutline } from "./outline.ts";
 import { pickTab, tabMatchesFrame, titlesMatch, type CdpPageTarget } from "./cdp-tab-pick.ts";
 
@@ -325,13 +328,11 @@ export function disconnectCdp(): void {
 	connectedTabs.clear();
 	connectingTabs.clear();
 	lastConnectFailureAt = 0;
+	pagePortById.clear();
 }
 
 function cdpEnabled(): boolean {
-	const rawPort = process.env.PI_COMPUTER_USE_CDP_PORT ?? "";
-	if (!/^\d+$/.test(rawPort)) return false;
-	const port = Number(rawPort);
-	return Number.isInteger(port) && port > 0 && port <= 65535 && typeof WebSocket !== "undefined";
+	return discoverCdpPorts().length > 0 && typeof WebSocket !== "undefined";
 }
 
 /**
@@ -386,6 +387,15 @@ export async function listCdpPageContexts(): Promise<CdpPageContext[]> {
 		title: page.title,
 		url: page.url ?? "",
 	}));
+}
+
+/** Snapshot taken over an existing window-matched CDP tab (Electron/Chromium fast lane). */
+export async function cdpSnapshotForWindow(windowTitle: string, frame?: WindowFrame): Promise<CdpPageSnapshot | undefined> {
+	const tab = await cdpTabForWindow(windowTitle, frame);
+	if (!tab) return undefined;
+	const page = (await cdpPages()).find((candidate) => candidate.id === tab.targetId);
+	if (!page?.webSocketDebuggerUrl) return undefined;
+	return await snapshotTab(tab, page, cdpContextId(page.id));
 }
 
 export async function cdpClickForContext(contextId: string, backendNodeId: number): Promise<boolean> {
@@ -449,33 +459,37 @@ export async function cdpSnapshotForContext(contextId: string): Promise<CdpPageS
 
 	const tab = await CdpTab.connect(page.webSocketDebuggerUrl, page.id, page.title);
 	try {
-		const [textValue, scanned] = await Promise.all([
-			tab.evaluate("document.body ? document.body.innerText : ''").catch(() => ""),
-			tab.accessibilityTree().catch(() => undefined),
-		]);
-		// Keep the failure visible: a swallowed error would otherwise look like a page
-		// whose accessibility tree is empty, and a later `until: absent` would report a
-		// condition as gone because the read failed, not because the node left.
-		const scanComplete = Array.isArray(scanned);
-		const nodes = scanComplete ? scanned : [];
-		const snapshotId = randomUUID();
-		const { targets, outline } = cdpSnapshotOutline(snapshotId, nodes);
-		return {
-			contextId,
-			snapshotId,
-			targetId: page.id,
-			title: page.title,
-			url: page.url ?? "",
-			capturedAt: Date.now(),
-			text: typeof textValue === "string" ? textValue : String(textValue ?? ""),
-			targets,
-			outline,
-			scanComplete,
-			diagnostics: { cdp: "connected", targetCount: targets.length },
-		};
+		return await snapshotTab(tab, page, contextId);
 	} finally {
 		tab.close();
 	}
+}
+
+async function snapshotTab(tab: CdpTab, page: CdpPageTarget, contextId: string): Promise<CdpPageSnapshot> {
+	const [textValue, scanned] = await Promise.all([
+		tab.evaluate("document.body ? document.body.innerText : ''").catch(() => ""),
+		tab.accessibilityTree().catch(() => undefined),
+	]);
+	// Keep the failure visible: a swallowed error would otherwise look like a page
+	// whose accessibility tree is empty, and a later `until: absent` would report a
+	// condition as gone because the read failed, not because the node left.
+	const scanComplete = Array.isArray(scanned);
+	const nodes = scanComplete ? scanned : [];
+	const snapshotId = randomUUID();
+	const { targets, outline } = cdpSnapshotOutline(snapshotId, nodes);
+	return {
+		contextId,
+		snapshotId,
+		targetId: page.id,
+		title: page.title,
+		url: page.url ?? "",
+		capturedAt: Date.now(),
+		text: typeof textValue === "string" ? textValue : String(textValue ?? ""),
+		targets,
+		outline,
+		scanComplete,
+		diagnostics: { cdp: "connected", targetCount: targets.length },
+	};
 }
 
 async function withCdpContextTab<T>(contextId: string, run: (tab: CdpTab) => Promise<T>): Promise<T | undefined> {
@@ -496,14 +510,28 @@ async function cdpPageForContext(contextId: string): Promise<CdpPageTarget | und
 	return pages.find((candidate) => candidate.id === targetId);
 }
 
+const pagePortById = new Map<string, string>();
+
 async function cdpPages(): Promise<CdpPageTarget[]> {
 	if (!cdpEnabled()) return [];
-	const port = process.env.PI_COMPUTER_USE_CDP_PORT;
-	const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2_000) });
-	const targets = (await response.json()) as CdpPageTarget[];
-	return targets.filter((target) =>
-		target.type === "page" && target.webSocketDebuggerUrl && isLocalDebuggerWebSocket(target.webSocketDebuggerUrl, port),
-	);
+	const ports = discoverCdpPorts();
+	const pages: CdpPageTarget[] = [];
+	await Promise.all(ports.map(async (port) => {
+		try {
+			const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(750) });
+			if (!response.ok) return;
+			const targets = (await response.json()) as CdpPageTarget[];
+			if (!Array.isArray(targets)) return;
+			for (const target of targets) {
+				if (target.type !== "page" || !target.webSocketDebuggerUrl || !isLocalDebuggerWebSocket(target.webSocketDebuggerUrl, port)) continue;
+				pagePortById.set(target.id, port);
+				pages.push(target);
+			}
+		} catch {
+			// Port closed or no debugger endpoint; try the remaining ports.
+		}
+	}));
+	return pages;
 }
 
 function cdpContextId(targetId: string): string {

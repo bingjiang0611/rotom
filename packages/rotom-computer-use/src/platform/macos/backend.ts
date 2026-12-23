@@ -125,6 +125,9 @@ export const macosBackend: Pick<ComputerUsePlatformBackend, "listApps" | "listRo
 	},
 
 	async observe(request: PlatformObserveRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<LookResponse> {
+		// Always send an explicit boolean: semantic mode must tell the helper to skip
+		// ScreenCaptureKit capture and image encoding, not rely on an omitted default.
+		const includeImage = request.includeImage !== false;
 		return parseLookResponse(await macosHelper.command("look", {
 			baseLookId: request.baseLookId,
 			windowId: request.target.windowId,
@@ -132,7 +135,7 @@ export const macosBackend: Pick<ComputerUsePlatformBackend, "listApps" | "listRo
 			maxDimension: request.maxDimension,
 			readText: request.readText,
 			scopeRef: request.scopeRef,
-			includeImage: request.includeImage,
+			includeImage,
 		}, options));
 	},
 

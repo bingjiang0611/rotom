@@ -4,7 +4,8 @@ import type { ActionIntent } from "./broker/protocol.ts";
 export interface StoredState<T> {
 	stateId: string;
 	resourceKey: string;
-	epoch: number;
+	/** Undefined for state restored across processes until synced from the broker. */
+	epoch?: number;
 	value: T;
 }
 
@@ -31,7 +32,7 @@ export class StateStore<T> {
 		this.limit = limit;
 	}
 
-	create(resourceKey: string, epoch: number, value: T): StoredState<T> {
+	create(resourceKey: string, epoch: number | undefined, value: T): StoredState<T> {
 		const record = { stateId: randomUUID(), resourceKey, epoch, value };
 		this.set(record);
 		return record;
