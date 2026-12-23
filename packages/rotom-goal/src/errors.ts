@@ -27,8 +27,21 @@ const USAGE_LIMIT_GOAL_ERROR_PATTERNS = [
 	/insufficient[_\s-]*(?:quota|credits?)|out of credits|out of budget|available balance|payment required/i,
 	/(?:credit|balance).{0,32}(?:low|exhausted|depleted)|billing/i,
 ] as const;
-const NON_RETRYABLE_GOAL_ERROR_RE =
-	/multi-auth rotation failed|credentials tried|unauthori[sz]ed|invalid api key|authentication\s+(?:failed|required)|authori[sz]ation\s+(?:failed|required|denied)|forbidden|missing\s+(?:api\s+)?key|api[_\s-]*key.{0,24}(?:invalid|missing|expired|revoked)|credential|no available (?:auth|credential)|auth(?:entication)?[_\s-]*failed|token[_\s-]*(?:expired|invalid|revoked)|permission denied|\b(?:401|403)\b|circuit[_\s-]*breaker|circuit\s+(?:is\s+)?open|breaker\s+(?:is\s+)?open/i;
+const TERMINAL_PROVIDER_GOAL_ERROR_PATTERNS = [
+	/circuit[_\s-]*breaker|circuit\s+(?:is\s+)?open|breaker\s+(?:is\s+)?open/i,
+	/multi-auth rotation failed|credentials tried/i,
+	/unauthori[sz]ed|forbidden/i,
+	/authentication\s+(?:failed|required)|authori[sz]ation\s+(?:failed|required|denied)/i,
+	/invalid\s+(?:api\s+)?key|missing\s+(?:api\s+)?key|api[_\s-]*key.{0,24}(?:invalid|missing|expired|revoked)/i,
+	/(?:invalid|expired|revoked|rejected|missing)\s+(?:oauth\s+|api\s+|provider\s+|saved\s+)?credentials?\b|credentials?\s+(?:are\s+)?(?:invalid|expired|revoked|rejected|missing)\b/i,
+	/no available (?:auth|credential)|auth(?:entication)?[_\s-]*failed|token[_\s-]*(?:expired|invalid|revoked)|permission denied/i,
+	/(?:http|status|code|error)\s*[:=]?\s*(?:401|403)\b|\b(?:401|403)\s+(?:unauthorized|forbidden)\b/i,
+] as const;
+const TERMINAL_PROVIDER_GOAL_ERROR_RE = new RegExp(
+	TERMINAL_PROVIDER_GOAL_ERROR_PATTERNS.map((pattern) => pattern.source).join("|"),
+	"i",
+);
+const NON_RETRYABLE_GOAL_ERROR_RE = TERMINAL_PROVIDER_GOAL_ERROR_RE;
 const RETRYABLE_GOAL_ERROR_PATTERNS = [
 	/overloaded|rate.?limit|too many requests|\b(?:429|500|502|503|504)\b|service.?unavailable|server.?error|internal.?error/i,
 	/provider.?returned.?error|you can retry your request|try your request again|please retry your request/i,
@@ -36,6 +49,21 @@ const RETRYABLE_GOAL_ERROR_PATTERNS = [
 	/timed? out|timeout|terminated|websocket.?(?:closed|error)|ended without|stream ended before message_stop|http2 request did not get a response|retry delay/i,
 	/context[_\s-]*length[_\s-]*exceeded|input exceeds the context window/i,
 ] as const;
+
+/** A transient OAuth refresh failure is retryable even if the message mentions credentials. */
+function isTransientCredentialRefresh(message: string): boolean {
+	if (!/oauth|credential|refresh/i.test(message)) return false;
+	return /fetch failed|econnreset|econnrefused|etimedout|enotfound|timed? out|timeout|network|socket hang up|reset before headers|other side closed|aborted|terminated/i.test(message);
+}
+
+function matchesTerminalProviderError(message: string): boolean {
+	if (isTransientCredentialRefresh(message)) return false;
+	return TERMINAL_PROVIDER_GOAL_ERROR_RE.test(message);
+}
+
+export function isNonRetryableGoalError(message: string): boolean {
+	return matchesTerminalProviderError(message);
+}
 
 export function safeTerminalText(value: string) {
 	return [...stripTerminalSequences(value)]
@@ -87,7 +115,7 @@ export function isRetryableGoalInterruption(assistant: AssistantMessageLike) {
 	if (
 		isUsageLimitedGoalInterruption(assistant) ||
 		isTerminalProviderGoalInterruption(assistant) ||
-		NON_RETRYABLE_GOAL_ERROR_RE.test(assistant.errorMessage)
+		isNonRetryableGoalError(assistant.errorMessage)
 	) {
 		return false;
 	}
@@ -107,9 +135,7 @@ export function isTerminalProviderGoalInterruption(assistant: AssistantMessageLi
 	if (assistant.stopReason !== "error" || typeof assistant.errorMessage !== "string") {
 		return false;
 	}
-	return /circuit[_\s-]*breaker|circuit\s+(?:is\s+)?open|breaker\s+(?:is\s+)?open|multi-auth rotation failed|credentials tried|unauthori[sz]ed|authentication\s+(?:failed|required)|authori[sz]ation\s+(?:failed|required|denied)|forbidden|invalid\s+(?:api\s+)?key|missing\s+(?:api\s+)?key|api[_\s-]*key.{0,24}(?:invalid|missing|expired|revoked)|credential|no available (?:auth|credential)|auth(?:entication)?[_\s-]*failed|token[_\s-]*(?:expired|invalid|revoked)|permission denied|\b(?:401|403)\b/i.test(
-		assistant.errorMessage,
-	);
+	return matchesTerminalProviderError(assistant.errorMessage);
 }
 
 export function findFinalAssistantMessage(messages: unknown[]): AssistantMessageLike | undefined {

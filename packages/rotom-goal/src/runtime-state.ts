@@ -316,8 +316,12 @@ export function goalSummary(
 				`Safety pause: automatic-work limit reached (${goal.automaticModelTurns} of ${automaticTurnLimit ?? "Unlimited"} responses). Progress is saved; open /goal to review and continue.`,
 			);
 		} else if (goal.safetyPauseCause === "checkpoint") {
+			const windowTokens = Math.max(
+				0,
+				goalBudgetTokens(goal) - (goal.checkpointTokenBaseline ?? 0),
+			);
 			summary.push(
-				`Soft checkpoint pause: ${goal.checkpointWindowTurns ?? 0} automatic responses in this window. Progress is saved; /goal resume continues with a fresh window, /goal edit <objective> adjusts, and /goal pause or /goal clear stops.`,
+				`Soft checkpoint pause: ${goal.checkpointWindowTurns ?? 0} automatic responses and ${formatTokenCount(windowTokens)} tokens in this window. Progress is saved; /goal resume continues with a fresh window, /goal edit <objective> adjusts, and /goal pause or /goal clear stops.`,
 			);
 		} else {
 			summary.push(

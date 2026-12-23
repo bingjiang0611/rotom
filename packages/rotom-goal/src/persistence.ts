@@ -277,6 +277,8 @@ export function goalStructuralSignature(goal: ActiveGoal): string {
 		status: goal.status,
 		startedAt: goal.startedAt,
 		tokenBudget: goal.tokenBudget,
+		baselineTokens: goal.baselineTokens,
+		usageAccountingVersion: goal.usageAccountingVersion,
 		safetyPauseCause: goal.safetyPauseCause,
 		stopReason: goal.stopReason,
 		waiting: goal.waiting,
@@ -285,6 +287,10 @@ export function goalStructuralSignature(goal: ActiveGoal): string {
 		lastContinuationAction: goal.lastContinuationAction,
 		safetyResetPending: goal.safetyResetPending,
 		noProgressWarningIssued: goal.noProgressWarningIssued,
+		emptyResponseCount: goal.emptyResponseCount,
+		toolFreeRepeatCount: goal.toolFreeRepeatCount,
+		lastToolFreeOutputFingerprint: goal.lastToolFreeOutputFingerprint,
+		providerRecoveryWaitAttempts: goal.providerRecoveryWaitAttempts,
 	});
 }
 
@@ -295,10 +301,6 @@ export function goalCounterSignature(goal: ActiveGoal): string {
 		timeUsedSeconds: goal.timeUsedSeconds,
 		iteration: goal.iteration,
 		automaticModelTurns: goal.automaticModelTurns,
-		toolFreeRepeatCount: goal.toolFreeRepeatCount,
-		lastToolFreeOutputFingerprint: goal.lastToolFreeOutputFingerprint,
-		emptyResponseCount: goal.emptyResponseCount,
-		providerRecoveryWaitAttempts: goal.providerRecoveryWaitAttempts,
 		checkpointWindowTurns: goal.checkpointWindowTurns,
 		checkpointTokenBaseline: goal.checkpointTokenBaseline,
 	});

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -172,4 +172,31 @@ test("trace params keep only allowlisted fields, never tool payload text", async
 	const parsed = JSON.parse(redacted) as Record<string, any>;
 	assert.equal(typeof parsed.url.sha256, "string");
 	assert.equal(parsed.url.length, [...sentinels.url].length);
+});
+
+test("record re-checks the trace file for symlinks and recovers after the session directory vanishes", () => {
+	const root = tempRoot();
+	const outside = path.join(root, "outside.txt");
+	writeFileSync(outside, "not-a-trace\n");
+	const recorder = TraceRecorder.create({ sessionId: "s", agentId: "a", root, enabled: true })!;
+	try {
+		recorder.record({ tool: "observe_ui", status: "ok" });
+		assert.equal(recorder.stats.writes, 1);
+		unlinkSync(recorder.filePath);
+		symlinkSync(outside, recorder.filePath);
+		recorder.record({ tool: "observe_ui", status: "ok" });
+		assert.equal(recorder.stats.failures, 1);
+		assert.equal(readFileSync(outside, "utf8"), "not-a-trace\n");
+		unlinkSync(recorder.filePath);
+		recorder.record({ tool: "act_ui", status: "ok" });
+		assert.equal(recorder.stats.writes, 2);
+
+		rmSync(recorder.sessionDir, { recursive: true, force: true });
+		recorder.record({ tool: "act_ui", status: "ok" });
+		assert.equal(recorder.stats.writes, 3);
+		assert.equal(existsSync(recorder.filePath), true);
+	} finally {
+		recorder.close();
+		rmSync(root, { recursive: true, force: true });
+	}
 });

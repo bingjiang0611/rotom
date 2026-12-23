@@ -20,8 +20,8 @@
  * drops background input. Nothing here claims live macOS verification; the
  * lifecycle, discovery, fallback and restore behavior is covered by L1 tests.
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { access, constants as fsConstants } from "node:fs/promises";
+import { CuaDriverEmbeddedClient, type CuaDriverRequestOptions } from "./cua-driver-client.ts";
 import path from "node:path";
 import { toBoolean, toFiniteNumber, toOptionalString } from "../coerce.ts";
 import { parseLookResponse, type LookResponse } from "../../outline.ts";
@@ -37,17 +37,25 @@ import type {
 	PlatformRootQuery,
 } from "../types.ts";
 
+export {
+	CUA_DRIVER_SERVE_ARGS,
+	CuaDriverEmbeddedClient,
+	CuaDriverRpcError,
+	type CuaDriverChildLike,
+	type CuaDriverClientOptions,
+	type CuaDriverRequestOptions,
+} from "./cua-driver-client.ts";
+
 export const CUA_DRIVER_ENV = "PI_COMPUTER_USE_BACKEND";
 export const CUA_DRIVER_BINARY_ENV = "PI_COMPUTER_USE_CUA_DRIVER";
-export const CUA_DRIVER_SERVE_ARGS = ["serve", "--embedded", "--no-permissions-gate", "--no-overlay"] as const;
 
 export type MacosBackendKind = "auto" | "cua-driver" | "helper";
 
 export function requestedMacosBackend(env: NodeJS.ProcessEnv = process.env): MacosBackendKind {
-	const value = (env[CUA_DRIVER_ENV] ?? "auto").trim().toLowerCase();
+	const value = (env[CUA_DRIVER_ENV] ?? "helper").trim().toLowerCase();
 	if (value === "cua-driver" || value === "cua_driver" || value === "cuadriver") return "cua-driver";
-	if (value === "helper" || value === "swift") return "helper";
-	return "auto";
+	if (value === "auto") return "auto";
+	return "helper";
 }
 
 export type ExecutableProbe = (candidate: string) => Promise<boolean>;
@@ -100,166 +108,15 @@ export async function selectMacosBackendKind(
 	if (requested === "helper") return { kind: "helper", reason: "configured_helper" };
 	const binaryPath = await findCuaDriverBinary(env, isExecutable);
 	if (requested === "cua-driver") {
-		if (!binaryPath) return { kind: "helper", reason: "cua_driver_missing" };
+		if (!binaryPath) {
+			throw new Error(
+				"PI_COMPUTER_USE_BACKEND=cua-driver was explicitly requested, but no cua-driver executable was found. Set PI_COMPUTER_USE_CUA_DRIVER or add cua-driver to PATH.",
+			);
+		}
 		return { kind: "cua-driver", binaryPath, reason: "configured_cua_driver" };
 	}
 	if (binaryPath) return { kind: "cua-driver", binaryPath, reason: "auto_detected" };
 	return { kind: "helper", reason: "auto_helper_fallback" };
-}
-
-/** Minimal child-process surface needed for the embedded RPC client. */
-export interface CuaDriverChildLike {
-	stdout: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown; setEncoding?(encoding: BufferEncoding): unknown } | null;
-	stderr?: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown } | null;
-	stdin: { write(chunk: string): unknown; end?(): unknown } | null;
-	on(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
-	on(event: "error", listener: (error: Error) => void): unknown;
-	kill(signal?: NodeJS.Signals | number): unknown;
-}
-
-export interface CuaDriverClientOptions {
-	binaryPath: string;
-	spawnImpl?: (command: string, args: readonly string[], options: { stdio: ["pipe", "pipe", "pipe"] }) => CuaDriverChildLike;
-	requestTimeoutMs?: number;
-}
-
-interface PendingRequest {
-	resolve: (value: unknown) => void;
-	reject: (error: Error) => void;
-	timer: ReturnType<typeof setTimeout>;
-}
-
-export class CuaDriverRpcError extends Error {
-	readonly code?: string;
-	constructor(message: string, code?: string) {
-		super(message);
-		this.name = "CuaDriverRpcError";
-		this.code = code;
-	}
-}
-
-/** Embedded `cua-driver serve` client with bounded request timeouts. */
-export class CuaDriverEmbeddedClient {
-	private readonly binaryPath: string;
-	private readonly spawnImpl: (command: string, args: readonly string[], options: { stdio: ["pipe", "pipe", "pipe"] }) => CuaDriverChildLike;
-	private readonly requestTimeoutMs: number;
-	private child: CuaDriverChildLike | undefined;
-	private nextId = 1;
-	private buffer = "";
-	private readonly pending = new Map<number, PendingRequest>();
-	private closed = false;
-	private exitError: Error | undefined;
-
-	constructor(options: CuaDriverClientOptions) {
-		this.binaryPath = options.binaryPath;
-		this.spawnImpl = options.spawnImpl ?? ((command, args, options) => spawn(command, [...args], options) as unknown as CuaDriverChildLike);
-		this.requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
-	}
-
-	get pid(): number | undefined {
-		const pid = (this.child as unknown as { pid?: unknown })?.pid;
-		return typeof pid === "number" ? pid : undefined;
-	}
-
-	get running(): boolean {
-		return Boolean(this.child) && !this.closed;
-	}
-
-	async start(): Promise<void> {
-		if (this.child) return;
-		this.closed = false;
-		this.exitError = undefined;
-		const child = this.spawnImpl(this.binaryPath, CUA_DRIVER_SERVE_ARGS, { stdio: ["pipe", "pipe", "pipe"] });
-		this.child = child;
-		child.stdout?.setEncoding?.("utf8");
-		child.stdout?.on("data", (chunk) => this.onData(String(chunk)));
-		child.stderr?.on("data", () => undefined);
-		child.on("error", (error) => this.failAll(error));
-		child.on("exit", (code, signal) => {
-			const error = new Error(`cua-driver embedded server exited (${code ?? signal ?? "unknown"})`);
-			this.exitError = error;
-			this.child = undefined;
-			this.failAll(error);
-		});
-	}
-
-	async request<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-		if (!this.child || this.closed) throw new CuaDriverRpcError("cua-driver embedded server is not running");
-		if (this.exitError) throw this.exitError;
-		const id = this.nextId++;
-		const line = `${JSON.stringify({ id, method, params })}\n`;
-		return await new Promise<T>((resolve, reject) => {
-			const timer = setTimeout(() => {
-				this.pending.delete(id);
-				reject(new CuaDriverRpcError(`cua-driver request '${method}' timed out after ${this.requestTimeoutMs}ms`, "timeout"));
-			}, this.requestTimeoutMs);
-			this.pending.set(id, { resolve: (value) => resolve(value as T), reject, timer });
-			try {
-				this.child?.stdin?.write(line);
-			} catch (error) {
-				clearTimeout(timer);
-				this.pending.delete(id);
-				reject(error instanceof Error ? error : new Error(String(error)));
-			}
-		});
-	}
-
-	async close(): Promise<void> {
-		if (this.closed && !this.child) return;
-		this.closed = true;
-		const child = this.child;
-		this.child = undefined;
-		this.failAll(new CuaDriverRpcError("cua-driver embedded server closed", "closed"));
-		try {
-			child?.stdin?.end?.();
-		} catch {
-			// already closed
-		}
-		try {
-			child?.kill("SIGTERM");
-		} catch {
-			// already gone
-		}
-	}
-
-	private onData(chunk: string): void {
-		this.buffer += chunk;
-		for (;;) {
-			const newline = this.buffer.indexOf("\n");
-			if (newline < 0) break;
-			const line = this.buffer.slice(0, newline).trim();
-			this.buffer = this.buffer.slice(newline + 1);
-			if (!line) continue;
-			this.onLine(line);
-		}
-	}
-
-	private onLine(line: string): void {
-		let message: any;
-		try {
-			message = JSON.parse(line);
-		} catch {
-			return;
-		}
-		if (typeof message?.id !== "number") return;
-		const pending = this.pending.get(message.id);
-		if (!pending) return;
-		this.pending.delete(message.id);
-		clearTimeout(pending.timer);
-		if (message.error) {
-			pending.reject(new CuaDriverRpcError(String(message.error.message ?? "cua-driver error"), typeof message.error.code === "string" ? message.error.code : "rpc_error"));
-		} else {
-			pending.resolve(message.result);
-		}
-	}
-
-	private failAll(error: Error): void {
-		for (const pending of this.pending.values()) {
-			clearTimeout(pending.timer);
-			pending.reject(error);
-		}
-		this.pending.clear();
-	}
 }
 
 export interface ForegroundSnapshot {
@@ -309,7 +166,7 @@ export async function deliverWithTwoTierFallback(request: PlatformActRequest, de
 		...request,
 		params: { ...(request.params as Record<string, unknown>), delivery_mode: mode, ...extra },
 	} as unknown as PlatformActRequest);
-	const canEscalate = request.policy !== "foreground";
+	const canEscalate = request.policy === "default";
 	let first: HelperActResult | undefined;
 	let firstError: unknown;
 	try {
@@ -414,27 +271,57 @@ export interface CuaDriverBackend {
 }
 
 export function createCuaDriverBackend(client: CuaDriverEmbeddedClient): CuaDriverBackend {
-	const requestDelivery = async (request: PlatformActRequest): Promise<HelperActResult> =>
-		await client.request<HelperActResult>("act", { ...request, delivery_mode: "background" });
-	const snapshot = async (): Promise<ForegroundSnapshot> => {
-		const frontmost = await client.request<PlatformFrontmostResult>("getFrontmost", {}).catch(() => undefined);
-		const clipboard = await client.request<PlatformClipboardSnapshot>("clipboardSnapshot", {}).catch(() => undefined);
+	const requestDelivery = async (request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> => {
+		const params = request.params as Record<string, unknown>;
+		const deliveryMode = typeof params.delivery_mode === "string"
+			? params.delivery_mode
+			: typeof (request as unknown as { delivery_mode?: unknown }).delivery_mode === "string"
+				? String((request as unknown as { delivery_mode: string }).delivery_mode)
+				: "background";
+		return await client.request<HelperActResult>("act", { ...request, delivery_mode: deliveryMode }, options);
+	};
+	const snapshot = async (options?: CuaDriverRequestOptions): Promise<ForegroundSnapshot> => {
+		const frontmost = await client.request<PlatformFrontmostResult>("getFrontmost", {}, options).catch(() => undefined);
+		const clipboard = await client.request<PlatformClipboardSnapshot>("clipboardSnapshot", {}, options).catch(() => undefined);
 		return { frontmost, clipboard };
 	};
-	const restore = async (value: ForegroundSnapshot): Promise<void> => {
-		if (value.clipboard) await client.request("clipboardRestore", { items: value.clipboard.items });
+	const restore = async (value: ForegroundSnapshot, options?: CuaDriverRequestOptions): Promise<void> => {
+		const errors: string[] = [];
+		if (value.clipboard) {
+			try {
+				await client.request("clipboardRestore", {
+					items: value.clipboard.items,
+					changeCount: value.clipboard.changeCount,
+				}, options);
+			} catch (error) {
+				errors.push(`clipboardRestore failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		}
 		if (value.frontmost) {
-			await client.request("restoreFrontmost", {
-				pid: value.frontmost.pid,
-				...(value.frontmost.bundleId ? { bundleId: value.frontmost.bundleId } : {}),
-			});
+			try {
+				await client.request("restoreFrontmost", {
+					pid: value.frontmost.pid,
+					...(value.frontmost.bundleId ? { bundleId: value.frontmost.bundleId } : {}),
+				}, options);
+			} catch (error) {
+				errors.push(`restoreFrontmost failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
 		}
+		if (errors.length > 0) throw new Error(errors.join("; "));
 	};
-	const deliver = async (request: PlatformActRequest): Promise<HelperActResult> => {
+	const deliver = async (request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> => {
 		if (request.policy === "foreground") {
-			return await client.request<HelperActResult>("act", { ...request, delivery_mode: "foreground" });
+			return await client.request<HelperActResult>("act", { ...request, delivery_mode: "foreground" }, options);
 		}
-		const delivered = await deliverWithTwoTierFallback(request, { act: requestDelivery, snapshot, restore });
+		if (request.policy !== "default") {
+			// ax_only / background / background_text never move focus or escalate.
+			return await requestDelivery(request, options);
+		}
+		const delivered = await deliverWithTwoTierFallback(request, {
+			act: (tiered) => requestDelivery(tiered, options),
+			snapshot: () => snapshot(options),
+			restore: (value) => restore(value, options),
+		});
 		return delivered.result;
 	};
 	return {
@@ -442,17 +329,17 @@ export function createCuaDriverBackend(client: CuaDriverEmbeddedClient): CuaDriv
 		async shutdown(): Promise<void> {
 			await client.close();
 		},
-		async listApps(_signal?: AbortSignal): Promise<PlatformApp[]> {
-			return parseApps(await client.request("listApps", {}));
+		async listApps(signal?: AbortSignal): Promise<PlatformApp[]> {
+			return parseApps(await client.request("listApps", {}, { signal }));
 		},
-		async listRoots(query: PlatformRootQuery, _signal?: AbortSignal): Promise<PlatformRoot[]> {
+		async listRoots(query: PlatformRootQuery, signal?: AbortSignal): Promise<PlatformRoot[]> {
 			return parseRoots(await client.request("listRoots", {
 				...(Number.isFinite(query.pid) ? { pid: Math.trunc(query.pid!) } : {}),
 				...(query.title?.trim() ? { title: query.title.trim() } : {}),
-			}));
+			}, { signal }));
 		},
-		async getFrontmost(_signal?: AbortSignal): Promise<PlatformFrontmostResult> {
-			const result = await client.request<any>("getFrontmost", {});
+		async getFrontmost(signal?: AbortSignal): Promise<PlatformFrontmostResult> {
+			const result = await client.request<any>("getFrontmost", {}, { signal });
 			const pid = Math.trunc(toFiniteNumber(result?.pid, NaN));
 			if (!Number.isFinite(pid) || pid <= 0) throw new Error("No frontmost app was available for screenshot targeting.");
 			return {
@@ -463,7 +350,7 @@ export function createCuaDriverBackend(client: CuaDriverEmbeddedClient): CuaDriv
 				windowId: Number.isFinite(result?.windowId) ? Math.trunc(result.windowId) : undefined,
 			};
 		},
-		async observe(request: PlatformObserveRequest, _options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<LookResponse> {
+		async observe(request: PlatformObserveRequest, options?: CuaDriverRequestOptions): Promise<LookResponse> {
 			const includeImage = request.includeImage !== false;
 			return parseLookResponse(await client.request("look", {
 				baseLookId: request.baseLookId,
@@ -473,14 +360,14 @@ export function createCuaDriverBackend(client: CuaDriverEmbeddedClient): CuaDriv
 				readText: request.readText,
 				scopeRef: request.scopeRef,
 				includeImage,
-			}));
+			}, options));
 		},
-		async act(request: PlatformActRequest, _options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<HelperActResult> {
-			return await deliver(request);
+		async act(request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> {
+			return await deliver(request, options);
 		},
-		async actBatch(requests: PlatformActRequest[], _options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<HelperActResult> {
+		async actBatch(requests: PlatformActRequest[], options?: CuaDriverRequestOptions): Promise<HelperActResult> {
 			const results: HelperActResult[] = [];
-			for (const request of requests) results.push(await deliver(request));
+			for (const request of requests) results.push(await deliver(request, options));
 			const failed = results.find((result) => result.outcome !== "worked");
 			return failed ?? {
 				outcome: "worked",

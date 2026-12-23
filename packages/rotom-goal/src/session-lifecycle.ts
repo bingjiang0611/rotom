@@ -185,14 +185,21 @@ export function registerGoalSessionLifecycle(
 		if (runtime.activeGoal?.status !== "active" || !runtime.ownsWorkflow(runtime.activeGoal)) {
 			return;
 		}
-		if (!runtime.recordGoalUsage(runtime.activeGoal, ctx)) return;
-		runtime.cancelContinuationWork();
+		const usageRecorded = runtime.recordGoalUsage(runtime.activeGoal, ctx);
 		runtime.persistGoal(runtime.activeGoal, true);
+		if (!usageRecorded) return;
+		runtime.cancelContinuationWork();
 		runtime.updateStatus(ctx, runtime.activeGoal);
 		if (runtime.limitActiveGoalForBudget(ctx, false)) return { cancel: true as const };
 	});
 
+	pi.on("session_tree", (_event, ctx) => {
+		runtime.resetGoalPersistenceTracking();
+		if (runtime.activeGoal) runtime.updateStatus(ctx, runtime.activeGoal);
+	});
+
 	pi.on("session_compact", async (_event, ctx) => {
+		runtime.resetGoalPersistenceTracking();
 		if (runtime.activeGoal?.status !== "active" || !runtime.ownsWorkflow(runtime.activeGoal)) {
 			runtime.clearGoalRecovery();
 			return;

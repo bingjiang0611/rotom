@@ -406,17 +406,14 @@ export function registerGoalLifecycle(
 				return;
 			}
 			runtime.clearGoalRecoveryForGoal(goalId);
+			const usageLimited = isUsageLimitedGoalInterruption(finalAssistant);
 			const terminalProvider = isTerminalProviderGoalInterruption(finalAssistant);
 			stopGoalAfterAgentEnd(
 				ctx,
 				runtime.activeGoal,
 				finalAssistant,
-				isUsageLimitedGoalInterruption(finalAssistant)
-					? "usage_limited"
-					: terminalProvider
-						? "paused"
-						: "blocked",
-				terminalProvider ? "provider_terminal" : undefined,
+				usageLimited ? "usage_limited" : terminalProvider ? "paused" : "blocked",
+				!usageLimited && terminalProvider ? "provider_terminal" : undefined,
 			);
 			return;
 		}
