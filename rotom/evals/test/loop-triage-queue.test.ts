@@ -35,6 +35,7 @@ function analyzeAll(sessions: { id: string; lines: Line[] }[]) {
 	applyRoutineRepeats(
 		analyzed.map((one) => one.session),
 		markRoutineRepeats(shared),
+		analyzed.flatMap((one) => one.incidents),
 	);
 	return analyzed;
 }

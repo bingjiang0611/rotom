@@ -32,7 +32,15 @@ const terminalCases = [
   ['auth code', { error: { code: 'invalid_api_key', message: 'PRIVATE_BODY' } }, 'upstream_error_frame_auth'],
   ['auth wording', { error: { message: 'Unauthorized PRIVATE_BODY' } }, 'upstream_error_frame_auth'],
   ['permission wording', { error: { message: 'permission denied PRIVATE_BODY' } }, 'upstream_error_frame_permission'],
+  ['boolean error with quota message', { error: true, message: 'insufficient_quota PRIVATE_BODY' }, 'upstream_error_frame_quota'],
+  ['boolean error with auth message', { error: true, message: 'invalid_api_key PRIVATE_BODY' }, 'upstream_error_frame_auth'],
 ];
+
+test('"no suitable services" alone is not classified as terminal quota', async () => {
+  const { error, diagnostics } = await failure(frame({ error: { message: '[There are no suitable services.] PRIVATE_BODY' } }));
+  assert.equal(error.code, 'upstream_error_frame');
+  assert.equal(diagnostics.at(-1).terminalCode, 'upstream_error_frame');
+});
 
 for (const [label, payload, expected] of terminalCases) {
   test(`terminal error frame: ${label} -> ${expected}`, async () => {
@@ -48,6 +56,7 @@ for (const [label, payload] of [
   ['unspecified error frame', { error: { message: 'PRIVATE_BODY' } }],
   ['transient 503 frame', { code: 503, error: { message: 'PRIVATE_BODY downstream unavailable' } }],
   ['transient 500 frame', { code: 500, error: { message: 'PRIVATE_BODY internal_error' } }],
+  ['boolean error with unspecified message', { error: true, message: 'PRIVATE_BODY' }],
 ]) {
   test(`transient/unspecified error frame stays retryable: ${label}`, async () => {
     const { error, diagnostics } = await failure(frame(payload));

@@ -86,3 +86,30 @@ export function parseFrame(lines, onDiagnostic, allowLegacyEnvelope) {
   try { void Promise.resolve(onDiagnostic?.({ code: usageOnlyFrame ? 'usage_continuation' : 'frame_continuation', raw, fieldLike })).catch(() => {}); } catch { /* Metadata only, fail open. */ }
   return joined;
 }
+
+// Terminal upstream error frames carry a permanent account/auth/permission
+// condition. Classification inspects only bounded wording and numeric status,
+// never echoing the raw body; transient/unspecified frames stay retryable.
+const TERMINAL_FRAME_STATUS = new Map([[401, 'upstream_error_frame_401'], [402, 'upstream_error_frame_402'], [403, 'upstream_error_frame_403']]);
+const FRAME_ERROR_CATEGORY_PATTERNS = [
+  ['permission', /forbidden|permission[_ -]?denied|access[_ -]?denied/],
+  ['quota', /balanceerror|balance[_ -]?error|insufficient[_ -]?quota|quota|billing|payment[_ -]?required|insufficient (?:balance|credit|credits|funds)|out of credits|no credits|credit balance|account (?:is )?suspended/],
+  ['auth', /unauthori[sz]ed|unauthenticated|invalid[_ -]?api[_ -]?key|invalid api key|api key (?:invalid|expired)|authentication|credential[_ -]?expired|oauth_login_required|oauth_refresh_|token (?:invalid|expired)|account[_ -]changed/],
+];
+const boundedErrorText = value => {
+  if (typeof value === 'string') return value.slice(0, 8192).toLowerCase();
+  if (!record(value)) return '';
+  return ['code', 'error', 'errorCode', 'error_code', 'message', 'msg', 'name', 'type']
+    .map(key => value[key]).filter(part => typeof part === 'string').join(' ').slice(0, 8192).toLowerCase();
+};
+export const classifyErrorFrame = (status, /** @type {unknown} */ detail) => {
+  const numeric = Number.isSafeInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+  const terminalStatus = TERMINAL_FRAME_STATUS.get(numeric);
+  if (terminalStatus) return { code: terminalStatus, category: numeric === 401 ? 'auth' : numeric === 402 ? 'quota' : 'permission' };
+  const text = boundedErrorText(detail);
+  const category = FRAME_ERROR_CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
+  if (category === 'quota') return { code: 'upstream_error_frame_quota', category };
+  if (category === 'auth') return { code: 'upstream_error_frame_auth', category };
+  if (category === 'permission') return { code: 'upstream_error_frame_permission', category };
+  return { code: 'upstream_error_frame' };
+};

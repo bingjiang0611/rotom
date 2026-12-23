@@ -31,31 +31,21 @@ export interface ThenRunInput {
 }
 
 export function createThenRunSchema(description: string) {
-	const objectSchema = Type.Object(
-		{
-			command: Type.String({
-				minLength: 1,
-				description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
-			}),
-			timeout: Type.Optional(
-				Type.Number({
-					description:
-						"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
-				}),
-			),
-		},
-		{ additionalProperties: false, description },
-	);
 	return Type.Optional(
-		Type.Union(
-			[
-				Type.String({
+		Type.Object(
+			{
+				command: Type.String({
 					minLength: 1,
-					description: `${description} Plain string form is shorthand for { command }.`,
+					description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
 				}),
-				objectSchema,
-			],
-			{ description: `${description} Accepts either a plain command string or an object { command, timeout? }.` },
+				timeout: Type.Optional(
+					Type.Number({
+						description:
+							"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
+					}),
+				),
+			},
+			{ additionalProperties: false, description },
 		),
 	);
 }

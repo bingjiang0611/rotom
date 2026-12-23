@@ -6,31 +6,13 @@
  */
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import {
-	contentText,
-	getCurrentSystemMessage,
-	normalizeContext,
-	type RetryCallbacks,
-	type RetryPolicy,
-	retryAssistantCall,
-	uuidv7,
-} from "@earendil-works/pi-ai";
-import type {
-	AssistantMessage,
-	Model,
-	SimpleStreamOptions,
-	SystemMessage,
-	TranscriptContext,
-	Usage,
-} from "@earendil-works/pi-ai/compat";
-import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { type RetryCallbacks, type RetryPolicy } from "@earendil-works/pi-ai";
+import type { Model, Usage } from "@earendil-works/pi-ai/compat";
 import {
 	buildSessionProjection,
 	type CompactionEntry,
 	type ProjectedSessionEntry,
 	type SessionEntry,
-	type SessionProjection,
-	sessionEntryToContextMessages,
 } from "../session-manager.ts";
 import { combineUsage } from "../usage-totals.ts";
 import {
@@ -40,9 +22,6 @@ import {
 	type FileOperations,
 	formatFileOperations,
 	MAX_READ_FILES,
-	SUMMARIZATION_SYSTEM_PROMPT,
-	SUMMARY_SOURCE_RULES,
-	serializeMessagesForSummary,
 } from "./utils.ts";
 import {
 	buildContractAnchors,
@@ -405,20 +384,29 @@ export async function compact(
 
 	// Compute file lists and append to summary
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
-	const anchors = hasContractAnchors(summary)
-		? undefined
-		: buildContractAnchors(summary, previousSummary, modifiedFiles);
 	const handoff = buildHandoffAdvisory(
 		preparation.compactionCount ?? 0,
 		preparation.compactionIntervals ?? [],
 	);
 	const fileSuffix = formatFileOperations(readFiles, modifiedFiles);
-	const fixedChars =
-		(anchors ? anchors.length + 2 : 0) +
-		(handoff ? handoff.length + 2 : 0) +
-		fileSuffix.length;
-	const bodyBudget = Math.max(MIN_SUMMARY_BODY_CHARS, MAX_COMPACTION_SUMMARY_CHARS - fixedChars);
-	const boundedBody = capCompactionSummary(summary, bodyBudget);
+	let anchors: string | undefined;
+	let boundedBody = summary;
+	for (let attempt = 0; attempt < 4; attempt++) {
+		const fixedChars =
+			(anchors ? anchors.length + 2 : 0) +
+			(handoff ? handoff.length + 2 : 0) +
+			fileSuffix.length;
+		const bodyBudget = Math.max(MIN_SUMMARY_BODY_CHARS, MAX_COMPACTION_SUMMARY_CHARS - fixedChars);
+		const nextBody = capCompactionSummary(summary, bodyBudget);
+		// Capping can trim a model-provided Contract Anchors section out of the kept head/tail; only
+		// skip the fallback when the anchors survived in the bounded body.
+		const nextAnchors = hasContractAnchors(nextBody)
+			? undefined
+			: buildContractAnchors(nextBody, previousSummary, modifiedFiles);
+		if (nextBody === boundedBody && nextAnchors === anchors) break;
+		boundedBody = nextBody;
+		anchors = nextAnchors;
+	}
 	summary = [
 		boundedBody,
 		...(anchors ? [anchors] : []),

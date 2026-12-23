@@ -44,18 +44,11 @@ export const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPatt
 	// "[There are no suitable services.] ... BalanceError". HTTP 500 alone would
 	// otherwise mark the message retryable.
 	"BalanceError",
-	// Qoder terminal HTTP and privacy-safe error-frame codes. `upstream_error_frame`
-	// (no terminal status) and 5xx frames remain bounded-retryable via the
-	// retryable pattern below; these terminal codes fail fast with 0 retries.
-	"^Qoder: http_(?:401|402|403)$",
-	"^Qoder: upstream_error_frame_(?:401|402|403|quota|auth|permission)$",
+	// Qoder terminal quota frames. `upstream_error_frame` (no terminal status) and
+	// 5xx frames remain bounded-retryable via the retryable pattern below.
+	"^Qoder: http_402$",
+	"^Qoder: upstream_error_frame_(?:402|quota)$",
 	"^Qoder: quota_exceeded$",
-	"^Qoder: credential_expired",
-	"^Qoder: credential_(?:unavailable|identity_unavailable|format_invalid)",
-	"^Qoder: oauth_(?:login_required|credential_invalid|refresh_.*login_required)",
-	"^Qoder: account_changed",
-	"^No API key found for ",
-	"^Authentication failed for \"",
 
 	// Sign in with ChatGPT: the subscription's shared usage limit, which resets
 	// after hours rather than seconds.
@@ -74,6 +67,19 @@ export const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPatt
 	"reached (?:your monthly|today's) .*?(?:allowance|limit)",
 	"Monthly Google AI Ultra allowance reached",
 	"is not available on the Google AI Ultra plan",
+]);
+
+// Terminal auth/permission failures fail fast with 0 retries, but they are not
+// account limits: they must never receive balance/credit top-up advice.
+export const NON_RETRYABLE_TERMINAL_AUTH_ERROR_PATTERN = buildProviderErrorPattern([
+	"^Qoder: http_(?:401|403)$",
+	"^Qoder: upstream_error_frame_(?:401|403|auth|permission)$",
+	"^Qoder: credential_expired",
+	"^Qoder: credential_(?:unavailable|identity_unavailable|format_invalid)",
+	"^Qoder: oauth_(?:login_required|credential_invalid|refresh_.*login_required)",
+	"^Qoder: account_changed",
+	"^No API key found for ",
+	"^Authentication failed for \"",
 ]);
 
 export const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([

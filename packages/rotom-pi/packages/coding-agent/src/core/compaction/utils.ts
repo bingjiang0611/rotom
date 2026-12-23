@@ -50,12 +50,19 @@ export function extractFileOpsFromMessage(message: AgentMessage, fileOps: FileOp
 }
 
 function addFileOp(toolName: string, args: Record<string, unknown> | undefined, fileOps: FileOperations): void {
+	if (toolName === "read") {
+		if (typeof args?.path === "string") fileOps.read.add(args.path);
+		if (Array.isArray(args?.files)) {
+			for (const entry of args.files) {
+				const entryPath = entry !== null && typeof entry === "object" ? (entry as { path?: unknown }).path : undefined;
+				if (typeof entryPath === "string") fileOps.read.add(entryPath);
+			}
+		}
+		return;
+	}
 	const path = typeof args?.path === "string" ? args.path : undefined;
 	if (!path) return;
 	switch (toolName) {
-		case "read":
-			fileOps.read.add(path);
-			break;
 		case "write":
 			fileOps.written.add(path);
 			break;

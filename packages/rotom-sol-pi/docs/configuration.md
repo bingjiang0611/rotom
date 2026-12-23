@@ -28,7 +28,7 @@ The project file replaces the global file. SoL-Pi does not merge them.
 }
 ```
 
-Feature keys may be omitted and then default to `false`; `compactionOffload` defaults to `true` when omitted, so a partial config that enables `observationPack` keeps offload enabled unless it explicitly sets `compactionOffload: false`. `cacheWriteReadRatio` may be omitted and then defaults to `12.5`; when present it must be a finite non-negative number, and `0` explicitly means that a cache write adds no cost relative to a cache read. `evidencePreservingReducerProvider` and `evidencePreservingReducerModel` may be omitted and then use the built-in reducer route; when present each must be a non-empty string. Unknown keys, unsupported versions, malformed JSON, non-boolean feature values, invalid ratios, and invalid reducer model fields stop extension loading with a direct error.
+Feature keys may be omitted and then default to `false`, including `compactionOffload`. `cacheWriteReadRatio` may be omitted and then defaults to `12.5`; when present it must be a finite non-negative number, and `0` explicitly means that a cache write adds no cost relative to a cache read. `evidencePreservingReducerProvider` and `evidencePreservingReducerModel` may be omitted and then use the built-in reducer route; when present each must be a non-empty string. Unknown keys, unsupported versions, malformed JSON, non-boolean feature values, invalid ratios, and invalid reducer model fields stop extension loading with a direct error.
 
 For the managed all-enabled installation described in the [agent installation and configuration protocol](../agents-install.md), validate the effective file before starting Pi:
 
@@ -50,9 +50,9 @@ This preflight does not make every valid SoL-Pi configuration all-enabled. Witho
 - `onlineContextCompact`: registers `update_plan` and boundary-driven native compaction after the other SoL-Pi context transformers. On Pi 1.x, `update_plan` is declared to the model only and cannot be called from codemode scripts.
 - `cacheWriteReadRatio`: supplies the single economic decision ratio used by Online Context Compact.
 
-## Compaction offload (experimental, default on when omitted)
+## Compaction offload (experimental, default off)
 
-Set `compactionOffload: true` together with `observationPack: true`; an explicit `compactionOffload: true` without `observationPack: true` fails configuration loading. Omit it in a partial config to keep the default `true`.
+Set `compactionOffload: true` together with `observationPack: true`; an explicit `compactionOffload: true` without `observationPack: true` fails configuration loading.
 This modifier is not required by the existing `--require-all-enabled` four-mechanism check.
 It only handles threshold-triggered compaction, never manual, extension or overflow compaction.
 Candidates come from the history and turn prefix selected for summarization, not the retained tail.

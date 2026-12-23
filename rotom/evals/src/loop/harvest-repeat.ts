@@ -4,7 +4,7 @@
  * rule runs after the walk and reports what each session should subtract.
  */
 import type { HarvestShared, Incident, SessionSummary } from "./harvest.ts";
-import { interventionContributionIgnoringRoutine } from "./harvest-north-star.ts";
+import { countsAsIntervention, interventionContributionIgnoringRoutine } from "./harvest-north-star.ts";
 
 const ROUTINE_INCIDENTS = new WeakMap<Map<string, number>, Incident[]>();
 
@@ -52,24 +52,39 @@ function decrement(counts: Record<string, number>, model: string): void {
  * is only visible once the whole window is walked. Each one adds exactly one to both totals, so
  * subtracting the count restores the summary without re-analyzing the session.
  */
-export function applyRoutineRepeats(sessions: SessionSummary[], routineRepeats: Map<string, number>): void {
+export function applyRoutineRepeats(
+	sessions: SessionSummary[],
+	routineRepeats: Map<string, number>,
+	incidents: readonly Incident[],
+): void {
 	const bySession = new Map<string, Incident[]>();
 	for (const incident of ROUTINE_INCIDENTS.get(routineRepeats) ?? []) {
 		const list = bySession.get(incident.sessionId) ?? [];
 		list.push(incident);
 		bySession.set(incident.sessionId, list);
 	}
+	// The session summary counted user-side interventions once per entry, so a routine
+	// repeat only lowers the totals when no other counted intervention remains on its entry.
+	const countedEntries = new Map<string, Set<string>>();
+	for (const incident of incidents) {
+		if (incident.kind === "user_interrupt" || !countsAsIntervention(incident)) continue;
+		const entries = countedEntries.get(incident.sessionId) ?? new Set<string>();
+		entries.add(incident.entryId);
+		countedEntries.set(incident.sessionId, entries);
+	}
 	for (const summary of sessions) {
-		const excluded = routineRepeats.get(summary.sessionId) ?? 0;
-		if (excluded) {
-			summary.interventions -= excluded;
-			summary.northStarV2 -= excluded;
-		}
+		const entries = countedEntries.get(summary.sessionId) ?? new Set<string>();
+		const droppedEntries = new Set<string>();
 		for (const incident of bySession.get(summary.sessionId) ?? []) {
+			if (!entries.has(incident.entryId)) droppedEntries.add(incident.entryId);
 			const model = typeof incident.detail.model === "string" ? incident.detail.model : "unknown";
 			const contribution = interventionContributionIgnoringRoutine(incident);
 			if (contribution.intervention) decrement(summary.interventionModels, model);
 			if (contribution.v2) decrement(summary.v2Models, model);
+		}
+		if (droppedEntries.size) {
+			summary.interventions -= droppedEntries.size;
+			summary.northStarV2 -= droppedEntries.size;
 		}
 	}
 }

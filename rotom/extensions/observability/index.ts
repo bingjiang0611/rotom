@@ -29,6 +29,8 @@ export function createObservabilityExtensionV1() {
 		// code never creates or touches a session file.
 		const noteUnavailable = (ctx: ExtensionContext, reason: string) => {
 			unavailableReason = reason;
+			// ROTOM_OBSERVABILITY=0 disables all observability disk writes, including this marker.
+			if (!observabilityEnabledByEnvironment()) return;
 			const sessionId = typeof ctx.sessionManager?.getSessionId === "function" ? ctx.sessionManager.getSessionId() : undefined;
 			const key = `${sessionId ?? ""}\u0000${reason}`;
 			if (unavailableMarkerKey === key) return;

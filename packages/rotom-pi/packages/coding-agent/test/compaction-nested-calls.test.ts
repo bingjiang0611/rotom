@@ -24,4 +24,22 @@ describe("compaction file operations", () => {
 		extractFileOpsFromMessage(result, fileOps);
 		expect(computeFileLists(fileOps)).toEqual({ readFiles: ["a.ts"], modifiedFiles: ["b.ts"] });
 	});
+
+	it("include every file slice from a batch read call", () => {
+		const message = {
+			role: "assistant",
+			content: [
+				{
+					type: "toolCall",
+					id: "read-batch",
+					name: "read",
+					arguments: { files: [{ path: "z.ts" }, { path: "a.ts" }, { offset: 1 }] },
+				},
+			],
+			timestamp: 0,
+		} as any;
+		const fileOps = createFileOps();
+		extractFileOpsFromMessage(message, fileOps);
+		expect(computeFileLists(fileOps)).toEqual({ readFiles: ["a.ts", "z.ts"], modifiedFiles: [] });
+	});
 });

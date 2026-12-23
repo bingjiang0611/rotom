@@ -155,6 +155,9 @@ export function createShellToolDefinition(
 	options?: BashToolOptions,
 ): ToolDefinition<typeof bashSchema, BashToolDetails | undefined, BashRenderState> {
 	const ops = options?.operations ?? createLocalBashOperations({ shellPath: options?.shellPath });
+	// Only the default local operations can validate `cwd` against this host's filesystem;
+	// custom SSH/container/mock operations may refer to remote paths absent locally.
+	const validateCwdLocally = options?.operations === undefined;
 	const commandPrefix = options?.commandPrefix;
 	const exposeSessionEnvironment = options?.exposeSessionEnvironment ?? true;
 	const spawnHook = options?.spawnHook;
@@ -178,20 +181,22 @@ export function createShellToolDefinition(
 			let executionCwd = baseCwd;
 			if (requestedCwd !== undefined) {
 				executionCwd = resolvePath(baseCwd, requestedCwd);
-				let stats;
-				try {
-					stats = await fsStat(executionCwd);
-				} catch {
-					throw bashError(
-						`Working directory does not exist: ${executionCwd}\nCannot execute ${config.shellName} commands.`,
-						"cwd_missing",
-					);
-				}
-				if (!stats.isDirectory()) {
-					throw bashError(
-						`Working directory is not a directory: ${executionCwd}\nCannot execute ${config.shellName} commands.`,
-						"cwd_missing",
-					);
+				if (validateCwdLocally) {
+					let stats;
+					try {
+						stats = await fsStat(executionCwd);
+					} catch {
+						throw bashError(
+							`Working directory does not exist: ${executionCwd}\nCannot execute ${config.shellName} commands.`,
+							"cwd_missing",
+						);
+					}
+					if (!stats.isDirectory()) {
+						throw bashError(
+							`Working directory is not a directory: ${executionCwd}\nCannot execute ${config.shellName} commands.`,
+							"cwd_missing",
+						);
+					}
 				}
 			}
 			const resolvedCommand = commandPrefix ? `${commandPrefix}\n${command}` : command;

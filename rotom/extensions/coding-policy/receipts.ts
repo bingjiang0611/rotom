@@ -78,6 +78,8 @@ function resultText(content: unknown): string {
  */
 function hasSavedFullOutput(details: Details, structuredContent: unknown, content: unknown): boolean {
 	const structured = recordOf(structuredContent);
+	if (nonEmptyString(details.fullOutputError) || nonEmptyString(details.full_output_error)
+		|| nonEmptyString(structured?.full_output_error) || nonEmptyString(structured?.fullOutputError)) return false;
 	if (nonEmptyString(details.fullOutputPath) || nonEmptyString(details.full_output_path)
 		|| nonEmptyString(structured?.full_output_path) || nonEmptyString(structured?.fullOutputPath)) return true;
 	const text = resultText(content);
@@ -89,11 +91,85 @@ function hasSavedFullOutput(details: Details, structuredContent: unknown, conten
 	return false;
 }
 
+const PATCH_READ_ONLY_FLAGS = new Set(["--check", "--stat", "--numstat", "--summary", "--dry-run", "--abort"]);
+
+/** Split shell text on top-level separators, keeping quotes and heredoc bodies opaque. */
+function splitShellSegments(command: string): string[] {
+	const segments: string[] = [];
+	let current = "";
+	let quote: "'" | '"' | undefined;
+	let escaped = false;
+	let heredocDelimiter: string | undefined;
+	const flush = () => {
+		const trimmed = current.trim();
+		if (trimmed) segments.push(trimmed);
+		current = "";
+	};
+	for (const line of command.split("\n")) {
+		if (heredocDelimiter !== undefined) {
+			if (line.trim() === heredocDelimiter) heredocDelimiter = undefined;
+			continue;
+		}
+		for (let index = 0; index < line.length; index++) {
+			const char = line[index]!;
+			if (escaped) {
+				current += char;
+				escaped = false;
+				continue;
+			}
+			if (quote === "'") {
+				current += char;
+				if (char === "'") quote = undefined;
+				continue;
+			}
+			if (quote === '"') {
+				current += char;
+				if (char === "\\") escaped = true;
+				else if (char === '"') quote = undefined;
+				continue;
+			}
+			if (char === "\\") {
+				current += char;
+				escaped = true;
+				continue;
+			}
+			if (char === "'" || char === '"') {
+				quote = char;
+				current += char;
+				continue;
+			}
+			if (char === "<" && line[index + 1] === "<" && line[index + 2] !== "<") {
+				const match = line.slice(index).match(/^<<-?\s*(?:'([^']*)'|"([^"]*)"|([^\s;&|]+))/u);
+				if (match) {
+					current += match[0];
+					heredocDelimiter = match[1] ?? match[2] ?? match[3];
+					index += match[0].length - 1;
+					continue;
+				}
+			}
+			if (char === ";") {
+				flush();
+				continue;
+			}
+			if (char === "|" || (char === "&" && line[index + 1] === "&")) {
+				if ((char === "|" && line[index + 1] === "|") || (char === "&" && line[index + 1] === "&")) index++;
+				flush();
+				continue;
+			}
+			current += char;
+		}
+		if (quote === undefined) flush();
+		else current += "\n";
+	}
+	flush();
+	return segments;
+}
+
 /** Shell commands that clearly mutate files; undetected bash stays explicitly uninspected. */
 function bashCommandMutates(input: unknown): boolean {
 	const command = recordOf(input)?.command;
 	if (typeof command !== "string" || !command.trim()) return false;
-	for (const raw of command.split(/(?:&&|\|\||[;|\n])/u)) {
+	for (const raw of splitShellSegments(command)) {
 		let segment = raw.trim();
 		if (!segment) continue;
 		segment = segment.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)+/u, "");
@@ -102,7 +178,11 @@ function bashCommandMutates(input: unknown): boolean {
 		const first = tokens[0]?.replace(/^.*\//u, "");
 		if (!first) continue;
 		if (first === "apply_patch") return true;
-		if (first === "patch" && tokens.slice(1).some((token) => /^-p\d*$/u.test(token) || /^--(?:strip|input|directory|unified|forward)\b/u.test(token))) return true;
+		if (first === "patch") {
+			if (tokens.slice(1).some((token) => token === "--dry-run")) continue;
+			if (tokens.slice(1).some((token) => /^-p\d*$/u.test(token) || /^--(?:strip|input|directory|unified|forward)\b/u.test(token))) return true;
+			continue;
+		}
 		if (first === "sed" && tokens.slice(1).some((token) => /^-[A-Za-z]*i[A-Za-z]*$/u.test(token))) return true;
 		if (first === "perl" && tokens.slice(1).some((token) => /^-[A-Za-z]*i[A-Za-z]*$/u.test(token))) return true;
 		if (first === "git") {
@@ -110,7 +190,10 @@ function bashCommandMutates(input: unknown): boolean {
 				const token = tokens[index]!;
 				if (["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(token)) { index++; continue; }
 				if (token.startsWith("-")) continue;
-				if (["apply", "am", "cherry-pick", "revert", "merge", "rebase"].includes(token)) return true;
+				if (["apply", "am", "cherry-pick", "revert", "merge", "rebase"].includes(token)) {
+					if (tokens.slice(index + 1).some((rest) => PATCH_READ_ONLY_FLAGS.has(rest.split(/=/u)[0]!))) continue;
+					return true;
+				}
 				break;
 			}
 		}

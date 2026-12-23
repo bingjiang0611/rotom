@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -21,16 +21,14 @@ function testedPiVersions(): string[] {
 }
 
 describe("agent installation instructions", () => {
-	it("makes the canonical guide mandatory for Codex install and configuration work", () => {
-		const instructions = rootFile("AGENTS.md");
-		expect(instructions).toContain("agents-install.md");
-		expect(instructions).toMatch(/read.+completely/is);
-		expect(instructions).toMatch(/install|build|configur/i);
-	});
-
-	it("imports the same canonical guide for Claude Code", () => {
-		const instructions = rootFile("CLAUDE.md");
-		expect(instructions.split(/\r?\n/u)).toContain("@agents-install.md");
+	it("does not ship nested AGENTS.md or CLAUDE.md entry files", () => {
+		// Rotom owns repository-level agent instructions; a nested entry file would
+		// auto-load contradictory upstream guidance inside packages/rotom-sol-pi.
+		const manifest = JSON.parse(rootFile("package.json")) as { files: string[] };
+		expect(manifest.files).not.toContain("AGENTS.md");
+		expect(manifest.files).not.toContain("CLAUDE.md");
+		expect(existsSync(join(process.cwd(), "AGENTS.md"))).toBe(false);
+		expect(existsSync(join(process.cwd(), "CLAUDE.md"))).toBe(false);
 	});
 
 	it("keeps the README pointed at the managed installation and configuration profile", () => {

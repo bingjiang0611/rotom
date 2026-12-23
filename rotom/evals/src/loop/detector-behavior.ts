@@ -76,7 +76,7 @@ export function northStarCorpusRun(corpus: readonly CorpusSession[]): NorthStarC
 		sessions.push(analyzed.session);
 		incidents.push(...analyzed.incidents);
 	}
-	applyRoutineRepeats(sessions, markRoutineRepeats(shared));
+	applyRoutineRepeats(sessions, markRoutineRepeats(shared), incidents);
 	return { sessions, incidents, weeks: northStarWeeks(sessions, (session) => isoWeek(session.startedAt)) };
 }
 

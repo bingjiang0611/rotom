@@ -63,6 +63,23 @@ function memoizeByCwd<T>(create: (cwd: string) => T): (cwd: string) => T {
 }
 
 /**
+ * Keep the advertised schema a strict single object, while accepting models that
+ * still emit the shorthand plain string. Normalization runs before schema validation.
+ */
+function normalizeThenRunArguments<T>(prepare: ((input: unknown) => T) | undefined): (input: unknown) => T {
+	return (input: unknown) => {
+		const prepared = (prepare ? prepare(input) : input) as T;
+		if (prepared !== null && typeof prepared === "object" && !Array.isArray(prepared)) {
+			const record = prepared as Record<string, unknown>;
+			if (typeof record.then_run === "string") {
+				return { ...record, then_run: { command: record.then_run } } as T;
+			}
+		}
+		return prepared;
+	};
+}
+
+/**
  * Announce the avoided round-trip only when the command actually succeeded,
  * as reported by the fusion itself, never by matching command output. Calls
  * from a codemode script (`<parent id>/<n>`) save no model round-trip of their
@@ -102,6 +119,7 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 		pi.registerTool<typeof editParameters, EditToolDetails | undefined>({
 			...editTemplate,
 			parameters: editParameters,
+			prepareArguments: normalizeThenRunArguments(editTemplate.prepareArguments),
 			async execute(toolCallId, input, signal, onUpdate, ctx) {
 				const { then_run, ...editInput } = input as typeof input & { then_run?: ThenRunInput | string };
 				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
@@ -135,6 +153,7 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 		pi.registerTool<typeof writeParameters, undefined>({
 			...writeTemplate,
 			parameters: writeParameters,
+			prepareArguments: normalizeThenRunArguments(writeTemplate.prepareArguments),
 			async execute(toolCallId, input, signal, onUpdate, ctx) {
 				const { then_run, ...writeInput } = input as typeof input & { then_run?: ThenRunInput | string };
 				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
