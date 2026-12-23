@@ -96,7 +96,7 @@ export function registerBrowserExecuteV1(pi: ExtensionAPI, runtime: BrowserRunti
 			snapshot: Type.Optional(Type.Boolean()),
 			autoClose: Type.Optional(Type.Boolean()),
 		}, { additionalProperties: false }),
-		executionMode: "parallel",
+		executionMode: "sequential",
 		async execute(toolCallId, params, signal, _onUpdate, ctx) {
 			const steps = [];
 			const fail = (step, error) => ({ step, ok: false, error: error instanceof Error ? error.message : String(error) });

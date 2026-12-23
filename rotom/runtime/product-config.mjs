@@ -1,16 +1,16 @@
 export const VERIFIED_PI_PACKAGE = "@earendil-works/pi-coding-agent";
 export const DISTRIBUTION_PI_VERSION = "1.10.0-rotom.1";
-export const DISTRIBUTION_PI_BUILD_SHA256 = "71b8636100cbfa06f25f4961da136744ac1d5ffe8500306f3195c1cbce256690";
+export const DISTRIBUTION_PI_BUILD_SHA256 = "67c4d7b3c07727bc184ba51431931140c174bc833e01455e57eee07bd997feb2";
 export const MINIMUM_NODE_VERSION = "24.0.0";
 
 export const VERIFIED_THIRD_PARTY_PACKAGES = {
-	"@injaneity/pi-computer-use": { version: "0.5.1-rotom.20", integrity: "sha512-C4WAdqpeFKFoEHXxzFaWWOV9RIT8YmR7iQ4FRQZIjUZ5xjcoyz8Ut1GC7O1B9F1WJTGAlI90GDyv0Qk/rmg+PQ==", archive: "vendor/injaneity-pi-computer-use-0.5.1-rotom.20.tgz" },
+	"@injaneity/pi-computer-use": { version: "0.5.1-rotom.21", integrity: "sha512-DSlgI8LUhZioQWhchMQ3GD2o4YGfZoW41iP06cCjk3bEbAhGgJcpyGnAuHwhRm84wWoDMKUg/d8YeQv2cSRV1Q==", archive: "vendor/injaneity-pi-computer-use-0.5.1-rotom.21.tgz" },
 	"@juicesharp/rpiv-ask-user-question": { version: "2.15.0", integrity: "sha512-Gm6de5IZF52BaSeh9dnDqJBn821Z5XfJkCmhkCmqTzvNv3SCpSv1mA4Gj5VBcfrSe+xTtWSVQzJwIqJFQHH3Lg==" },
 	"pi-subagents": { version: "0.52.1-rotom.17", integrity: "sha512-Y05pQVhxPk9aA3fhKBqI8Fp+zABwiArSd4WGMB2eYAxE4TmcAmtlWlBkDfjwiCB4cjbRhnm3RhTU4kL87HDOfA==", archive: "vendor/pi-subagents-0.52.1-rotom.17.tgz" },
-	"@narumitw/pi-goal": { version: "0.54.4-rotom.13", integrity: "sha512-LisE3Q0I2LGW62k+vsWw18C/XAPLLcV0H3o6WHekQuOYpwjSxZNJ7BpiXbCbIyTGcY+YgjsQ3J7QQcnnVz4siA==", archive: "vendor/narumitw-pi-goal-0.54.4-rotom.13.tgz" },
+	"@narumitw/pi-goal": { version: "0.54.4-rotom.14", integrity: "sha512-xHW7qrXLAA2vKGbjpnztJo3pP5SSMujkfT7QGcs8dHhJyYPH4xPCrERrErYo2M4puKIsm1VVazIOIYiIK6rogg==", archive: "vendor/narumitw-pi-goal-0.54.4-rotom.14.tgz" },
 	"pi-context-view": { version: "0.8.3", integrity: "sha512-gkeblBXXwz0uxhCSWa4RrMU64E3TYHr8vSyM10wcIkOAKaL8zoO6ob4bE9s+KjFfNVZ7WcPClSDnOOo2BjyhUw==" },
 	"pi-background": { version: "0.4.8-rotom.4", integrity: "sha512-OXrBuETp2cf56Dpphe8Zjb/f+bpGWScUFzDkz2iiyhpRCaCQbxQTl1Hd57jg7/AhEqMNRVTrRy+0hBIkly7swg==", archive: "vendor/pi-background-0.4.8-rotom.4.tgz" },
-	"sol-pi": { version: "0.1.1-rotom.8", integrity: "sha512-aUOucjU8Dg6ZkdAkbwkSf0O+tQajMBk2rq5BcgmeeapJkB0+LzCg9CBEoVoJVgqos7JQaKWLIGlhI1i1m69XXA==", archive: "vendor/sol-pi-0.1.1-rotom.8.tgz" },
+	"sol-pi": { version: "0.1.1-rotom.9", integrity: "sha512-k2Uw4b8vW3UC0/s47CyIANGpI4a/eAf+J5V8Dz/9NuDJCTCeDHwvgH8Pxs5p49JNp63AJUCCO0iIFrxrpSp0Ow==", archive: "vendor/sol-pi-0.1.1-rotom.9.tgz" },
 };
 
 export const RESOURCE_DESCRIPTORS_V1 = [
