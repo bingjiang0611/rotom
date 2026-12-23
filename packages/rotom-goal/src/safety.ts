@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { goalBudgetTokens } from "./accounting.js";
 import type { ActiveGoal } from "./persistence.js";
 import { countsAsGoalWork } from "./tool-policy.js";
 
@@ -22,6 +23,23 @@ export function resetGoalSafetyEpoch(goal: ActiveGoal): ActiveGoal {
 		safetyPauseCause: undefined,
 		safetyResetPending: undefined,
 	};
+}
+
+/** Start the next soft-checkpoint window after the user chooses to continue. */
+export function advanceGoalCheckpointWindow(goal: ActiveGoal): ActiveGoal {
+	return {
+		...goal,
+		checkpointWindowTurns: 0,
+		checkpointTokenBaseline: goalBudgetTokens(goal),
+	};
+}
+
+/** Apply the promised safety reset and advance a checkpoint window when resuming it. */
+export function prepareContinuedGoal(next: ActiveGoal, stopped: ActiveGoal): ActiveGoal {
+	const continuesCheckpoint =
+		stopped.safetyPauseCause === "checkpoint" || stopped.stopReason === "checkpoint";
+	const resumed = queueGoalSafetyReset(next);
+	return continuesCheckpoint ? advanceGoalCheckpointWindow(resumed) : resumed;
 }
 
 // rotom fork enhancement (see UPSTREAM.md, "no-progress"):

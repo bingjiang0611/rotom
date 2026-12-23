@@ -22,6 +22,7 @@ export function registerGoalSessionLifecycle(
 ) {
 	pi.on("session_start", async (event, ctx) => {
 		runtime.bindWorkflowSession(ctx.sessionManager);
+		runtime.resetGoalPersistenceTracking();
 		runtime.replaceMenuSession();
 		runtime.clearCompletionStatusTimer();
 		runtime.clearContinuationTracking();
@@ -156,7 +157,7 @@ export function registerGoalSessionLifecycle(
 			if (runtime.activeGoal.status === "active") {
 				runtime.recordGoalUsage(runtime.activeGoal, ctx, false);
 			}
-			runtime.persistGoal(runtime.activeGoal);
+			runtime.persistGoal(runtime.activeGoal, true);
 		}
 		runtime.clearContinuationTracking();
 		runtime.clearPendingGoalPrompts();
@@ -186,7 +187,7 @@ export function registerGoalSessionLifecycle(
 		}
 		if (!runtime.recordGoalUsage(runtime.activeGoal, ctx)) return;
 		runtime.cancelContinuationWork();
-		runtime.persistGoal(runtime.activeGoal);
+		runtime.persistGoal(runtime.activeGoal, true);
 		runtime.updateStatus(ctx, runtime.activeGoal);
 		if (runtime.limitActiveGoalForBudget(ctx, false)) return { cancel: true as const };
 	});
@@ -211,7 +212,7 @@ export function registerGoalSessionLifecycle(
 		}
 		const usageRecorded = runtime.recordGoalUsage(runtime.activeGoal, ctx);
 		if (usageRecorded) {
-			runtime.persistGoal(runtime.activeGoal);
+			runtime.persistGoal(runtime.activeGoal, true);
 			runtime.updateStatus(ctx, runtime.activeGoal);
 		}
 		if (runtime.limitActiveGoalForBudget(ctx, false)) return;

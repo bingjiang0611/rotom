@@ -18,6 +18,7 @@ import {
 	incrementGoal,
 	isGoalContextOverflow,
 	isRetryableGoalInterruption,
+	isTerminalProviderGoalInterruption,
 	isUsageLimitedGoalInterruption,
 	resetGoalSafetyEpoch,
 	type StatusContext,
@@ -386,6 +387,7 @@ export function registerGoalLifecycle(
 		if (finalAssistant?.stopReason === "error") {
 			if (isRetryableGoalInterruption(finalAssistant)) {
 				if (run.origin === "automatic" && runtime.enforceAutomaticTurnLimit(ctx, true)) return;
+				if (runtime.enforceCheckpointGuardrail(ctx, false)) return;
 				if (runtime.limitActiveGoalForBudget(ctx, false)) return;
 				if (!runtime.goalToolsAvailable()) {
 					runtime.pauseGoalForUnavailableTools(ctx);
@@ -404,11 +406,17 @@ export function registerGoalLifecycle(
 				return;
 			}
 			runtime.clearGoalRecoveryForGoal(goalId);
+			const terminalProvider = isTerminalProviderGoalInterruption(finalAssistant);
 			stopGoalAfterAgentEnd(
 				ctx,
 				runtime.activeGoal,
 				finalAssistant,
-				isUsageLimitedGoalInterruption(finalAssistant) ? "usage_limited" : "blocked",
+				isUsageLimitedGoalInterruption(finalAssistant)
+					? "usage_limited"
+					: terminalProvider
+						? "paused"
+						: "blocked",
+				terminalProvider ? "provider_terminal" : undefined,
 			);
 			return;
 		}
@@ -417,6 +425,7 @@ export function registerGoalLifecycle(
 		runtime.resetProviderRecoveryWaitAttempts(goalId);
 
 		if (runtime.limitActiveGoalForBudget(ctx, false)) return;
+		if (runtime.enforceCheckpointGuardrail(ctx, false)) return;
 		if (!runtime.goalToolsAvailable()) {
 			runtime.pauseGoalForUnavailableTools(ctx);
 			return;
@@ -483,9 +492,11 @@ export function registerGoalLifecycle(
 		goal: ActiveGoal,
 		assistant: AssistantMessageLike,
 		status: "paused" | "blocked" | "usage_limited",
+		cause?: "provider_terminal",
 	) {
 		const stoppedGoal = runtime.stopActiveGoal(ctx, {
 			kind: "agent_interruption",
+			...(cause ? { cause } : {}),
 			expectedGoalId: goal.id,
 			status,
 			reason: assistant.errorMessage ?? `goal ${status} after agent interruption`,
@@ -498,7 +509,9 @@ export function registerGoalLifecycle(
 		if (status === "paused") {
 			notifyTerminal(
 				ctx.ui,
-				`Goal paused after interruption${details}. Run /goal resume to continue.`,
+				cause === "provider_terminal"
+					? `Goal paused after a terminal provider/auth/circuit-breaker error${details}. Fix the provider issue and run /goal resume to continue.`
+					: `Goal paused after interruption${details}. Run /goal resume to continue.`,
 				"warning",
 			);
 			return;

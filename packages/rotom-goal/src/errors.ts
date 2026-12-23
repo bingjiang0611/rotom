@@ -28,7 +28,7 @@ const USAGE_LIMIT_GOAL_ERROR_PATTERNS = [
 	/(?:credit|balance).{0,32}(?:low|exhausted|depleted)|billing/i,
 ] as const;
 const NON_RETRYABLE_GOAL_ERROR_RE =
-	/multi-auth rotation failed|credentials tried|unauthori[sz]ed|invalid api key/i;
+	/multi-auth rotation failed|credentials tried|unauthori[sz]ed|invalid api key|authentication\s+(?:failed|required)|authori[sz]ation\s+(?:failed|required|denied)|forbidden|missing\s+(?:api\s+)?key|api[_\s-]*key.{0,24}(?:invalid|missing|expired|revoked)|credential|no available (?:auth|credential)|auth(?:entication)?[_\s-]*failed|token[_\s-]*(?:expired|invalid|revoked)|permission denied|\b(?:401|403)\b|circuit[_\s-]*breaker|circuit\s+(?:is\s+)?open|breaker\s+(?:is\s+)?open/i;
 const RETRYABLE_GOAL_ERROR_PATTERNS = [
 	/overloaded|rate.?limit|too many requests|\b(?:429|500|502|503|504)\b|service.?unavailable|server.?error|internal.?error/i,
 	/provider.?returned.?error|you can retry your request|try your request again|please retry your request/i,
@@ -86,6 +86,7 @@ export function isRetryableGoalInterruption(assistant: AssistantMessageLike) {
 	if (assistant.stopReason !== "error" || !assistant.errorMessage) return false;
 	if (
 		isUsageLimitedGoalInterruption(assistant) ||
+		isTerminalProviderGoalInterruption(assistant) ||
 		NON_RETRYABLE_GOAL_ERROR_RE.test(assistant.errorMessage)
 	) {
 		return false;
@@ -99,6 +100,16 @@ export function isRetryableGoalInterruption(assistant: AssistantMessageLike) {
 
 export function isGoalContextOverflow(assistant: AssistantMessageLike) {
 	return isContextOverflow(toPiAssistantMessage(assistant));
+}
+
+/** Auth/credential failures and open circuit breakers are terminal, not retryable. */
+export function isTerminalProviderGoalInterruption(assistant: AssistantMessageLike) {
+	if (assistant.stopReason !== "error" || typeof assistant.errorMessage !== "string") {
+		return false;
+	}
+	return /circuit[_\s-]*breaker|circuit\s+(?:is\s+)?open|breaker\s+(?:is\s+)?open|multi-auth rotation failed|credentials tried|unauthori[sz]ed|authentication\s+(?:failed|required)|authori[sz]ation\s+(?:failed|required|denied)|forbidden|invalid\s+(?:api\s+)?key|missing\s+(?:api\s+)?key|api[_\s-]*key.{0,24}(?:invalid|missing|expired|revoked)|credential|no available (?:auth|credential)|auth(?:entication)?[_\s-]*failed|token[_\s-]*(?:expired|invalid|revoked)|permission denied|\b(?:401|403)\b/i.test(
+		assistant.errorMessage,
+	);
 }
 
 export function findFinalAssistantMessage(messages: unknown[]): AssistantMessageLike | undefined {

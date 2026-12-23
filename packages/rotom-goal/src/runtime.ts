@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { updateGoalUsage } from "./accounting.js";
 import type { ActiveGoal, LegacyQueueState, SafetyPauseCause } from "./persistence.js";
+import type { GoalStatePersistenceCursor } from "./persistence.js";
 import { GoalPromptTracker } from "./prompt-tracker.js";
 import * as dispatch from "./runtime-dispatch.js";
 import * as safety from "./runtime-safety.js";
@@ -40,6 +41,7 @@ export {
 	formatError,
 	isGoalContextOverflow,
 	isRetryableGoalInterruption,
+	isTerminalProviderGoalInterruption,
 	isUsageLimitedGoalInterruption,
 	truncateNotification,
 } from "./errors.js";
@@ -91,6 +93,7 @@ export class GoalRuntime {
 	settings: GoalSettings = DEFAULT_GOAL_SETTINGS;
 	settingsLoadIssue?: GoalSettingsLoadIssue;
 	activeGoal?: ActiveGoal;
+	goalStatePersistence?: GoalStatePersistenceCursor;
 	private terminalDetails?: GoalTerminalDetails;
 	private goalStateSink?: (snapshot: GoalStateSnapshot) => void;
 	legacyQueueState?: LegacyQueueState;
@@ -478,6 +481,10 @@ export class GoalRuntime {
 		return safety.enforceAutomaticTurnLimitOn(this, ctx, abortTurn);
 	}
 
+	enforceCheckpointGuardrail(ctx: StatusContext, abortTurn: boolean) {
+		return safety.enforceCheckpointGuardrailOn(this, ctx, abortTurn);
+	}
+
 	enforceNoProgressLimit(ctx: StatusContext, abortTurn = false) {
 		return safety.enforceNoProgressLimitOn(this, ctx, abortTurn);
 	}
@@ -649,8 +656,12 @@ export class GoalRuntime {
 		return this.promptTracker.consumeOwnedGoalPrompt(prompt);
 	}
 
-	persistGoal(goal: ActiveGoal) {
-		dispatch.persistGoalOn(this, goal);
+	persistGoal(goal: ActiveGoal, force = false) {
+		dispatch.persistGoalOn(this, goal, force);
+	}
+
+	resetGoalPersistenceTracking() {
+		this.goalStatePersistence = undefined;
 	}
 
 	clearPersistedGoal(cwd: string, clearedGoal?: ActiveGoal, reason = "goal cleared") {
