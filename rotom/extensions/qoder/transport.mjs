@@ -7,7 +7,7 @@ import {
   QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT,
   OPAQUE_MODEL_IDS, DEFAULT_CONTEXT_WINDOW, EXPANDED_INPUT_MODEL_IDS,
   MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW,
-  inputCapabilities, imageByteLength, reasoningDetailsToItem, validateReasoningSignature, abortable,
+  inputCapabilities, imageByteLength, reasoningDetailsToItem, validateReasoningSignature, failOpaqueReasoning, abortable,
 } from './capabilities.mjs';
 import { STREAM_DONE, qoderChunks, normalizeSSE } from './stream-parser.mjs';
 
@@ -16,7 +16,7 @@ export {
   QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT,
   OPAQUE_MODEL_IDS, DEFAULT_CONTEXT_WINDOW, EXPANDED_INPUT_MODEL_IDS,
   MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW,
-  inputCapabilities, imageByteLength, reasoningDetailsToItem, validateReasoningSignature, abortable,
+  inputCapabilities, imageByteLength, reasoningDetailsToItem, validateReasoningSignature, failOpaqueReasoning, abortable,
   STREAM_DONE, qoderChunks, normalizeSSE,
 };
 
@@ -74,12 +74,12 @@ export async function openQoderStream({ payload, getToken, getLegacyCredential, 
   payload.messages = payload.messages.map(m => {
     // Raw replay overrides are rejected; only the explicit Pi signature
     // contract is converted back to the original two-field server item.
-    if (m.reasoning_item != null || m.reasoning_content_signature != null) fail('opaque_reasoning_replay_unsupported');
+    if (m.reasoning_item != null || m.reasoning_content_signature != null) failOpaqueReasoning('raw_replay_override', onDiagnostic);
     if (m.reasoning_details == null) return m;
-    if (!OPAQUE_MODEL_IDS.includes(modelId) || m.role !== 'assistant') fail('opaque_reasoning_replay_unsupported');
+    if (!OPAQUE_MODEL_IDS.includes(modelId) || m.role !== 'assistant') failOpaqueReasoning('unsupported_role_or_model', onDiagnostic);
     const { reasoning_details, ...message } = m;
-    if (!LEGACY_MODEL_IDS.includes(modelId) && Array.isArray(reasoning_details) && reasoning_details.some(d => d?.format === ULTIMATE_COSY_REASONING_FORMAT)) fail('opaque_reasoning_replay_unsupported');
-    return { ...message, reasoning_item: reasoningDetailsToItem(reasoning_details, modelId) };
+    if (!LEGACY_MODEL_IDS.includes(modelId) && Array.isArray(reasoning_details) && reasoning_details.some(d => d?.format === ULTIMATE_COSY_REASONING_FORMAT)) failOpaqueReasoning('cosy_format_requires_legacy', onDiagnostic);
+    return { ...message, reasoning_item: reasoningDetailsToItem(reasoning_details, modelId, onDiagnostic) };
   });
   if (reasoningMode !== undefined) {
     if (!record(reasoningMode) || Object.keys(reasoningMode).sort().join(',') !== 'effort,enabled' || typeof reasoningMode.enabled !== 'boolean' || reasoningMode.enabled !== (reasoningMode.effort !== 'none') || !VERIFIED_THINKING_LEVELS[modelId]?.includes(reasoningMode.effort === 'none' ? 'off' : reasoningMode.effort)) fail('reasoning_mode_rejected');

@@ -21,7 +21,15 @@ export const QODER_REASONING_FORMAT = 'rotom-qoder-ultimate-v1';
 export const SONUS_REASONING_FORMAT = 'rotom-qoder-sonus-v1';
 export const ULTIMATE_COSY_REASONING_FORMAT = 'rotom-qoder-ultimate-cosy-v1';
 export const OPAQUE_MODEL_IDS = Object.freeze(['ultimate', 'smodel']);
+export const OPAQUE_REASONING_LIMITS = Object.freeze({
+  encryptedContentBytes: 512 * 1024,
+  wrapperBytes: 768 * 1024,
+});
 const fail = (code) => { throw new QoderError(code); };
+export function failOpaqueReasoning(reason, onDiagnostic) {
+  try { void Promise.resolve(onDiagnostic?.({ code: 'opaque_reasoning_replay_unsupported', reason })).catch(() => {}); } catch { /* Allowlisted metadata only, never ciphertext. */ }
+  fail('opaque_reasoning_replay_unsupported');
+}
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const DEFAULT_CONTEXT_WINDOW = 128000;
 export const EXPANDED_INPUT_MODEL_IDS = Object.freeze(['ultimate', 'kmodel_latest', 'dfmodel']);
@@ -64,34 +72,39 @@ export function imageByteLength(data, mime) {
 // server state is never decrypted, interpreted as instructions or used as auth.
 // Pi persists native reasoning.encrypted details. Sonus and Ultimate COSY use
 // distinct formats packing target_hash with ciphertext, without recomputing it.
-export function reasoningItem(item, modelId = 'ultimate', cosyUltimate = false) {
-  if (!OPAQUE_MODEL_IDS.includes(modelId)) fail('opaque_reasoning_replay_unsupported');
+export function reasoningItem(item, modelId = 'ultimate', cosyUltimate = false, onDiagnostic) {
+  if (!OPAQUE_MODEL_IDS.includes(modelId)) failOpaqueReasoning('unsupported_model', onDiagnostic);
   const hashed = modelId === 'smodel' || modelId === 'ultimate' && cosyUltimate;
-  if (!record(item) || Object.keys(item).sort().join(',') !== (hashed ? 'encrypted_content,id,target_hash' : 'encrypted_content,id') ||
-      typeof item.id !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(item.id) ||
-      typeof item.encrypted_content !== 'string' || !item.encrypted_content ||
-      Buffer.byteLength(item.encrypted_content) > 64 * 1024 || /[\x00-\x1f\x7f]/.test(item.encrypted_content)) fail('opaque_reasoning_replay_unsupported');
-  if (hashed && (typeof item.target_hash !== 'string' || !/^[\x21-\x7e]{64}$/.test(item.target_hash))) fail('opaque_reasoning_replay_unsupported');
+  if (!record(item) || Object.keys(item).sort().join(',') !== (hashed ? 'encrypted_content,id,target_hash' : 'encrypted_content,id')) failOpaqueReasoning('malformed_item', onDiagnostic);
+  if (typeof item.id !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(item.id)) failOpaqueReasoning('invalid_id', onDiagnostic);
+  if (typeof item.encrypted_content !== 'string' || !item.encrypted_content) failOpaqueReasoning('invalid_encrypted_content', onDiagnostic);
+  if (Buffer.byteLength(item.encrypted_content) > OPAQUE_REASONING_LIMITS.encryptedContentBytes) failOpaqueReasoning('encrypted_content_oversized', onDiagnostic);
+  if (/[\x00-\x1f\x7f]/.test(item.encrypted_content)) failOpaqueReasoning('invalid_encrypted_content', onDiagnostic);
+  if (hashed && (typeof item.target_hash !== 'string' || !/^[\x21-\x7e]{64}$/.test(item.target_hash))) failOpaqueReasoning('invalid_target_hash', onDiagnostic);
   return { id: item.id, encrypted_content: item.encrypted_content, ...(hashed ? { target_hash: item.target_hash } : {}) };
 }
-export function reasoningDetailsToItem(details, modelId = 'ultimate') {
-  if (!Array.isArray(details) || details.length !== 1) fail('opaque_reasoning_replay_unsupported');
+export function reasoningDetailsToItem(details, modelId = 'ultimate', onDiagnostic) {
+  if (!Array.isArray(details) || details.length !== 1) failOpaqueReasoning('invalid_details', onDiagnostic);
   const d = details[0];
   const formats = modelId === 'smodel' ? [SONUS_REASONING_FORMAT] : modelId === 'ultimate' ? [QODER_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT] : [];
-  if (!record(d) || Object.keys(d).sort().join(',') !== 'data,format,id,type' || d.type !== 'reasoning.encrypted' || !formats.includes(d.format)) fail('opaque_reasoning_replay_unsupported');
+  if (!record(d) || Object.keys(d).sort().join(',') !== 'data,format,id,type') failOpaqueReasoning('invalid_details', onDiagnostic);
+  if (d.type !== 'reasoning.encrypted') failOpaqueReasoning('invalid_details', onDiagnostic);
+  if (!formats.includes(d.format)) failOpaqueReasoning('invalid_format', onDiagnostic);
   if (modelId === 'smodel' || d.format === ULTIMATE_COSY_REASONING_FORMAT) {
-    if (typeof d.data !== 'string' || Buffer.byteLength(d.data) > 128 * 1024) fail('opaque_reasoning_replay_unsupported');
-    let item; try { item = JSON.parse(d.data); } catch { fail('opaque_reasoning_replay_unsupported'); }
-    if (item?.id !== d.id) fail('opaque_reasoning_replay_unsupported');
-    return reasoningItem(item, modelId, d.format === ULTIMATE_COSY_REASONING_FORMAT);
+    if (typeof d.data !== 'string') failOpaqueReasoning('invalid_details', onDiagnostic);
+    if (Buffer.byteLength(d.data) > OPAQUE_REASONING_LIMITS.wrapperBytes) failOpaqueReasoning('wrapper_oversized', onDiagnostic);
+    let item; try { item = JSON.parse(d.data); } catch { failOpaqueReasoning('wrapper_invalid_json', onDiagnostic); }
+    if (item?.id !== d.id) failOpaqueReasoning('id_mismatch', onDiagnostic);
+    return reasoningItem(item, modelId, d.format === ULTIMATE_COSY_REASONING_FORMAT, onDiagnostic);
   }
-  return reasoningItem({ id: d.id, encrypted_content: d.data }, modelId);
+  return reasoningItem({ id: d.id, encrypted_content: d.data }, modelId, false, onDiagnostic);
 }
-export function validateReasoningSignature(signature, modelId = 'ultimate') {
-  if (typeof signature !== 'string' || Buffer.byteLength(signature) > 128 * 1024) fail('opaque_reasoning_replay_unsupported');
+export function validateReasoningSignature(signature, modelId = 'ultimate', onDiagnostic) {
+  if (typeof signature !== 'string') failOpaqueReasoning('invalid_signature', onDiagnostic);
+  if (Buffer.byteLength(signature) > OPAQUE_REASONING_LIMITS.wrapperBytes) failOpaqueReasoning('signature_oversized', onDiagnostic);
   let details;
-  try { details = JSON.parse(signature); } catch { fail('opaque_reasoning_replay_unsupported'); }
-  reasoningDetailsToItem(details, modelId);
+  try { details = JSON.parse(signature); } catch { failOpaqueReasoning('signature_invalid_json', onDiagnostic); }
+  reasoningDetailsToItem(details, modelId, onDiagnostic);
 }
 
 // Stop waiting even when a local read or injected transport ignores cancellation.

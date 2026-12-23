@@ -63,6 +63,14 @@ describe("Qoder and account-limit terminal classification", () => {
 		expect(produce).toHaveBeenCalledTimes(2);
 	});
 
+	it.each(["Qoder: credential_unavailable", "Qoder: credential_identity_unavailable", "Qoder: credential_format_invalid"])(
+		"matches Qoder credential terminal code as non-retryable: %s",
+		(errorMessage) => {
+			expect(isRetryableAssistantError(error(errorMessage))).toBe(false);
+			expect(isNonRetryableAuthAssistantError(error(errorMessage))).toBe(true);
+		},
+	);
+
 	it("classifies non-retryable credential resolution failures for the session breaker", () => {
 		expect(isNonRetryableAuthAssistantError(error('Failed to resolve API key for provider "anthropic"'))).toBe(true);
 		expect(isNonRetryableAuthAssistantError(error("Qoder: credential_expired_login_with_qodercli"))).toBe(true);

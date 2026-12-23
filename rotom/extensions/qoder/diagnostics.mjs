@@ -22,7 +22,15 @@ const ERROR_CODES = new Set([
   'stream_failed', 'invalid_tool_id', 'invalid_tool_arguments', 'model_refusal', 'quota_exceeded',
   ...TERMINAL_FRAME_CODES,
 ]);
-const DIAGNOSTIC_CODES = new Set(['upstream_error_frame', 'legacy_error', 'transport_failure', 'invalid_tool_id', 'invalid_tool_arguments', 'request_images_omitted', 'foreign_reasoning_stripped']);
+const DIAGNOSTIC_CODES = new Set(['upstream_error_frame', 'legacy_error', 'transport_failure', 'invalid_tool_id', 'invalid_tool_arguments', 'request_images_omitted', 'foreign_reasoning_stripped', 'opaque_reasoning_replay_unsupported']);
+const OPAQUE_REASONING_REASONS = new Set([
+  'unsupported_model', 'unsupported_role', 'unsupported_role_or_model', 'unsupported_tool_signature',
+  'malformed_item', 'invalid_id', 'invalid_encrypted_content', 'encrypted_content_oversized', 'invalid_target_hash',
+  'invalid_details', 'invalid_format', 'wrapper_oversized', 'wrapper_invalid_json', 'id_mismatch',
+  'invalid_signature', 'signature_oversized', 'signature_invalid_json',
+  'unsupported_field', 'reasoning_not_enabled', 'opaque_not_enabled', 'duplicate_item', 'item_after_finish',
+  'raw_replay_override', 'cosy_format_requires_legacy',
+]);
 const safe = (value, max = 256) => typeof value === 'string' && value ? value.slice(0, max) : undefined;
 const record = value => value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
 
@@ -73,6 +81,12 @@ export function qoderDiagnosticAttributes(value) {
       'pi.ai.qoder.diagnostic_code': code,
       ...(Number.isSafeInteger(images) && images > 0 ? { 'pi.ai.qoder.images_omitted': images } : {}),
       ...(Number.isSafeInteger(bytes) && bytes > 0 ? { 'pi.ai.qoder.image_bytes_omitted': bytes } : {}),
+    };
+  }
+  if (code === 'opaque_reasoning_replay_unsupported') {
+    return {
+      'pi.ai.qoder.diagnostic_code': code,
+      ...(OPAQUE_REASONING_REASONS.has(diagnostic.reason) ? { 'pi.ai.qoder.opaque_reasoning_reason': diagnostic.reason } : {}),
     };
   }
   if (code === 'foreign_reasoning_stripped') {

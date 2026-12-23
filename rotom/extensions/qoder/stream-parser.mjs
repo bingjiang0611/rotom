@@ -1,6 +1,6 @@
 import { QoderError } from './auth.mjs';
 import { creditFields } from './credits.mjs';
-import { QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT, reasoningItem } from './capabilities.mjs';
+import { QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT, reasoningItem, failOpaqueReasoning as failOpaque } from './capabilities.mjs';
 import { usageOnly, emptyContextManagement, legacyTiming, parseFrame } from './stream-frames.mjs';
 
 const encoder = new TextEncoder();
@@ -148,11 +148,11 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       const delta = choice.delta === undefined && allowOpaqueReasoning && opaqueModelId === 'ultimate' && ['stop', 'tool_calls'].includes(choice.finish_reason) && !('message' in choice) ? {} : choice.delta;
       if (!record(delta)) fail('invalid_delta');
       // Preserve only supported model content, never raw_usage/account metadata.
-      if (delta.reasoning_details || delta.reasoning_content_signature) fail('opaque_reasoning_replay_unsupported');
+      if (delta.reasoning_details || delta.reasoning_content_signature) failOpaque('unsupported_field', onDiagnostic);
       let opaque;
       if (delta.reasoning_item != null) {
-        if (!allowReasoning || !allowOpaqueReasoning || opaqueSeen || finished) fail('opaque_reasoning_replay_unsupported');
-        opaque = reasoningItem(delta.reasoning_item, opaqueModelId, allowLegacyEnvelope && opaqueModelId === 'ultimate' && Object.hasOwn(delta.reasoning_item, 'target_hash')); opaqueSeen = true;
+        if (!allowReasoning || !allowOpaqueReasoning || opaqueSeen || finished) failOpaque(!allowReasoning ? 'reasoning_not_enabled' : !allowOpaqueReasoning ? 'opaque_not_enabled' : opaqueSeen ? 'duplicate_item' : 'item_after_finish', onDiagnostic);
+        opaque = reasoningItem(delta.reasoning_item, opaqueModelId, allowLegacyEnvelope && opaqueModelId === 'ultimate' && Object.hasOwn(delta.reasoning_item, 'target_hash'), onDiagnostic); opaqueSeen = true;
       }
       if (delta.reasoning || delta.reasoning_text) fail('unsupported_reasoning_field');
       if (delta.reasoning_content && !allowReasoning) fail('reasoning_not_validated');

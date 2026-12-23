@@ -41,7 +41,7 @@ test('Sonus/Ultimate function_call terminal translates only on their observed CO
 test('opaque support stays opt-in and duplicate/unknown/partial items fail closed',async()=>{
   await assert.rejects(normalize(frame({reasoning_item:item})+end,{allowReasoning:true}),/opaque_reasoning_replay_unsupported/);
   await assert.rejects(normalize(frame({reasoning_item:item})+frame({reasoning_item:item})+end));
-  for(const value of [{id:'only'},{...item,extra:'private'},{...item,id:'\n'},{...item,encrypted_content:'x'.repeat(65537)}])await assert.rejects(normalize(frame({reasoning_item:value})+end));
+  for(const value of [{id:'only'},{...item,extra:'private'},{...item,id:'\n'},{...item,encrypted_content:'x'.repeat(512*1024+1)}])await assert.rejects(normalize(frame({reasoning_item:value})+end));
   await assert.rejects(normalize(frame({reasoning_details:details})+end));
   await assert.rejects(normalize(frame({reasoning_content_signature:'not supported'})+end));
 });

@@ -51,7 +51,7 @@ export const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPatt
 	"^Qoder: upstream_error_frame_(?:401|402|403|quota|auth|permission)$",
 	"^Qoder: quota_exceeded$",
 	"^Qoder: credential_expired",
-	"^Qoder: credit(?:al)?_(?:unavailable|identity_unavailable|format_invalid)",
+	"^Qoder: credential_(?:unavailable|identity_unavailable|format_invalid)",
 	"^Qoder: oauth_(?:login_required|credential_invalid|refresh_.*login_required)",
 	"^Qoder: account_changed",
 	"^No API key found for ",
