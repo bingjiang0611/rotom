@@ -1,6 +1,6 @@
 // // Coordinate/geometry primitives, hit-tests and the background-activation guard.
 import { validateCoordinateHit } from "./coordinate-click.js";
-import { HIT_TEST_MAX_ATTEMPTS_V1, HIT_TEST_MAX_CHAIN_V1, HIT_TEST_RETRY_MS_V1, domRelationToHitV1, hitTestNodeFactsV1, occlusionRefusalV1, occlusionVerdictV1 } from "./hit-test.js";
+import { HIT_TEST_MAX_ATTEMPTS_V1, HIT_TEST_MAX_CHAIN_V1, HIT_TEST_RETRY_MS_V1, domRelationToHitV1, hitTestNodeFactsV1, modalOccluderV1, occlusionRefusalV1, occlusionVerdictV1, targetInteriorPointsV1 } from "./hit-test.js";
 import { readInteractionTargetState } from "./interaction-target-state.js";
 import { operationChrome } from "./operation-chrome.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
@@ -282,6 +282,13 @@ export async function clearDispatchPointV1(debuggee, point, targetBackendNodeId,
 		if (verdict === undefined || verdict.occluded !== true) return verdict;
 		assertOperation();
 		if (attempt < HIT_TEST_MAX_ATTEMPTS_V1) await delay(HIT_TEST_RETRY_MS_V1);
+	}
+	if (verdict !== undefined && !modalOccluderV1(verdict.occluder)) {
+		const points = await targetInteriorPointsV1(debuggee, targetBackendNodeId, point, assertOperation).catch(() => []);
+		for (const candidate of points) {
+			const secondary = await hitTestPointV1(debuggee, candidate, targetBackendNodeId, assertOperation);
+			if (secondary !== undefined && secondary.occluded !== true) return { ...secondary, point: candidate };
+		}
 	}
 	throw new Error(occlusionRefusalV1(verdict.occluder, point));
 }

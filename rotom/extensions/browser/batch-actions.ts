@@ -27,7 +27,8 @@ export function parseBatchActionsV1(params: Record<string, unknown>) {
 	if (!Array.isArray(params.actions) || params.actions.length === 0) throw new Error("actions 必须是非空数组");
 	if (params.actions.length > MAX_BATCH_STEPS_V1) throw new Error(`actions 单次最多 ${MAX_BATCH_STEPS_V1} 步`);
 	if (params.action !== undefined) throw new Error("action 与 actions 互斥");
-	if (params.operation !== "execute") throw new Error("actions 只允许 operation=execute");
+	const operation = params.operation === undefined ? "execute" : params.operation;
+	if (operation !== "execute") throw new Error("actions 只允许 operation=execute");
 	// A batch carries its own tab; per-step tab switches would silently change the target
 	// between steps, so only the call-level `tabName` is honoured.
 	const steps = params.actions.map((step, index) => {

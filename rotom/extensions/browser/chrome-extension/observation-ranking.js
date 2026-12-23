@@ -21,6 +21,24 @@ export const RANK_ACTIONABLE_ROLES_V1 = new Set([
 
 const MODAL_ROLES_V1 = new Set(["dialog", "alertdialog"]);
 const ROOT_SCOPE_ID_V1 = "r";
+/** Empty structural wrappers carry no information; interactive roles are never in this set. */
+export const STRUCTURAL_WRAPPER_ROLES_V1 = new Set(["generic", "none", "presentation"]);
+
+/**
+ * Drop empty generic/none/presentation wrappers from a flat observation node list.
+ * Wrappers with a name or any state stay, so stateful or labelled containers are preserved
+ * alongside every actionable control, heading, landmark, alert and text node.
+ */
+export function pruneStructuralWrappersV1(nodes) {
+	if (!Array.isArray(nodes)) return [];
+	return nodes.filter((node) => {
+		if (!node || typeof node !== "object") return true;
+		if (!STRUCTURAL_WRAPPER_ROLES_V1.has(node.role)) return true;
+		if (typeof node.name === "string" && node.name.trim().length > 0) return true;
+		if (Array.isArray(node.states) && node.states.length > 0) return true;
+		return false;
+	});
+}
 
 function hasVisibleBox(rect) {
 	return rect !== undefined && rect.width > 0 && rect.height > 0;

@@ -7,7 +7,7 @@ import { attach } from "./relay-attach.js";
 import { requestHumanInterventionV1 } from "./relay-human.js";
 import { performInteraction } from "./relay-interaction.js";
 import { handleDevtoolsOperationV1 } from "./relay-op-devtools.js";
-import { handleConsoleOperationV1, handleDownloadsOperationV1, handleNetworkOperationV1, handleReadFullOperationV1, handleScreenshotOperationV1, handleSnapshotOperationV1 } from "./relay-op-observe.js";
+import { handleConsoleOperationV1, handleDownloadsOperationV1, handleExtractOperationV1, handleNetworkOperationV1, handleReadFullOperationV1, handleScreenshotOperationV1, handleSnapshotOperationV1, handleWaitForOperationV1 } from "./relay-op-observe.js";
 import { handleClaimOperationV1, handleCloseOperationV1, handleDiscoverOperationV1, handleHandoffOperationV1, handleHelloOperationV1, handleNavigateOperationV1, handleOpenOperationV1, handleRecoverOperationV1, handleSwitchOperationV1, handleTabsOperationV1, handleTransferOperationV1, handleWaitOperationV1 } from "./relay-op-session.js";
 import { record } from "./relay-shared.js";
 import { owned } from "./relay-state.js";
@@ -48,6 +48,8 @@ export async function handleOperation(state, operation, payload, expectedEpoch, 
 	if (operation === "console") return handleConsoleOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "network") return handleNetworkOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "wait") return handleWaitOperationV1(state, payload, assertOperation, expectedEpoch);
+	if (operation === "extract") return handleExtractOperationV1(state, payload, assertOperation);
+	if (operation === "wait_for") return handleWaitForOperationV1(state, payload, assertOperation);
 	if (operation === "navigate") return handleNavigateOperationV1(state, payload, assertOperation, expectedEpoch, startedAt);
 	if (operation === "screenshot") return handleScreenshotOperationV1(state, payload, assertOperation, expectedEpoch);
 	if (operation === "downloads") return handleDownloadsOperationV1(state, payload, assertOperation, expectedEpoch);

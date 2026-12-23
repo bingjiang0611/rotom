@@ -25,7 +25,7 @@ export function registerBrowserInteractV1(pi: ExtensionAPI, runtime: BrowserRunt
 			"click/dblclick/right_click/hover/type hit-test the dispatch point: a covered target refuses cleanly with the occluder (nothing dispatched); force: true skips it.",
 		],
 		parameters: Type.Object({
-			operation: StringEnum(BROWSER_INTERACT_OPERATIONS_V1),
+			operation: Type.Optional(StringEnum(BROWSER_INTERACT_OPERATIONS_V1, { description: "Defaults to execute." })),
 			tabName: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 			action: Type.Optional(StringEnum(BROWSER_INTERACTION_ACTIONS_V1, { description: "One action to run; mutually exclusive with `actions`." })),
 			actions: Type.Optional(Type.Array(Type.Object({

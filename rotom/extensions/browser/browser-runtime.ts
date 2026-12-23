@@ -5,7 +5,7 @@ import { BrowserRelayClientV1, BrowserRelayUnavailableErrorV1 } from "./browser-
 import { observationTextBaseline } from "./chrome-extension/interaction-observation.js";
 import { type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { BROWSER_INTERACTION_AUDIT_ENTRY, MAX_RESULT_BYTES, MAX_SNAPSHOT_CURSORS } from "./tool-contract.ts";
-import { record, validateTabs, browserResult } from "./tool-results.ts";
+import { record, validateTabs, browserResult, RESULT_FENCE_OVERHEAD_BYTES } from "./tool-results.ts";
 import { relayClientTimeoutMs } from "./chrome-extension/relay-deadline.js";
 import { type BrowserLeaseCapabilityV1, BROWSER_LEASE_SCOPE_ENV_V1, loadBrowserLeaseForCallV1, checkBrowserLeaseV1 } from "./browser-lease.ts";
 import { dirname } from "node:path";
@@ -309,7 +309,7 @@ export function createBrowserRuntimeV1(pi: ExtensionAPI, dependencies: BrowserRe
 			result = { kind: "observation", observation: { ...publicObservation, nodes }, offset, availableNodes: observation.nodes.length, ...(selection ? { selection } : {}) };
 			if (nextOffset < observation.nodes.length)
 				result.nextCursor = "pending";
-			if (Buffer.byteLength(JSON.stringify(result), "utf8") <= MAX_RESULT_BYTES || limit === 1)
+			if (Buffer.byteLength(JSON.stringify(result), "utf8") + RESULT_FENCE_OVERHEAD_BYTES <= MAX_RESULT_BYTES || limit === 1)
 				break;
 			limit = Math.max(1, Math.floor(limit / 2));
 		}
