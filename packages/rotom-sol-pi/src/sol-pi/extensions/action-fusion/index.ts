@@ -31,7 +31,7 @@ import {
 import { Type } from "typebox";
 import { resolveToolPath } from "./file-queue.ts";
 import { isNestedToolCallId, renderSolPiTool, showSolPiSavings } from "../../tui.ts";
-import { createThenRunSchema, runFusedMutation, type ThenRunInput, type ThenRunStatus } from "./then-run.ts";
+import { createThenRunSchema, normalizeThenRun, runFusedMutation, type ThenRunInput, type ThenRunStatus } from "./then-run.ts";
 
 const EDIT_THEN_RUN_DESCRIPTION =
 	"Synchronous foreground command to run next on this file after the edit succeeds — e.g. quick build, test, or check; optional hard timeout in seconds (no default timeout; does not auto-background—use bash or job_start for long-running commands or servers). Skipped if the edit fails; a non-zero exit or timeout is reported as failed but keeps the edit.";
@@ -103,11 +103,13 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 			...editTemplate,
 			parameters: editParameters,
 			async execute(toolCallId, input, signal, onUpdate, ctx) {
-				const { then_run, ...editInput } = input as typeof input & { then_run?: ThenRunInput };
+				const { then_run, ...editInput } = input as typeof input & { then_run?: ThenRunInput | string };
+				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
+				if (then_run !== undefined && thenRun === undefined) throw new Error("Invalid then_run: expected a command string or { command, timeout? }.");
 				const { result, status } = await runFusedMutation({
 					toolCallId,
 					absolutePath: resolveToolPath(ctx.cwd, input.path),
-					thenRun: then_run,
+					thenRun,
 					bashOptions: options.bashOptions,
 					signal,
 					ctx,
@@ -134,11 +136,13 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 			...writeTemplate,
 			parameters: writeParameters,
 			async execute(toolCallId, input, signal, onUpdate, ctx) {
-				const { then_run, ...writeInput } = input as typeof input & { then_run?: ThenRunInput };
+				const { then_run, ...writeInput } = input as typeof input & { then_run?: ThenRunInput | string };
+				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
+				if (then_run !== undefined && thenRun === undefined) throw new Error("Invalid then_run: expected a command string or { command, timeout? }.");
 				const { result, status } = await runFusedMutation({
 					toolCallId,
 					absolutePath: resolveToolPath(ctx.cwd, input.path),
-					thenRun: then_run,
+					thenRun,
 					bashOptions: options.bashOptions,
 					signal,
 					ctx,
@@ -164,6 +168,7 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 }
 
 export type { ThenRunInput } from "./then-run.ts";
+export { normalizeThenRun } from "./then-run.ts";
 export {
 	assertUnchangedBeforeCommand,
 	executeMutationThenRun,

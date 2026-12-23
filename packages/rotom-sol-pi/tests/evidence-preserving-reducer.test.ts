@@ -111,6 +111,36 @@ describe("evidence-preserving reducer", () => {
 		expect(DIAGNOSTIC_COMMAND.test("rg test src")).toBe(false);
 	});
 
+	it.each([
+		"vitest run",
+		"npx vitest run tests/foo.test.ts",
+		"tsc --noEmit",
+		"node --test test/unit.test.mjs",
+		"xcodebuild -scheme App test",
+		"swift test",
+		"cargo check",
+		"cargo clippy --all-targets",
+		"eslint src",
+		"biome check .",
+		"jest --runInBand",
+		"go test ./...",
+		"./mvnw test",
+		"gradle test",
+		"npm run check",
+		"npm run test",
+		"npm run build",
+		"npm run typecheck",
+		"pnpm run typecheck",
+	])("recognizes real repo diagnostic command %s", (command) => {
+		expect(DIAGNOSTIC_COMMAND.test(command)).toBe(true);
+	});
+
+	it("rejects unrelated commands", () => {
+		for (const command of ["git status", "ls -la", "cat package.json", "echo ok"]) {
+			expect(DIAGNOSTIC_COMMAND.test(command)).toBe(false);
+		}
+	});
+
 	it("loads a configured reducer provider/model route", async () => {
 		const root = await storeRoot();
 		const config = loadReducerConfig(root, {
@@ -192,7 +222,7 @@ describe("evidence-preserving reducer", () => {
 		const receipt = result.content[0]?.text ?? "";
 		expect(receipt).toMatch(/status=failure/u);
 		expect(receipt).toMatch(/line=2/u);
-		expect(receipt).toMatch(/reducer_provider=openai-codex/u);
+		expect(receipt).toContain(`reducer_provider=${REDUCER_MODEL.provider}`);
 		expect(receipt).toContain(`reducer_model=${REDUCER_MODEL.id}`);
 		expect(receipt).toMatch(/authority=Sol retains diagnosis/u);
 		expect(Buffer.byteLength(receipt)).toBeLessThan(Buffer.byteLength(body));

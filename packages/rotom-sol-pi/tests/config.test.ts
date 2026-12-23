@@ -38,6 +38,7 @@ describe("SoL-Pi config", () => {
 		expect(DEFAULT_CONFIG.cacheWriteReadRatio).toBe(12.5);
 		expect(DEFAULT_CONFIG.evidencePreservingReducerProvider).toBe(DEFAULT_REDUCER_PROVIDER);
 		expect(DEFAULT_CONFIG.evidencePreservingReducerModel).toBe(DEFAULT_REDUCER_MODEL);
+		expect(DEFAULT_CONFIG.compactionOffload).toBe(true);
 	});
 
 	it("loads the global config as a fallback", () => {

@@ -15,10 +15,12 @@ import {
 	validateReceipt,
 } from "../src/sol-pi/extensions/evidence-preserving-reducer/index.ts";
 import { archiveBody } from "../src/sol-pi/extensions/evidence-preserving-reducer/archive.ts";
+import type { Complete } from "./evidence-preserving-reducer-helpers.ts";
 import { FakePi, FakeSessionManager, fakeContext } from "./helpers.ts";
 import {
 	ACTIVE_MODEL,
 	bashEvent,
+	contextInput,
 	failureReceipt,
 	fusedEvent,
 	loadReducerTest as load,
@@ -392,5 +394,84 @@ describe("evidence-preserving reducer validation and fallback", () => {
 			),
 		).toBeUndefined();
 		expect(calls).toBe(0);
+	});
+});
+
+describe("reasoning-model JSON receipt extraction", () => {
+	it("accepts think-wrapped, fenced, and prose-wrapped receipts", async () => {
+		const body = `ERROR broken target\n${"diagnostic line\n".repeat(400)}`;
+		const archive = await archiveBody(await storeRoot(), body);
+		const raw = JSON.stringify({
+			schema: REDUCER_RECEIPT_SCHEMA,
+			source_sha256: archive.hash,
+			status: "failure",
+			uncertain: false,
+			evidence: [{ kind: "failure", quote: "ERROR broken target" }],
+		});
+		const variants = [
+			`<think>reasoning with { braces }</think>\n${raw}`,
+			`\`\`\`json\n${raw}\n\`\`\``,
+			`<think>plan</think>\n\`\`\`json\n${raw}\n\`\`\``,
+			`Here is the result:\n${raw}\nDone.`,
+		];
+		for (const variant of variants) {
+			const checked = validateReceipt(variant, archive, body, true);
+			expect(checked.ok).toBe(true);
+		}
+	});
+
+	it("reports extraction telemetry without echoing rejected model output", async () => {
+		const body = `ERROR broken target\n${"diagnostic line\n".repeat(400)}`;
+		const archive = await archiveBody(await storeRoot(), body);
+		const checked = validateReceipt("<think>private reasoning text</think>not json", archive, body, true);
+		expect(checked.ok).toBe(false);
+		if (checked.ok) return;
+		expect(checked.reason).toBe("invalid-json");
+		expect(checked.jsonDiagnostic).toEqual({
+			rawChars: "<think>private reasoning text</think>not json".length,
+			strippedThink: true,
+			strippedFence: false,
+			extractedObject: false,
+		});
+		expect(JSON.stringify(checked)).not.toContain("private reasoning text");
+	});
+
+	it("accepts a fenced receipt from the reducer model end to end", async () => {
+		const root = await storeRoot();
+		const signal = "ERROR fenced failure";
+		const body = `${signal}\n${"diagnostic output\n".repeat(400)}`;
+		const completion: Complete = async (model, context) => {
+			const input = contextInput(context);
+			const raw = JSON.stringify({
+				schema: REDUCER_RECEIPT_SCHEMA,
+				source_sha256: sourceHash(input),
+				status: "failure",
+				uncertain: false,
+				evidence: [{ kind: "failure", quote: signal }],
+			});
+			return {
+				role: "assistant",
+				content: [{ type: "text", text: `<think>check log</think>\n\`\`\`json\n${raw}\n\`\`\`` }],
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				usage: {
+					input: 10,
+					output: 10,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 20,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: Date.now(),
+			};
+		};
+		const { context, manager, pi } = load(root, completion);
+		const result = (await pi.emit("tool_result", bashEvent(body), context)) as {
+			content: { type: string; text: string }[];
+		};
+		expect(result.content[0]?.text ?? "").toMatch(/^sol_pi_evidence_receipt_v1\n/u);
+		expect(manager.customEntryData().some((entry) => entry.kind === "applied")).toBe(true);
 	});
 });

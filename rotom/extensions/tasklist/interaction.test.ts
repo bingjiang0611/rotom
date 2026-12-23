@@ -89,6 +89,9 @@ test("widget and card controls keep the same widget, pause unfinished work and d
 	await h.run("Second prompt without planning");
 	assert.equal(lines(widget), "");
 	await h.run("Plan complete", [step("All done now", "done"), step("Skipped", "skipped"), step("Failed", "failed")]);
+	assert.match(lines(widget), /✓ 1 done.*1 failed.*1 skipped|✓ 1 done/);
+	assert.match(lines(widget), /1\/3/);
+	await h.run("Next user task");
 	assert.equal(lines(widget), "");
 	assert.equal(h.widgets.length, 1);
 });

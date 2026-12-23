@@ -29,6 +29,7 @@ import {
 	formatFileOperations,
 	SUMMARIZATION_SYSTEM_PROMPT,
 	SUMMARY_SOURCE_RULES,
+	MAX_READ_FILES,
 	serializeMessagesForSummary,
 } from "./utils.ts";
 
@@ -213,7 +214,7 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 		if (entry.type === "branch_summary" && !entry.fromHook && entry.details) {
 			const details = entry.details as BranchSummaryDetails;
 			if (Array.isArray(details.readFiles)) {
-				for (const f of details.readFiles) fileOps.read.add(f);
+				for (const f of details.readFiles.slice(-MAX_READ_FILES)) fileOps.read.add(f);
 			}
 			if (Array.isArray(details.modifiedFiles)) {
 				// Modified files go into both edited and written for proper deduplication

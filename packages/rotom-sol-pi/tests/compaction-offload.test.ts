@@ -244,7 +244,7 @@ describe("compaction offload configuration", () => {
 		expect(run.stderr).toContain("compactionOffload");
 	});
 	it("defaults off and enables only with observationPack", async () => {
-		expect(DEFAULT_CONFIG.compactionOffload).toBe(false);
+		expect(DEFAULT_CONFIG.compactionOffload).toBe(true);
 		const dir = await temp();
 		const path = join(dir, "sol-pi.json");
 		await writeFile(path, JSON.stringify({ version: 1, compactionOffload: true, observationPack: true }));

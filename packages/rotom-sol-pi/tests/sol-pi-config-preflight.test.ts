@@ -36,8 +36,8 @@ function run(config: string, requireAllEnabled = true) {
 	});
 }
 
-const DEFAULT_EPR_PROVIDER = ["openai", "codex"].join("-");
-const DEFAULT_EPR_MODEL = ["gpt-5.6", "luna"].join("-");
+const DEFAULT_EPR_PROVIDER = "tokenswitch";
+const DEFAULT_EPR_MODEL = "Deepseek-V4.1-Flash-1214";
 
 const ALL_ENABLED = {
 	version: 1,

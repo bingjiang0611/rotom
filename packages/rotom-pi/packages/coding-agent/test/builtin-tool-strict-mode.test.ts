@@ -27,7 +27,7 @@ describe("strict built-in tools", () => {
 			expect(definitions[name].constrainedSampling).toBeUndefined();
 		}
 		// Strictness is a provider-side conversion, not a change to the execution schema.
-		expect(definitions.read.parameters.required).toEqual(["path"]);
+		expect(definitions.read.parameters.required ?? []).toEqual([]);
 		expect(definitions.bash.parameters.required).toEqual(["command"]);
 	});
 

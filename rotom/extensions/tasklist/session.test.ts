@@ -8,6 +8,7 @@ import { fauxAssistantMessage, fauxToolCall, type FauxResponseFactory } from "..
 import { decodeProbeBody } from "../../../experiments/qoder-provider/probe-wire.mjs";
 import { legacyBody } from "../qoder/legacy.mjs";
 import { buildQoderPayload } from "../qoder/messages.mjs";
+import { copy } from "./copy.ts";
 import { TASKLIST_TOOL as toolName } from "./model.ts";
 import { allSteps, fixture, lines, step } from "./test-fixture.ts";
 
@@ -24,23 +25,28 @@ test("update_steps exposes only portable schema constraints and rejects invalid 
 		format: [step("a\u200bb")],
 		lineSeparator: [step("a\u2028b")],
 		paragraphSeparator: [step("a\u2029b")],
-		tooLong: [step("😀".repeat(65))],
+		tooLong: [step("😀".repeat(141))],
 		tooMany: Array.from({ length: 13 }, () => step("a")),
 		badStatus: [step("a", "other")],
 	})) {
 		await assert.rejects(() => definition.execute("invalid", { steps }, undefined, undefined, ctx),
-			/Expected up to 12 steps with nonblank single-line titles of 1–64 characters and valid statuses\./, label);
+			/^Error: Expected up to 12 steps with nonblank single-line titles of 1–140 characters and valid statuses, or 1–12 updates with a 1-based index and title or status\.$/, label);
 	}
-	assert.deepEqual(JSON.parse(JSON.stringify(definition.parameters)), {
-		type: "object", required: ["steps"], additionalProperties: false,
-		properties: { steps: { type: "array", maxItems: 12, items: {
-			type: "object", required: ["title", "status"], additionalProperties: false,
-			properties: {
-				title: { type: "string", minLength: 1, maxLength: 64 },
-				status: { type: "string", enum: ["pending", "in_progress", "done", "skipped", "failed"] },
-			},
-		} } },
-	});
+	const parameters = JSON.parse(JSON.stringify(definition.parameters));
+	assert.equal(parameters.additionalProperties, false);
+	assert.deepEqual(Object.keys(parameters.properties).sort(), ["steps", "updates"]);
+	assert.equal(parameters.properties.steps.type, "array");
+	assert.equal(parameters.properties.steps.maxItems, 12);
+	assert.deepEqual(parameters.properties.steps.items.required, ["title", "status"]);
+	assert.equal(parameters.properties.steps.items.properties.title.maxLength, 140);
+	assert.deepEqual(parameters.properties.steps.items.properties.status.enum, ["pending", "in_progress", "done", "skipped", "failed"]);
+	assert.equal(parameters.properties.updates.type, "array");
+	assert.equal(parameters.properties.updates.minItems, 1);
+	assert.equal(parameters.properties.updates.maxItems, 12);
+	assert.deepEqual(parameters.properties.updates.items.required, ["index"]);
+	assert.equal(parameters.properties.updates.items.properties.index.minimum, 1);
+	assert.equal(parameters.properties.updates.items.properties.index.maximum, 12);
+	assert.equal(parameters.properties.updates.items.properties.title.maxLength, 140);
 });
 
 test("real Pi validates, replaces, persists and renders independent snapshots with errors visible", async t => {
@@ -68,7 +74,7 @@ test("real Pi validates, replaces, persists and renders independent snapshots wi
 	display.setExpanded(true);
 	assert.match(lines(display), /First active/);
 	assert.doesNotMatch(lines(display), /Replacement/);
-	for (const invalid of [[step("")], [step(" ")], [step("a".repeat(65))], [step("a\nb")], [step("a\u2028b")], [step("\x1b[2J")], Array.from({length: 13}, () => step("a")), [step("a", "other")]]) {
+	for (const invalid of [[step("")], [step(" ")], [step("a".repeat(141))], [step("a\nb")], [step("a\u2028b")], [step("\x1b[2J")], Array.from({length: 13}, () => step("a")), [step("a", "other")]]) {
 		const error = await h.run("Try invalid steps", invalid);
 		assert.ok(error?.role === "toolResult" && error.isError, JSON.stringify(invalid));
 		display.setExpanded(false);
@@ -188,4 +194,44 @@ test("a checklist update is dispatched while an ordinary tool in the same batch 
 	assert.equal(results.length, 2);
 	assert.ok(results.every(m => !m.isError));
 	assert.deepEqual(results.find(m => m.toolName === "fixture_wait")?.content, [{ type: "text", text: "Checklist ran concurrently" }]);
+});
+
+test("update_steps supports incremental updates, 140-char titles and static prompt guidelines", async t => {
+	const h = await fixture(t);
+	const registered = h.extension.tools.get(toolName)!;
+	assert.deepEqual(registered.definition.promptGuidelines, [copy.guideline]);
+	assert.equal(h.extension.handlers.has("context"), false);
+	const runArgs = async (args: Record<string, unknown>) => {
+		h.provider.setResponses([
+			fauxAssistantMessage(fauxToolCall(toolName, args), { stopReason: "toolUse" }),
+			fauxAssistantMessage("Fixture finished."),
+		]);
+		await h.session.prompt("Update the plan");
+		return h.session.messages.findLast(m => m.role === "toolResult" && m.toolName === toolName);
+	};
+	const longTitle = "a".repeat(140);
+	const created = await runArgs({ steps: [step(longTitle, "in_progress"), step("Second")] });
+	assert.ok(created?.role === "toolResult" && !created.isError);
+	assert.equal(created.details.steps[0].title.length, 140);
+	const statusUpdate = await runArgs({ updates: [{ index: 1, status: "done" }] });
+	assert.ok(statusUpdate?.role === "toolResult" && !statusUpdate.isError);
+	assert.deepEqual(statusUpdate.details, { steps: [step(longTitle, "done"), step("Second")] });
+	assert.deepEqual(statusUpdate.content, [{ type: "text", text: "Updated: 1/2 done." }]);
+	const titleUpdate = await runArgs({ updates: [{ index: 2, title: "Renamed", status: "in_progress" }] });
+	assert.ok(titleUpdate?.role === "toolResult" && !titleUpdate.isError);
+	assert.deepEqual(titleUpdate.details, { steps: [step(longTitle, "done"), step("Renamed", "in_progress")] });
+	for (const [label, args] of Object.entries({
+		both: { steps: [step("A")], updates: [{ index: 1, status: "done" }] },
+		neither: {},
+		emptyUpdates: { updates: [] },
+		outOfRange: { updates: [{ index: 3, status: "done" }] },
+		noFields: { updates: [{ index: 1 }] },
+		zeroIndex: { updates: [{ index: 0, status: "done" }] },
+		fractionalIndex: { updates: [{ index: 1.5, status: "done" }] },
+		badTitle: { updates: [{ index: 1, title: "a".repeat(141) }] },
+		badStatus: { updates: [{ index: 1, status: "other" }] },
+	})) {
+		const error = await runArgs(args);
+		assert.ok(error?.role === "toolResult" && error.isError, label);
+	}
 });
