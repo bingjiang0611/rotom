@@ -256,6 +256,9 @@ export function formatStatus(
 		}
 		return `paused · automatic limit ${goal.automaticModelTurns}/${automaticTurnLimit}`;
 	}
+	if (goal.status === "paused" && goal.safetyPauseCause === "checkpoint") {
+		return `paused · soft checkpoint · ${automatic}`;
+	}
 	if (goal.status === "paused")
 		return `paused${goal.stopReason ? ` · ${GOAL_STOP_REASONS[goal.stopReason]}` : ""} · ${automatic}`;
 	if (goal.status === "blocked") return `blocked · ${automatic}`;
@@ -308,11 +311,19 @@ export function goalSummary(
 			: []),
 	];
 	if (goal.safetyPauseCause) {
-		summary.push(
-			goal.safetyPauseCause === "continuation_limit"
-				? `Safety pause: automatic-work limit reached (${goal.automaticModelTurns} of ${automaticTurnLimit ?? "Unlimited"} responses). Progress is saved; open /goal to review and continue.`
-				: "Safety pause: no progress. Progress is saved; open /goal to review and continue.",
-		);
+		if (goal.safetyPauseCause === "continuation_limit") {
+			summary.push(
+				`Safety pause: automatic-work limit reached (${goal.automaticModelTurns} of ${automaticTurnLimit ?? "Unlimited"} responses). Progress is saved; open /goal to review and continue.`,
+			);
+		} else if (goal.safetyPauseCause === "checkpoint") {
+			summary.push(
+				`Soft checkpoint pause: ${goal.checkpointWindowTurns ?? 0} automatic responses in this window. Progress is saved; /goal resume continues with a fresh window, /goal edit <objective> adjusts, and /goal pause or /goal clear stops.`,
+			);
+		} else {
+			summary.push(
+				"Safety pause: no progress. Progress is saved; open /goal to review and continue.",
+			);
+		}
 	}
 	summary.push(`Commands: ${goalCommandHint(goal)}`);
 	return summary.join("\n");

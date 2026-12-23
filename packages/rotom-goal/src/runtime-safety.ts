@@ -109,7 +109,11 @@ export function stopActiveGoalOn(
 	}
 
 	const stopReason =
-		request.kind === "agent_interruption" ? (request.cause ?? request.kind) : request.kind;
+		request.kind === "agent_interruption"
+			? (request.cause ?? request.kind)
+			: request.kind === "safety_pause" && request.cause === "checkpoint"
+				? "checkpoint"
+				: request.kind;
 	runtime.activeGoal = { ...transitionGoal(goal, status), stopReason };
 	if (terminalReason !== undefined) runtime.setTerminalReason(runtime.activeGoal.id, terminalReason);
 	const stoppedGoal = runtime.activeGoal;
@@ -183,13 +187,17 @@ export function recordAutomaticTurnOn(runtime: GoalRuntime, ctx: StatusContext, 
 	const candidate = message as { role?: unknown; stopReason?: unknown } | undefined;
 	if (candidate?.role === "assistant" && candidate.stopReason === "aborted") return false;
 	goal.automaticModelTurns = Math.min(Number.MAX_SAFE_INTEGER, goal.automaticModelTurns + 1);
+	goal.checkpointWindowTurns = Math.min(
+		Number.MAX_SAFE_INTEGER,
+		(goal.checkpointWindowTurns ?? 0) + 1,
+	);
 	runtime.recordGoalUsage(goal, ctx);
 	runtime.persistGoal(goal);
 	runtime.updateStatus(ctx, goal);
 	// Terminal errors need agent_end classification before a safety pause can
 	// choose between usage_limited, blocked, or retryable cleanup.
 	if (candidate?.role === "assistant" && candidate.stopReason === "error") return false;
-	return runtime.enforceAutomaticTurnLimit(ctx, true);
+	return runtime.enforceAutomaticTurnLimit(ctx, true) || runtime.enforceCheckpointGuardrail(ctx, true);
 }
 
 export function recordAutomaticRunProgressOn(
@@ -236,6 +244,41 @@ export function enforceAutomaticTurnLimitOn(
 		return false;
 	}
 	return runtime.pauseGoalForSafety(ctx, "continuation_limit", abortTurn);
+}
+
+export function enforceCheckpointGuardrailOn(
+	runtime: GoalRuntime,
+	ctx: StatusContext,
+	abortTurn: boolean,
+) {
+	const goal = runtime.activeGoal;
+	if (goal?.status !== "active") return false;
+	const checkpoints = runtime.settings.checkpoints;
+	const windowTurns = goal.checkpointWindowTurns ?? 0;
+	const turnReached = checkpoints.automaticTurns !== null && windowTurns >= checkpoints.automaticTurns;
+	const windowTokens = Math.max(0, goalBudgetTokens(goal) - (goal.checkpointTokenBaseline ?? 0));
+	const tokenReached =
+		goal.tokenBudget === undefined &&
+		checkpoints.tokens !== null &&
+		windowTokens >= checkpoints.tokens;
+	if (!turnReached && !tokenReached) return false;
+	const parts: string[] = [];
+	if (turnReached) parts.push(`${windowTurns} automatic responses in this window`);
+	if (tokenReached) parts.push(`${formatTokenCount(windowTokens)} tokens in this window`);
+	const stoppedGoal = runtime.stopActiveGoal(ctx, {
+		kind: "safety_pause",
+		expectedGoalId: goal.id,
+		cause: "checkpoint",
+		abortTurn,
+		reason: `${GOAL_STOP_REASONS.checkpoint} (${parts.join(", ")})`,
+	});
+	if (!stoppedGoal) return false;
+	notifyTerminal(
+		ctx.ui,
+		`Soft checkpoint reached (${parts.join(", ")}; ${formatTokenCount(goalBudgetTokens(stoppedGoal))} total tokens, iteration ${stoppedGoal.iteration}). Run /goal resume to continue with a fresh window, /goal edit <objective> to adjust, or /goal pause / /goal clear to stop.`,
+		"warning",
+	);
+	return true;
 }
 
 export function enforceNoProgressLimitOn(

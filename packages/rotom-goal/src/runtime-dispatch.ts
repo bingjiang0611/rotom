@@ -10,7 +10,9 @@ import {
 import {
 	type ActiveGoal,
 	clearLegacyPersistedGoal,
+	createGoalStatePersistenceCursor,
 	serializeGoalState,
+	shouldPersistGoalState,
 } from "./persistence.js";
 import { buildContinuePrompt } from "./prompts.js";
 import type { GoalRuntime } from "./runtime.js";
@@ -67,7 +69,11 @@ export function dispatchContinuationIfSettledOn(runtime: GoalRuntime, ctx: Statu
 		runtime.continuationIntent = undefined;
 		return false;
 	}
-	if (runtime.enforceAutomaticTurnLimit(ctx, false) || runtime.enforceNoProgressLimit(ctx)) {
+	if (
+		runtime.enforceAutomaticTurnLimit(ctx, false) ||
+		runtime.enforceCheckpointGuardrail(ctx, false) ||
+		runtime.enforceNoProgressLimit(ctx)
+	) {
 		return false;
 	}
 	if (ctx.isIdle?.() !== true || hasPendingMessages(ctx)) return false;
@@ -300,12 +306,16 @@ export function hasGoalContextContractHistoryOn(ctx: StatusContext) {
 	);
 }
 
-export function persistGoalOn(runtime: GoalRuntime, goal: ActiveGoal) {
+export function persistGoalOn(runtime: GoalRuntime, goal: ActiveGoal, force = false) {
 	const details = runtime.getTerminalDetails();
 	if (!isTerminalGoalStatus(goal.status) || details?.goalId !== goal.id) {
 		runtime.clearTerminalDetails();
 	}
-	runtime.pi.appendEntry(GOAL_STATE_ENTRY_TYPE, serializeGoalState(goal));
+	const now = Date.now();
+	if (force || shouldPersistGoalState(goal, runtime.goalStatePersistence, now)) {
+		runtime.pi.appendEntry(GOAL_STATE_ENTRY_TYPE, serializeGoalState(goal));
+		runtime.goalStatePersistence = createGoalStatePersistenceCursor(goal, now);
+	}
 	const currentDetails = runtime.getTerminalDetails();
 	runtime.publishGoalState(
 		buildGoalStateSnapshot(goal, currentDetails?.summary, currentDetails?.reason),
@@ -319,6 +329,7 @@ export function clearPersistedGoalOn(
 	reason = "goal cleared",
 ) {
 	runtime.pi.appendEntry(GOAL_STATE_ENTRY_TYPE, serializeGoalState(undefined));
+	runtime.resetGoalPersistenceTracking();
 	if (clearedGoal) {
 		runtime.publishGoalState({
 			goalId: clearedGoal.id,
