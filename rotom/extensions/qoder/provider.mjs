@@ -141,7 +141,9 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
       clampMaxTokens ??= await nativeOutputBudget();
       maxTokens = clampMaxTokens(nativeModel, context, options.maxTokens);
     }
-    let payload = buildQoderPayload(nativeModel, context, { maxTokens, reasoningMode, onImagesOmitted });
+    let payload = buildQoderPayload(nativeModel, context, { maxTokens, reasoningMode, onImagesOmitted, onForeignReasoningStripped: note => {
+      try { void Promise.resolve(onDiagnostic?.({ code: 'foreign_reasoning_stripped', reasoningBlocks: note.reasoningBlocks, toolSignatures: note.toolSignatures })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
+    } });
     // Preserve Pi's BeforeProviderRequest hook: an extension may rewrite the
     // payload, but openQoderStream re-validates the result against the bound
     // model contract, so a hook cannot smuggle an unsupported modality, a
@@ -156,8 +158,9 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
     const reportDiagnostic = diagnostic => {
       const status = Number.isSafeInteger(diagnostic?.status) && diagnostic.status >= 400 ? diagnostic.status : undefined;
       const result = onDiagnostic?.(diagnostic);
-      if (diagnostic?.code === 'upstream_error_frame' && status !== undefined) {
-        publishTerminalError(new QoderError('upstream_error_frame'), status);
+      const terminalCode = typeof diagnostic?.terminalCode === 'string' && diagnostic.terminalCode.startsWith('upstream_error_frame') ? diagnostic.terminalCode : 'upstream_error_frame';
+      if ((diagnostic?.code === 'upstream_error_frame' || diagnostic?.code === 'legacy_error') && status !== undefined) {
+        publishTerminalError(new QoderError(terminalCode), status);
         terminalMetadataPublished = true;
       }
       return result;

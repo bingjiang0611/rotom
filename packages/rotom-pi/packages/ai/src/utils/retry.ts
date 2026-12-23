@@ -245,3 +245,33 @@ const CONNECTION_FAILURE_ERROR_PATTERN = buildProviderErrorPattern([
 export function isConnectionFailureAssistantError(message: AssistantMessage): boolean {
 	return isRetryableAssistantError(message) && CONNECTION_FAILURE_ERROR_PATTERN.test(message.errorMessage!);
 }
+
+// Credential/API-key resolution failures that a retry cannot fix: the stored
+// secret is missing, expired, or bound to a different account/model. Matching
+// stays on bounded wording only (never raw credential material).
+const AUTH_RESOLUTION_ERROR_PATTERN = buildProviderErrorPattern([
+	"Failed to resolve API key",
+	"Failed to resolve credential",
+	"API key auth (?:failed|check failed)",
+	"No API key found for",
+	"No API key for provider",
+	"Authentication failed for",
+	"credential_expired",
+	"credential_unavailable",
+	"credential_identity_unavailable",
+	"credential_format_invalid",
+	"credential_path_",
+	"oauth_login_required",
+	"oauth_credential_invalid",
+	"oauth_refresh_.*login_required",
+	"account_changed",
+	"account changed",
+	"invalid[_ ]api[_ ]key",
+]);
+
+/** Whether a non-retryable failure is an auth/API-key resolution error. */
+export function isNonRetryableAuthAssistantError(message: AssistantMessage): boolean {
+	if (message.stopReason !== "error" || !message.errorMessage) return false;
+	if (isRetryableAssistantError(message)) return false;
+	return AUTH_RESOLUTION_ERROR_PATTERN.test(message.errorMessage);
+}
