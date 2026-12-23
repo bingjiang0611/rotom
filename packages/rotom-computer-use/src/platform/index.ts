@@ -1,25 +1,50 @@
 import { macosBackend } from "./macos/backend.ts";
-import { isBrowserApp, isChromeFamilyApp, openBrowserLocationWithAppleScript } from "./macos/browser.ts";
+import { isBrowserApp, isChromeFamilyApp, isElectronOrChromiumApp, openBrowserLocationWithAppleScript } from "./macos/browser.ts";
 import { ensureMacosReady } from "./macos/permissions.ts";
+import {
+	CuaDriverEmbeddedClient,
+	createCuaDriverBackend,
+	selectMacosBackendKind,
+	type CuaDriverBackend,
+} from "./macos/cua-driver-backend.ts";
 import type { ComputerUsePlatformBackend, PlatformName } from "./types.ts";
 import { linuxBackend } from "./linux/backend.ts";
 import { windowsBackend } from "./windows/backend.ts";
 
+let backendSelection: Promise<CuaDriverBackend | undefined> | undefined;
+
+function activeMacosBackend(): Promise<CuaDriverBackend | undefined> {
+	backendSelection ??= (async () => {
+		const selection = await selectMacosBackendKind();
+		if (selection.kind !== "cua-driver" || !selection.binaryPath) return undefined;
+		const client = new CuaDriverEmbeddedClient({ binaryPath: selection.binaryPath });
+		await client.start();
+		return createCuaDriverBackend(client);
+	})().catch(() => undefined);
+	return backendSelection;
+}
+
 const macosPlatformBackend: ComputerUsePlatformBackend = {
 	name: "macos",
-	ensureReady: ensureMacosReady,
-	listApps: macosBackend.listApps,
-	listRoots: macosBackend.listRoots,
-	getFrontmost: macosBackend.getFrontmost,
-	focusWindow: macosBackend.focusWindow,
-	observe: macosBackend.observe,
-	act: macosBackend.act,
-	actBatch: macosBackend.actBatch,
+	async ensureReady(ctx, state, signal) {
+		// cua-driver runs with --no-permissions-gate; the Swift helper keeps its
+		// existing permission gate and diagnostics when selected.
+		if (await activeMacosBackend()) return { ...state, ready: true, lastPermissionCheckAt: Date.now() };
+		return await ensureMacosReady(ctx, state, signal);
+	},
+	async listApps(signal) { const cua = await activeMacosBackend(); return cua?.listApps ? await cua.listApps(signal) : await macosBackend.listApps(signal); },
+	async listRoots(query, signal) { const cua = await activeMacosBackend(); return cua?.listRoots ? await cua.listRoots(query) : await macosBackend.listRoots(query, signal); },
+	async getFrontmost(signal) { const cua = await activeMacosBackend(); return cua?.getFrontmost ? await cua.getFrontmost(signal) : await macosBackend.getFrontmost(signal); },
+	async focusWindow(request, signal, lease) { return await macosBackend.focusWindow(request, signal, lease); },
+	async observe(request, options) { const cua = await activeMacosBackend(); return cua?.observe ? await cua.observe(request, options) : await macosBackend.observe(request, options); },
+	async act(request, options) { const cua = await activeMacosBackend(); return cua?.act ? await cua.act(request, options) : await macosBackend.act(request, options); },
+	async actBatch(requests, options) { const cua = await activeMacosBackend(); return cua?.actBatch ? await cua.actBatch(requests, options) : await macosBackend.actBatch!(requests, options); },
 	inspectOpenTarget: macosBackend.inspectOpenTarget,
-	readText: macosBackend.readText,
-	waitFor: macosBackend.waitFor,
+	async readText(request, options) { return await macosBackend.readText(request, options); },
+	async waitFor(request, options) { return await macosBackend.waitFor(request, options); },
 	isBrowserApp,
 	isChromeFamilyApp,
+	isElectronOrChromiumApp,
 	openBrowserLocation: openBrowserLocationWithAppleScript,
 };
 

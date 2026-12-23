@@ -227,6 +227,7 @@ export class TraceRecorder {
 	private failures = 0;
 	private closed = false;
 	private shotIndex = 0;
+	private dirReady = false;
 
 	constructor(root: string, sessionDir: string, options: TraceOptions) {
 		this.now = options.now ?? Date.now;
@@ -234,9 +235,10 @@ export class TraceRecorder {
 		this.capBytes = options.capBytes ?? SESSION_CAP_BYTES;
 		this.root = root;
 		const agent = safeSegment(options.agentId);
-		ensurePrivateDir(root, sessionDir);
 		this.file = path.join(sessionDir, `${agent}.jsonl`);
 		this.shotDir = path.join(sessionDir, "shots");
+		// Validate without creating the session directory: sessions that never call
+		// Computer Use must not leave empty trace directories behind.
 		assertNoSymlinkBelow(root, this.file);
 	}
 
@@ -268,6 +270,7 @@ export class TraceRecorder {
 	record(entry: TraceEntry): void {
 		if (this.closed) return;
 		try {
+			this.ensureSessionDir();
 			const payload = JSON.stringify({ ts: new Date(this.now()).toISOString(), ...entry });
 			const line = payload.length > MAX_ENTRY_BYTES ? `${payload.slice(0, MAX_ENTRY_BYTES)}…"}` : payload;
 			// append mode keeps the file private after creation (0600 below).
@@ -292,6 +295,7 @@ export class TraceRecorder {
 		if (this.closed || !base64) return undefined;
 		try {
 			ensurePrivateDir(this.root, this.shotDir);
+			this.dirReady = true;
 			this.shotIndex += 1;
 			const name = `shots/${String(this.shotIndex).padStart(4, "0")}-${this.now()}.${extension}`;
 			const target = path.join(path.dirname(this.shotDir), name);
@@ -325,6 +329,12 @@ export class TraceRecorder {
 		while (this.sessionBytes() > this.capBytes) {
 			if (!this.pruneShots()) break;
 		}
+	}
+
+	private ensureSessionDir(): void {
+		if (this.dirReady) return;
+		ensurePrivateDir(this.root, path.dirname(this.file));
+		this.dirReady = true;
 	}
 
 	private pruneShots(): boolean {

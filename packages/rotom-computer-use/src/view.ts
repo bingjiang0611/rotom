@@ -1,4 +1,5 @@
-import { serializeOutlineNode, type Outline, type OutlineChange, type OutlineDiff, type OutlineNode, type SerializedOutlineNode } from "./outline.ts";
+import { createHash } from "node:crypto";
+import { serializeOutlineNode, type Outline, type OutlineChange, type OutlineDiff, type OutlineNode, type SerializedOutline, type SerializedOutlineNode } from "./outline.ts";
 
 function numericRef(ref: string): number {
 	const match = /^@e(\d+)$/.exec(ref);
@@ -144,4 +145,35 @@ export function renderChanges(changes: OutlineChange[]): string {
 		].filter(Boolean).join(", ");
 		return `~ ${change.ref} (${change.path.join(" > ")}) ${[fields, supplemental].filter(Boolean).join(", ") || "changed"}`;
 	}).join("\n");
+}
+
+/**
+ * Structural outline fingerprint.
+ *
+ * Ignores volatile per-observation fields (refs, wire refs, geometry, focus and
+ * text values) and hashes the tree shape plus role/identity/label/capability
+ * fields. A restored state may rebase its broker epoch when the fresh
+ * observation has the same fingerprint, because every @e ref still points at
+ * the same structural element.
+ */
+export function outlineFingerprint(outline: Outline | SerializedOutline): string {
+	const parts: string[] = [];
+	const walk = (node: SerializedOutlineNode | OutlineNode, depth: number): void => {
+		parts.push([
+			depth,
+			node.role ?? "",
+			node.subrole ?? "",
+			node.identifier ?? "",
+			node.title ?? "",
+			node.description ?? "",
+			(Array.isArray(node.actions) ? node.actions : []).join(","),
+			node.isTextInput ? "text" : "",
+			node.secure ? "secure" : "",
+			node.pictureOnly ? "picture" : "",
+		].join("\u0001"));
+		for (const child of node.children ?? []) walk(child, depth + 1);
+		parts.push(`/[${depth}]`);
+	};
+	walk(outline.root, 0);
+	return createHash("sha256").update(parts.join("\u0002")).digest("hex").slice(0, 24);
 }
