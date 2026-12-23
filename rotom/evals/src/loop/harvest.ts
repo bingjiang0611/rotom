@@ -12,7 +12,7 @@ import { clip, comparableText, correctionPattern, correctionPatterns, humanText,
 import { createHarvestShared, type HarvestShared, type RepeatCandidate, type TurnCandidate } from "./harvest-shared.ts";
 import { buildCommitOf, buildDirtyOf, entryClassOf, launcherPathOf, productRootOf, type EntryClass, interruptActivity, interruptFollowUp, interruptTriage, productVersionOf, resolveInterruptCauses, resolveStartedAt, runtimeVersionOf, releaseOf, solPiVersionOf, toolErrorCategory, type InterruptActivity, type InterruptCause, type InterruptFollowUp, type InterruptTriage } from "./harvest-signals.ts";
 import { messageOf, parseLines, paths, type Block, type Entry, type Message } from "./harvest-tree.ts";
-import { EditRetryTracker, isSchemaValidationError } from "./harvest-edit-retry.ts";
+import { EditRetryTracker, isSchemaValidationError, toolCallInput } from "./harvest-edit-retry.ts";
 
 // Re-exported so detectors, reports and tests keep one import surface.
 export { isBareContinue, isCorrection, similarity } from "./harvest-text.ts";
@@ -211,10 +211,11 @@ export function analyzeSession(lines: readonly string[], options: AnalyzeOptions
 				for (const block of blocks) {
 					if (block.type !== "toolCall" || typeof block.id !== "string" || typeof block.name !== "string") continue;
 					toolCallIds.add(`${entry.id}:${block.id}`);
-					const target = isRecord(block.arguments) && typeof block.arguments.path === "string" ? block.arguments.path : undefined;
-					const command = isRecord(block.arguments) && typeof block.arguments.command === "string" ? block.arguments.command : undefined;
-					callArgs.set(block.id, { name: block.name, path: target, action: `${block.name}\u0000${command ?? target ?? ""}` });
-					const retry = editRetries.onToolCall(block.id, block.name, target, entry);
+					const { target, command, readPaths } = toolCallInput(block.name, block.arguments);
+					const actionTarget = target ?? readPaths.join(",");
+					callArgs.set(block.id, { name: block.name, path: target, action: `${block.name}\u0000${command ?? actionTarget ?? ""}` });
+					for (const readPath of readPaths) editRetries.onToolCall(block.id, block.name, readPath, entry);
+					const retry = readPaths.length > 0 ? undefined : editRetries.onToolCall(block.id, block.name, target, entry);
 					if (retry) add({ kind: "edit_retry_without_read", ...retry });
 				}
 				const errorText = typeof message.errorMessage === "string" ? message.errorMessage : "";

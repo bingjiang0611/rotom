@@ -2,6 +2,7 @@ import type { AssistantMessage } from "../types.ts";
 import {
 	buildProviderErrorPattern,
 	NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN,
+	NON_RETRYABLE_TERMINAL_AUTH_ERROR_PATTERN,
 	RETRYABLE_PROVIDER_ERROR_PATTERN,
 } from "./retry-patterns.ts";
 
@@ -160,6 +161,7 @@ export function isRetryableAssistantError(message: AssistantMessage): boolean {
 	if (message.stopReason !== "error" || !message.errorMessage) return false;
 	const errorMessage = message.errorMessage;
 	if (NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN.test(errorMessage)) return false;
+	if (NON_RETRYABLE_TERMINAL_AUTH_ERROR_PATTERN.test(errorMessage)) return false;
 	return RETRYABLE_PROVIDER_ERROR_PATTERN.test(errorMessage);
 }
 
@@ -273,5 +275,8 @@ const AUTH_RESOLUTION_ERROR_PATTERN = buildProviderErrorPattern([
 export function isNonRetryableAuthAssistantError(message: AssistantMessage): boolean {
 	if (message.stopReason !== "error" || !message.errorMessage) return false;
 	if (isRetryableAssistantError(message)) return false;
-	return AUTH_RESOLUTION_ERROR_PATTERN.test(message.errorMessage);
+	return (
+		NON_RETRYABLE_TERMINAL_AUTH_ERROR_PATTERN.test(message.errorMessage) ||
+		AUTH_RESOLUTION_ERROR_PATTERN.test(message.errorMessage)
+	);
 }

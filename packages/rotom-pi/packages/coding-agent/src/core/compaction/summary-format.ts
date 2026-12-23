@@ -62,9 +62,16 @@ export function buildContractAnchors(summary: string, previousSummary: string | 
 }
 
 function capSummaryHeadTail(text: string, maxChars: number): string {
-	const markerFull = `\n\n[... ${text.length} characters of older narrative trimmed to keep checkpoint bounded ...]\n\n`;
+	const buildMarker = (trimmed: number) =>
+		`\n\n[... ${trimmed} characters of older narrative trimmed to keep checkpoint bounded ...]\n\n`;
+	let markerFull = buildMarker(0);
+	let remaining = Math.max(0, maxChars - markerFull.length);
+	markerFull = buildMarker(Math.max(0, text.length - remaining));
+	remaining = Math.max(0, maxChars - markerFull.length);
+	const trimmed = Math.max(0, text.length - remaining);
+	markerFull = buildMarker(trimmed);
 	const marker = markerFull.length < maxChars ? markerFull : "\n…\n";
-	const remaining = Math.max(0, maxChars - marker.length);
+	remaining = Math.max(0, maxChars - marker.length);
 	const headLength = Math.floor(remaining * 0.45);
 	const tailLength = remaining - headLength;
 	return `${text.slice(0, headLength)}${marker}${tailLength > 0 ? text.slice(text.length - tailLength) : ""}`;
@@ -130,15 +137,17 @@ export function compactionHistory(pathEntries: SessionEntry[]): { count: number;
 	return { count: prior + 1, intervals };
 }
 
-function compactionIntervalCollapsed(intervals: readonly number[]): boolean {
-	if (intervals.length < 2) return false;
+function compactionIntervalCollapsed(count: number, intervals: readonly number[]): boolean {
+	// Small-turn intervals (autonomous Goal sessions or single-prompt long runs) and the
+	// second compaction are too early to infer a real collapse.
+	if (count < 3 || intervals.length < 2) return false;
 	const latest = intervals[intervals.length - 1]!;
 	const previous = intervals[intervals.length - 2]!;
-	return previous > 0 && latest <= previous * 0.7;
+	return previous >= 3 && latest <= previous * 0.7;
 }
 
 export function buildHandoffAdvisory(count: number, intervals: readonly number[]): string | undefined {
-	const collapsed = compactionIntervalCollapsed(intervals);
+	const collapsed = compactionIntervalCollapsed(count, intervals);
 	if (count < 5 && !collapsed) return undefined;
 	const lines = ["## Session Handoff Advisory"];
 	lines.push(`- Compactions in this session: ${count}${count >= 5 ? " (at least 5)" : ""}.`);

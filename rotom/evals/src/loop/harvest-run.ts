@@ -141,7 +141,7 @@ export async function harvest(options: HarvestOptions): Promise<{ outDir: string
 		if (observed) toolUse.push(observed);
 	}
 
-	applyRoutineRepeats(sessions, markRoutineRepeats(shared));
+	applyRoutineRepeats(sessions, markRoutineRepeats(shared), incidents);
 	// Compaction intervention windows read the same marked incidents, so routine repeats
 	// cannot leak into the post-compaction rates either.
 	for (const pending of pendingCompactions) {

@@ -24,7 +24,7 @@ async function withEnvironment(values: Record<string, string | undefined>, run: 
 	}
 }
 
-test("disabled observability records a path-free unavailable marker", async () => {
+test("disabled observability writes no session marker", async () => {
 	await withEnvironment({ ROTOM_OBSERVABILITY: "0" }, async () => {
 		const harness = extensionHarness();
 		const ctx: any = {
@@ -35,15 +35,12 @@ test("disabled observability records a path-free unavailable marker", async () =
 			ui: { notify() {} },
 		};
 		await harness.emit("session_start", { type: "session_start", reason: "startup" }, ctx);
-		assert.equal(harness.entries.length, 1);
-		const [entry] = harness.entries;
-		assert.equal(entry.customType, OBSERVABILITY_UNAVAILABLE_ENTRY);
-		assert.deepEqual(Object.keys(entry.data as object).sort(), ["reason", "schema", "timestamp"]);
-		assert.equal((entry.data as any).schema, OBSERVABILITY_UNAVAILABLE_SCHEMA);
-		assert.equal((entry.data as any).reason, "disabled-by-ROTOM_OBSERVABILITY");
-		assert.equal(Number.isNaN(Date.parse((entry.data as any).timestamp)), false);
-		const serialized = JSON.stringify(entry.data);
-		assert.equal(serialized.includes("/private/secret"), false, "marker must not carry paths");
+		assert.equal(harness.entries.length, 0);
+		const notices: string[] = [];
+		ctx.ui.notify = (message: string) => notices.push(message);
+		await harness.commands.get("trace").handler("", ctx);
+		assert.match(notices.at(-1) ?? "", /disabled-by-ROTOM_OBSERVABILITY/u);
+		assert.equal(notices.at(-1)?.includes("/private/secret"), false);
 	});
 });
 
@@ -115,7 +112,7 @@ test("a healthy trace initialization emits no unavailable marker", async (t) => 
 });
 
 test("a failing appendEntry never breaks observability initialization", async () => {
-	await withEnvironment({ ROTOM_OBSERVABILITY: "0" }, async () => {
+	await withEnvironment({ ROTOM_OBSERVABILITY: undefined }, async () => {
 		const harness = extensionHarness({
 			appendEntry() { throw new Error("session is read-only"); },
 		});

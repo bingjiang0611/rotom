@@ -398,6 +398,41 @@ describe("evidence-preserving reducer validation and fallback", () => {
 });
 
 describe("reasoning-model JSON receipt extraction", () => {
+	it("scans past earlier brace objects and prefers the reducer receipt schema", async () => {
+		const body = `ERROR broken target\n${"diagnostic line\n".repeat(400)}`;
+		const archive = await archiveBody(await storeRoot(), body);
+		const raw = JSON.stringify({
+			schema: REDUCER_RECEIPT_SCHEMA,
+			source_sha256: archive.hash,
+			status: "failure",
+			uncertain: false,
+			evidence: [{ kind: "failure", quote: "ERROR broken target" }],
+		});
+		const variants = [
+			`diagnostic { return 1; } and {"k": 1} then ${raw}`,
+			`saw {"k": 1} but the receipt is:\n${raw}`,
+		];
+		for (const variant of variants) {
+			const checked = validateReceipt(variant, archive, body, true);
+			expect(checked.ok).toBe(true);
+		}
+	});
+
+	it("does not truncate a receipt quoting a literal <think> inside the body", async () => {
+		const signal = "ERROR <think>literal quote";
+		const body = `${signal}\n${"diagnostic line\n".repeat(400)}`;
+		const archive = await archiveBody(await storeRoot(), body);
+		const raw = JSON.stringify({
+			schema: REDUCER_RECEIPT_SCHEMA,
+			source_sha256: archive.hash,
+			status: "failure",
+			uncertain: false,
+			evidence: [{ kind: "failure", quote: signal }],
+		});
+		const checked = validateReceipt(`<think>leading plan</think>\n${raw}`, archive, body, true);
+		expect(checked.ok).toBe(true);
+	});
+
 	it("accepts think-wrapped, fenced, and prose-wrapped receipts", async () => {
 		const body = `ERROR broken target\n${"diagnostic line\n".repeat(400)}`;
 		const archive = await archiveBody(await storeRoot(), body);

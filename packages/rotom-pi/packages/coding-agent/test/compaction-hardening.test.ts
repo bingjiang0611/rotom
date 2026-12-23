@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	capCompactionSummary,
 	type CompactionPreparation,
 	compact,
 	MAX_COMPACTION_SUMMARY_CHARS,
@@ -197,8 +198,10 @@ describe("compaction hardening", () => {
 
 	it.each([
 		{ name: "fifth compaction", overrides: { compactionCount: 5, compactionIntervals: [30, 30, 30, 30, 30] }, expected: true },
-		{ name: "collapsed interval", overrides: { compactionCount: 2, compactionIntervals: [100, 50] }, expected: true },
-		{ name: "healthy early interval", overrides: { compactionCount: 2, compactionIntervals: [100, 90] }, expected: false },
+		{ name: "collapsed interval", overrides: { compactionCount: 3, compactionIntervals: [100, 50] }, expected: true },
+		{ name: "healthy early interval", overrides: { compactionCount: 3, compactionIntervals: [100, 90] }, expected: false },
+		{ name: "early collapse at second compaction", overrides: { compactionCount: 2, compactionIntervals: [100, 0] }, expected: false },
+		{ name: "autonomous goal intervals without turn baseline", overrides: { compactionCount: 3, compactionIntervals: [100, 0, 0] }, expected: false },
 		{ name: "unknown history", overrides: {}, expected: false },
 	])("emits Session Handoff Advisory for $name", async ({ overrides, expected }) => {
 		completeSimpleMock.mockResolvedValue(summaryResponse("## Goal\nWork\n\n## Next Steps\n1. Continue."));
@@ -209,6 +212,33 @@ describe("compaction hardening", () => {
 		} else {
 			expect(result.summary).not.toContain("## Session Handoff Advisory");
 		}
+	});
+
+	it("rebuilds Contract Anchors when capping removes a model-provided anchors section", async () => {
+		const huge1 = `## Progress\n${"a".repeat(20000)}`;
+		const huge2 = `## Decisions\n${"b".repeat(20000)}`;
+		const body = [
+			"## Goal\nKeep anchors after capping",
+			huge1,
+			"## Contract Anchors\n- Goal: stale middle anchors",
+			huge2,
+			"## Next Steps\n1. Continue",
+		].join("\n\n");
+		completeSimpleMock.mockResolvedValue(summaryResponse(body));
+		const result = await compact(preparation(), createModel(), undefined);
+		expect(result.summary.length).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_CHARS);
+		expect(result.summary.match(/^## Contract Anchors$/gm)).toHaveLength(1);
+		expect(result.summary).toContain("## Contract Anchors");
+	});
+
+	it("reports the actually trimmed character count in the head/tail marker", () => {
+		const text = "x".repeat(1000);
+		const capped = capCompactionSummary(text, 300);
+		const marker = capped.match(/\n\n\[\.\.\. (\d+) characters of older narrative trimmed to keep checkpoint bounded \.\.\.\]\n\n/u);
+		expect(marker).not.toBeNull();
+		const kept = capped.slice(0, marker!.index) + capped.slice(marker!.index! + marker![0].length);
+		expect(Number(marker![1])).toBe(text.length - kept.length);
+		expect(Number(marker![1])).toBeLessThan(text.length);
 	});
 
 	it("keeps the file-list suffix last so the next compaction still carries file evidence", async () => {

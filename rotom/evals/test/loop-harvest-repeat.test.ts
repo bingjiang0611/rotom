@@ -15,7 +15,7 @@ describe("routine repeat detection", () => {
 		const shared = createHarvestShared();
 		const analyzed = analyzeSession(session(lines), { sessionFile: "/s.jsonl", excerpts: true, shared });
 		if (!analyzed) throw new Error("not a session");
-		applyRoutineRepeats([analyzed.session], markRoutineRepeats(shared));
+		applyRoutineRepeats([analyzed.session], markRoutineRepeats(shared), analyzed.incidents);
 		return analyzed;
 	}
 
@@ -38,6 +38,23 @@ describe("routine repeat detection", () => {
 		expect([...modelRatesWithoutLargestSession([summary]).values()][0]).toMatchObject({ v2: 0 });
 	});
 
+	it("keeps a dual-signal user turn counted when the repeat on that entry is routine", () => {
+		const correction = "不对，我说的是我们之前约定的路由配置不要动";
+		const { incidents, session: summary } = walk(chain([
+			user(correction), reply("好的"),
+			user(correction), reply("好的"),
+			user(correction), reply("好的"),
+		]));
+		const repeats = incidents.filter((incident) => incident.kind === "user_repeat");
+		expect(repeats).toHaveLength(2);
+		expect(repeats.every((incident) => incident.detail.routine === true)).toBe(true);
+		expect(incidents.filter((incident) => incident.kind === "user_correction")).toHaveLength(2);
+		// Both entries still carry user_correction, so the routine repeat must not erase them.
+		expect(summary.interventions).toBe(2);
+		expect(summary.northStarV2).toBe(2);
+		expect(summary.interventionModels).toEqual({ "qoder/dfmodel": 2 });
+	});
+
 	it("keeps a non-routine session's model counts and drops routine repeats from post-compaction intervention rates", () => {
 		const lines = session(chain([
 			user("开始"), reply("好的"),
@@ -49,7 +66,7 @@ describe("routine repeat detection", () => {
 		const shared = createHarvestShared();
 		const analyzed = analyzeSession(lines, { sessionFile: "/s.jsonl", excerpts: false, shared });
 		if (!analyzed) throw new Error("not a session");
-		applyRoutineRepeats([analyzed.session], markRoutineRepeats(shared));
+		applyRoutineRepeats([analyzed.session], markRoutineRepeats(shared), analyzed.incidents);
 		expect(analyzed.session.interventions).toBe(0);
 		expect(analyzed.session.interventionModels).toEqual({});
 		const observations = analyzeCompactions(lines, analyzed.incidents);

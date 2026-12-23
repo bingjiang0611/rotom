@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makeStrictJsonSchema } from "@earendil-works/pi-ai/api/constrained-sampling";
 import { getModel } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
@@ -11,6 +12,33 @@ import { createAllToolDefinitions, createAllTools } from "../src/core/tools/inde
 import { wrapToolDefinition } from "../src/core/tools/tool-definition-wrapper.ts";
 
 const strictToolNames = ["read", "bash", "powershell", "edit", "write"] as const;
+
+// Mirrors `isAnthropicStrictUnsupportedKeyword` in anthropic-messages.ts so the suite fails if a
+// built-in schema regresses into a keyword Anthropic strict tool use rejects.
+const anthropicUnsupportedKeywords = new Set([
+	"minimum",
+	"maximum",
+	"exclusiveMinimum",
+	"exclusiveMaximum",
+	"multipleOf",
+	"maxItems",
+	"uniqueItems",
+	"minContains",
+	"maxContains",
+	"minProperties",
+	"maxProperties",
+]);
+const anthropicUnsupportedFormat = (key: string, value: unknown): boolean => {
+	if (anthropicUnsupportedKeywords.has(key)) return true;
+	if (key === "minItems") return value !== 0 && value !== 1;
+	if (key === "format") {
+		return (
+			typeof value !== "string" ||
+			!["date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid"].includes(value)
+		);
+	}
+	return false;
+};
 
 describe("strict built-in tools", () => {
 	afterEach(() => vi.unstubAllEnvs());
@@ -29,6 +57,14 @@ describe("strict built-in tools", () => {
 		// Strictness is a provider-side conversion, not a change to the execution schema.
 		expect(definitions.read.parameters.required ?? []).toEqual([]);
 		expect(definitions.bash.parameters.required).toEqual(["command"]);
+	});
+
+	it("keeps strict sampling compatible with Anthropic keyword limits for every strict built-in tool", () => {
+		const definitions = createAllToolDefinitions(process.cwd());
+		for (const name of strictToolNames) {
+			expect(() => makeStrictJsonSchema(definitions[name].parameters)).not.toThrow(name);
+			expect(() => makeStrictJsonSchema(definitions[name].parameters, anthropicUnsupportedFormat)).not.toThrow(name);
+		}
 	});
 
 	it("preserves explicit opt-outs when wrapping definitions for execution", () => {

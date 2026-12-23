@@ -505,6 +505,7 @@ export class AgentSession {
 	private _authFailureCount = 0;
 	private _authFailureKey: string | null = null;
 	private _authCircuitBreakerTripped = false;
+	private _authCircuitBreakerError: string | null = null;
 	/**
 	 * Failed response that the next request repeats, set by auto-retry and overflow recovery. The
 	 * retry is routed with it as `failed`, since the context no longer contains it.
@@ -1298,6 +1299,12 @@ export class AgentSession {
 			}
 		}
 
+		// Track auth failures before extensions/persistence observe the message so the breaker
+		// annotation is part of the persisted error and the trip event fires once.
+		if (event.type === "message_end" && event.message.role === "assistant") {
+			this._trackAuthOutcome(event.message as AssistantMessage);
+		}
+
 		// Emit to extensions first, then notify public listeners.
 		await this._emitExtensionEvent(event);
 		this._emit(event.type === "agent_end" ? { ...event, willRetry: this._willRetryAfterAgentEnd(event) } : event);
@@ -1332,10 +1339,6 @@ export class AgentSession {
 				if (assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "length") {
 					this._overflowRecoveryAttempted = false;
 				}
-				if (assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "aborted") {
-					this._resetAuthCircuitBreaker();
-				}
-
 				// Reset retry counter immediately on successful assistant response
 				// This prevents accumulation across multiple LLM calls within a turn
 				if (assistantMsg.stopReason !== "error" && this.retryAttempt > 0) {
@@ -1689,6 +1692,7 @@ export class AgentSession {
 		this._authFailureCount = 0;
 		this._authFailureKey = null;
 		this._authCircuitBreakerTripped = false;
+		this._authCircuitBreakerError = null;
 	}
 
 	/**
@@ -1701,17 +1705,22 @@ export class AgentSession {
 		const rawRetry = this.settingsManager.getSettings().retry as
 			| { maxConnectionRetries?: unknown; maxHeadlessConnectionRetries?: unknown }
 			| undefined;
-		const explicit = rawRetry?.maxConnectionRetries;
-		if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) return Math.floor(explicit);
+		const limit = (value: unknown): number | undefined =>
+			typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+		const explicit = limit(rawRetry?.maxConnectionRetries);
+		if (explicit !== undefined) return explicit;
 		if (this._extensionMode === "tui") return 0;
-		const headless = rawRetry?.maxHeadlessConnectionRetries;
-		if (typeof headless === "number" && Number.isFinite(headless) && headless > 0) return Math.floor(headless);
+		const headless = limit(rawRetry?.maxHeadlessConnectionRetries);
+		if (headless !== undefined) return headless;
 		return SETTINGS_DEFAULTS.retry.maxHeadlessConnectionRetries;
 	}
 
 	/** Track consecutive identical non-retryable auth/credential resolution failures. */
-	private _recordAuthFailure(message: AssistantMessage): void {
-		if (!isNonRetryableAuthAssistantError(message)) return;
+	private _trackAuthOutcome(message: AssistantMessage): void {
+		if (message.stopReason !== "error" || !isNonRetryableAuthAssistantError(message)) {
+			this._resetAuthCircuitBreaker();
+			return;
+		}
 		const key = `${message.provider}/${message.model}|${(message.errorMessage ?? "").trim()}`;
 		if (this._authFailureKey === key) {
 			this._authFailureCount++;
@@ -1719,8 +1728,9 @@ export class AgentSession {
 			this._authFailureKey = key;
 			this._authFailureCount = 1;
 			this._authCircuitBreakerTripped = false;
+			this._authCircuitBreakerError = null;
 		}
-		if (this._authFailureCount < 3) return;
+		if (this._authFailureCount < 3 || this._authCircuitBreakerTripped) return;
 		this._authCircuitBreakerTripped = true;
 		const detail =
 			`[rotom] Authentication circuit breaker tripped after ${this._authFailureCount} consecutive identical ` +
@@ -1729,6 +1739,7 @@ export class AgentSession {
 		if (!message.errorMessage?.includes("Authentication circuit breaker tripped")) {
 			message.errorMessage = `${message.errorMessage ?? "Authentication failed"}\n${detail}`;
 		}
+		this._authCircuitBreakerError = detail;
 		this._emit({
 			type: "auth_circuit_breaker_tripped",
 			provider: message.provider,
@@ -2139,6 +2150,12 @@ export class AgentSession {
 	 * @param onStarted Called once the run's messages are prepared, before the first request.
 	 */
 	private async _startRun(trigger: BeforeAgentStartTrigger, onStarted?: () => void): Promise<void> {
+		if (this._authCircuitBreakerTripped) {
+			throw new Error(
+				this._authCircuitBreakerError ??
+					"Authentication circuit breaker tripped: fix the credential or switch models before retrying.",
+			);
+		}
 		this._isAgentRunActive = true;
 		this._agentRunAbortRequested = false;
 		let messages: AgentMessage[];
@@ -2165,7 +2182,7 @@ export class AgentSession {
 		this._pendingToolNames.clear();
 		try {
 			await this.agent.prompt(messages);
-			while (!this._agentRunAbortRequested) {
+			while (!this._agentRunAbortRequested && !this._authCircuitBreakerTripped) {
 				if (await this._handlePostAgentRun()) {
 					if (this._agentRunAbortRequested) break;
 					await this.agent.continue();
@@ -2253,7 +2270,7 @@ export class AgentSession {
 		}
 		if (!message) return this.agent.hasQueuedMessages();
 
-		this._recordAuthFailure(message);
+		if (this._authCircuitBreakerTripped) return false;
 
 		if (this._isRetryableError(message) && (await this._prepareRetry(message))) {
 			if (this._agentRunAbortRequested) this._finishCancelledRetry();

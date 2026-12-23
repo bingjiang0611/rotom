@@ -118,14 +118,19 @@ export function registerToolCwdResolutionCases(): void {
 			const tool = createBashToolDefinition("/", { operations, exposeSessionEnvironment: false });
 			await tool.execute("bash-cwd-relative", { command: "pwd", cwd: "sub" }, undefined, undefined, fakeCtx(testDir));
 			await tool.execute("bash-cwd-absolute", { command: "pwd", cwd: subdir }, undefined, undefined, fakeCtx(testDir));
-			expect(seen).toEqual([subdir, subdir]);
+			// Custom operations may address remote/sandbox paths absent locally, so no local fsStat runs.
+			await tool.execute("bash-cwd-remote", { command: "pwd", cwd: "remote-only" }, undefined, undefined, fakeCtx(testDir));
+			expect(seen).toEqual([subdir, subdir, join(testDir, "remote-only")]);
+
+			// Default local operations still validate the directory before spawn.
+			const localTool = createBashToolDefinition("/", { exposeSessionEnvironment: false });
 			await expect(
-				tool.execute("bash-cwd-missing", { command: "pwd", cwd: "missing" }, undefined, undefined, fakeCtx(testDir)),
+				localTool.execute("bash-cwd-missing", { command: "pwd", cwd: "missing" }, undefined, undefined, fakeCtx(testDir)),
 			).rejects.toMatchObject({ code: "cwd_missing" });
 			const file = join(testDir, "not-a-dir.txt");
 			writeFileSync(file, "x");
 			await expect(
-				tool.execute("bash-cwd-file", { command: "pwd", cwd: file }, undefined, undefined, fakeCtx(testDir)),
+				localTool.execute("bash-cwd-file", { command: "pwd", cwd: file }, undefined, undefined, fakeCtx(testDir)),
 			).rejects.toMatchObject({ code: "cwd_missing" });
 		});
 

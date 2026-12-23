@@ -4,6 +4,7 @@
  * repair hint stay out of the signal.
  */
 import { toolErrorCategory } from "./harvest-signals.ts";
+import { isRecord } from "./harvest-text.ts";
 
 export const READ_TOOLS = new Set(["read", "obs_recall"]);
 export const EDIT_TOOLS = new Set(["edit", "write", "multi_edit", "apply_patch"]);
@@ -20,6 +21,22 @@ export type EditRetryIncident = {
 	timestamp: string;
 	detail: { tool: string; failedAt: string };
 };
+
+export type ToolCallInput = { target?: string; command?: string; readPaths: string[] };
+
+/** Normalize the single-path, command, and batch-read targets a tool call may carry. */
+export function toolCallInput(name: string, args: unknown): ToolCallInput {
+	const record = isRecord(args) ? args : {};
+	const target = typeof record.path === "string" ? record.path : undefined;
+	const command = typeof record.command === "string" ? record.command : undefined;
+	const readPaths =
+		name === "read" && Array.isArray(record.files)
+			? record.files
+					.map((item) => (isRecord(item) && typeof item.path === "string" ? item.path : undefined))
+					.filter((path): path is string => path !== undefined)
+			: [];
+	return { target, command, readPaths };
+}
 
 type EntryRef = { id: string; timestamp: string };
 
@@ -55,7 +72,13 @@ export class EditRetryTracker {
 		const pending = toolCallId ? this.pendingRepairRetries.get(toolCallId) : undefined;
 		if (toolCallId) this.pendingRepairRetries.delete(toolCallId);
 		if (pending) {
-			if (!EDIT_TOOLS.has(toolName) || !genuineFailure) return undefined;
+			if (!EDIT_TOOLS.has(toolName)) return undefined;
+			if (!genuineFailure) {
+				// A schema rejection is not a genuine edit attempt; keep the failed-edit state so the
+				// next unassisted retry is still reported.
+				this.failedEditPaths.set(pending.path, { entryId: pending.failedAt, repairHint: true });
+				return undefined;
+			}
 			this.failedEditPaths.set(pending.path, { entryId: pending.callEntryId, repairHint: resultText.includes(REPAIR_HINT_MARKER) });
 			return { entryId: pending.callEntryId, timestamp: pending.timestamp, detail: { tool: pending.tool, failedAt: pending.failedAt } };
 		}

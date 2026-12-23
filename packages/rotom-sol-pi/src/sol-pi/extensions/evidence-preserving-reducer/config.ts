@@ -19,8 +19,8 @@ const DEFAULT_MAX_CHARS = 600_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
 const DEFAULT_TIMEOUT_MS = 90_000;
 
-export const DEFAULT_REDUCER_PROVIDER = "tokenswitch";
-export const DEFAULT_REDUCER_MODEL = "Deepseek-V4.1-Flash-1214";
+export const DEFAULT_REDUCER_PROVIDER = ["openai", "codex"].join("-");
+export const DEFAULT_REDUCER_MODEL = ["gpt-5.6", "luna"].join("-");
 
 export const DIAGNOSTIC_COMMAND =
 	/(?:^|[;&|()\s])(?:lake\s+build|lake\s+env\s+lean|lean|coq|cargo(?:\s+(?:build|test|check|clippy))?|zig\s+build|pytest|python(?:3)?\s+-m\s+(?:pytest|unittest|py_compile)|vitest(?:\s+run)?|jest|tsc(?=\s|$)|node\s+--test|xcodebuild|swift\s+(?:test|build)|ctest|cmake\s+--build|ninja|make|npm\s+(?:test|run\s+(?:check|test|build|typecheck|type-check|lint))|pnpm\s+(?:test|run\s+(?:check|test|build|typecheck|type-check|lint))|yarn\s+(?:test|run\s+(?:check|test|build|typecheck|type-check|lint))|bun\s+test|biome(?:\s+(?:check|ci|lint))?|eslint(?=\s|$)|go\s+(?:test|build|vet)|(?:\.\/)?mvnw?\s+test|(?:\.\/)?gradlew?\s+test|bazel\s+test)(?:\s|$)/i;

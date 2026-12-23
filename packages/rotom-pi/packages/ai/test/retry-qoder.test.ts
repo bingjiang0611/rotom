@@ -71,6 +71,32 @@ describe("Qoder and account-limit terminal classification", () => {
 		},
 	);
 
+	it("never treats terminal auth/permission failures as account limits or adds top-up advice", async () => {
+		const codes = [
+			"Qoder: http_401",
+			"Qoder: http_403",
+			"Qoder: upstream_error_frame_auth",
+			"Qoder: upstream_error_frame_permission",
+			"Qoder: credential_expired_login_with_qodercli",
+			"Qoder: account_changed_start_new_session",
+			'No API key found for provider "anthropic"',
+			'Authentication failed for "anthropic"',
+		];
+		for (const errorMessage of codes) {
+			const message = error(errorMessage);
+			expect(isRetryableAssistantError(message), errorMessage).toBe(false);
+			expect(isNonRetryableAuthAssistantError(message), errorMessage).toBe(true);
+			expect(isNonRetryableLimitAssistantError(message), errorMessage).toBe(false);
+			const result = await retryAssistantCall(
+				vi.fn(async () => error(errorMessage)),
+				{ enabled: true, maxRetries: 4, baseDelayMs: 0 },
+				undefined,
+			);
+			expect(result.errorMessage, errorMessage).not.toContain("[rotom]");
+			expect(result.errorMessage, errorMessage).not.toMatch(/top up|switch models/u);
+		}
+	});
+
 	it("classifies non-retryable credential resolution failures for the session breaker", () => {
 		expect(isNonRetryableAuthAssistantError(error('Failed to resolve API key for provider "anthropic"'))).toBe(true);
 		expect(isNonRetryableAuthAssistantError(error("Qoder: credential_expired_login_with_qodercli"))).toBe(true);

@@ -67,7 +67,7 @@ describe("AgentSession connection retry bounds", () => {
 
 	it("honors an explicit maxConnectionRetries in headless mode", async () => {
 		const harness = await createHarness({
-			settings: { retry: { enabled: true, maxRetries: 2, baseDelayMs: 1, maxConnectionRetries: 1 } as never },
+			settings: { retry: { enabled: true, maxRetries: 2, baseDelayMs: 1, maxConnectionRetries: 1 } },
 		});
 		track(harness);
 		harness.setResponses([
@@ -81,6 +81,33 @@ describe("AgentSession connection retry bounds", () => {
 		expect(harness.eventsOfType("auto_retry_start")).toMatchObject([
 			{ attempt: 1, maxAttempts: 1, waitingForNetwork: true },
 		]);
+	});
+
+	it("treats explicit 0 as unlimited for both connection retry settings", async () => {
+		for (const retry of [
+			{ enabled: true, maxRetries: 1, baseDelayMs: 1, maxConnectionRetries: 0 },
+			{ enabled: true, maxRetries: 1, baseDelayMs: 1, maxHeadlessConnectionRetries: 0 },
+		]) {
+			const harness = await createHarness({ settings: { retry } });
+			track(harness);
+			harness.setResponses([
+				fauxAssistantMessage("", { stopReason: "error", errorMessage: offline }),
+				fauxAssistantMessage("", { stopReason: "error", errorMessage: offline }),
+				fauxAssistantMessage("", { stopReason: "error", errorMessage: offline }),
+				fauxAssistantMessage("", { stopReason: "error", errorMessage: offline }),
+				fauxAssistantMessage("back online"),
+			]);
+
+			await harness.session.prompt("test");
+
+			expect(harness.faux.state.callCount).toBe(5);
+			expect(harness.eventsOfType("auto_retry_start")).toMatchObject([
+				{ attempt: 1, maxAttempts: 0, waitingForNetwork: true },
+				{ attempt: 2, maxAttempts: 0, waitingForNetwork: true },
+				{ attempt: 3, maxAttempts: 0, waitingForNetwork: true },
+				{ attempt: 4, maxAttempts: 0, waitingForNetwork: true },
+			]);
+		}
 	});
 });
 
@@ -132,6 +159,56 @@ describe("AgentSession auth resolution circuit breaker", () => {
 		await harness.session.prompt("after success 1");
 		await harness.session.prompt("after success 2");
 		await harness.session.prompt("after success 3");
+		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
+	});
+
+	it("annotates before message_end, persists the trip, and blocks the next dispatch", async () => {
+		const harness = await createHarness({ settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } } });
+		track(harness);
+		harness.setResponses([
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+		]);
+
+		for (const prompt of ["first", "second", "third"]) await harness.session.prompt(prompt);
+		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
+
+		const lastMessageEnd = harness
+			.eventsOfType("message_end")
+			.filter((event) => event.message.role === "assistant")
+			.at(-1);
+		expect(lastMessageEnd?.message.role === "assistant" ? lastMessageEnd.message.errorMessage : undefined).toContain(
+			"Authentication circuit breaker tripped",
+		);
+		const persisted = harness.sessionManager
+			.getBranch()
+			.flatMap((entry) => (entry.type === "message" && entry.message.role === "assistant" ? [entry.message] : []));
+		expect(persisted.at(-1)?.errorMessage).toContain("Authentication circuit breaker tripped");
+
+		const before = harness.faux.state.callCount;
+		await expect(harness.session.prompt("blocked")).rejects.toThrow(/Authentication circuit breaker tripped/u);
+		expect(harness.faux.state.callCount).toBe(before);
+	});
+
+	it("resets the auth failure streak on non-auth errors and aborted turns", async () => {
+		const harness = await createHarness({ settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } } });
+		track(harness);
+		harness.setResponses([
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: "Provider returned malformed response" }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "aborted" }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+		]);
+
+		for (let index = 0; index < 8; index++) await harness.session.prompt(`turn ${index}`);
+		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toEqual([]);
+		await harness.session.prompt("turn 8");
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
 	});
 });

@@ -36,7 +36,6 @@ const readSchema = Type.Object({
 	files: Type.Optional(
 		Type.Array(readRangeSchema, {
 			minItems: 1,
-			maxItems: MAX_BATCH_FILES,
 			description:
 				"Batch read 1-8 file slices in one call. Each entry has path and optional offset/limit; the combined output stays within one read budget and every slice has its own header.",
 		}),
@@ -270,31 +269,39 @@ export function createReadToolDefinition(
 		}
 		let combined = "";
 		const images: ImageContent[] = [];
+		let imageUnsupportedByModel: string | undefined;
+		const fits = (text: string) =>
+			Buffer.byteLength(text, "utf8") <= BATCH_MAX_BYTES && countOutputLines(text) <= BATCH_MAX_LINES;
+		const appendIfFits = (notice: string) => {
+			const candidate = `${combined}${combined ? "\n\n" : ""}${notice}`;
+			if (fits(candidate)) combined = candidate;
+		};
 		for (let index = 0; index < files.length; index++) {
 			const entry = files[index]!;
 			if (typeof entry?.path !== "string" || entry.path.length === 0) {
 				throw new Error(`files[${index}].path must be a non-empty string`);
 			}
+			if (entry.limit !== undefined && (!Number.isInteger(entry.limit) || entry.limit <= 0)) {
+				throw new Error(`files[${index}].limit must be a positive integer`);
+			}
 			if (signal?.aborted) throw new Error("Operation aborted");
 			const separator = combined ? "\n\n" : "";
-			const usedLines = countOutputLines(combined) + (combined ? 2 : 0);
-			const usedBytes = Buffer.byteLength(combined, "utf8") + (combined ? 2 : 0);
+			const prefix = `${combined}${separator}`;
+			const usedLines = countOutputLines(prefix) + 2;
+			const usedBytes = Buffer.byteLength(prefix, "utf8");
 			const linesLeft = BATCH_MAX_LINES - usedLines - 2; // header + blank line
 			const bytesLeft = BATCH_MAX_BYTES - usedBytes;
 			if (linesLeft < 1 || bytesLeft < 1) {
-				const omitted = files.length - index;
-				combined += `${combined ? "\n\n" : ""}[Batch output budget reached; ${omitted} file(s) omitted. Request them separately or with a smaller offset/limit.]`;
+				appendIfFits(
+					`[Batch output budget reached; ${files.length - index} file(s) omitted. Request them separately or with a smaller offset/limit.]`,
+				);
 				break;
 			}
-			const effectiveLimit =
-				entry.limit === undefined
-					? linesLeft
-					: Number.isInteger(entry.limit) && entry.limit >= 0
-						? Math.min(entry.limit, linesLeft)
-						: entry.limit;
+			const effectiveLimit = entry.limit === undefined ? linesLeft : Math.min(entry.limit, linesLeft);
 			const header = batchHeader(entry);
 			let section: string;
 			let sectionImages: ImageContent[] = [];
+			let sectionImageUnsupported: string | undefined;
 			try {
 				const result = await readOne(entry.path, entry.offset, effectiveLimit, signal, ctx);
 				const fileText = result.content
@@ -303,31 +310,56 @@ export function createReadToolDefinition(
 					.join("\n");
 				section = `${header}\n${fileText}`;
 				sectionImages = result.content.filter((block): block is ImageContent => block.type === "image");
+				sectionImageUnsupported = result.details?.imageUnsupportedByModel;
 			} catch (error) {
 				if (signal?.aborted || (error instanceof Error && error.message === "Operation aborted")) throw error;
 				const reason = error instanceof Error ? error.message : String(error);
 				section = `${header}\n[Error reading file: ${reason}]`;
 			}
-			let next = `${combined}${separator}${section}`;
-			if (Buffer.byteLength(next, "utf8") > BATCH_MAX_BYTES || countOutputLines(next) > BATCH_MAX_LINES) {
-				const suffix = `\n\n[Batch output budget reached; ${files.length - index} file(s) omitted or truncated. Request a smaller subset or use offset/limit.]`;
-				const suffixBytes = Buffer.byteLength(suffix, "utf8");
-				const roomBytes =
-					BATCH_MAX_BYTES - Buffer.byteLength(combined, "utf8") - Buffer.byteLength(separator, "utf8") - suffixBytes;
-				const roomLines = BATCH_MAX_LINES - countOutputLines(combined) - (separator ? 2 : 0) - 2;
-				const clipped = truncateHead(section, {
-					maxLines: Math.max(1, roomLines),
-					maxBytes: Math.max(1, roomBytes),
-				});
-				combined = `${combined}${separator}${clipped.content}${suffix}`;
-				break;
+			if (images.length + sectionImages.length > 1) {
+				throw new Error("Batch read supports at most one image; read images one at a time.");
 			}
-			combined = next;
-			images.push(...sectionImages);
+			const candidate = `${prefix}${section}`;
+			if (fits(candidate)) {
+				combined = candidate;
+				images.push(...sectionImages);
+				imageUnsupportedByModel ??= sectionImageUnsupported;
+				continue;
+			}
+			const suffix = `\n\n[Batch output budget reached; ${files.length - index} file(s) omitted or truncated. Request a smaller subset or use offset/limit.]`;
+			let roomBytes =
+				BATCH_MAX_BYTES - Buffer.byteLength(prefix, "utf8") - Buffer.byteLength(suffix, "utf8");
+			let roomLines =
+				BATCH_MAX_LINES - countOutputLines(prefix) - countOutputLines(suffix) + 1;
+			let settled = false;
+			for (let attempt = 0; attempt < 4 && roomBytes > 0 && roomLines > 0; attempt++) {
+				const clipped = truncateHead(section, { maxLines: roomLines, maxBytes: roomBytes });
+				const clippedCandidate = `${prefix}${clipped.content}${suffix}`;
+				if (fits(clippedCandidate)) {
+					combined = clippedCandidate;
+					if (!clipped.truncated) {
+						images.push(...sectionImages);
+						imageUnsupportedByModel ??= sectionImageUnsupported;
+					}
+					settled = true;
+					break;
+				}
+				const excessBytes = Buffer.byteLength(clippedCandidate, "utf8") - BATCH_MAX_BYTES;
+				const excessLines = countOutputLines(clippedCandidate) - BATCH_MAX_LINES;
+				if (excessBytes <= 0 && excessLines <= 0) break;
+				if (excessBytes > 0) roomBytes -= excessBytes;
+				if (excessLines > 0) roomLines -= excessLines;
+			}
+			if (!settled) {
+				appendIfFits(
+					`[Batch output budget reached; ${files.length - index} file(s) omitted. Request them separately or with a smaller offset/limit.]`,
+				);
+			}
+			break;
 		}
 		return {
 			content: [{ type: "text", text: combined }, ...images],
-			details: undefined,
+			details: imageUnsupportedByModel ? { imageUnsupportedByModel } : undefined,
 		};
 	};
 

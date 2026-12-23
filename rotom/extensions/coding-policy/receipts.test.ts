@@ -105,6 +105,49 @@ test("bash file mutations are detected instead of claiming no file changes", () 
 	assert.equal(failedMutation.changes, 0);
 });
 
+test("read-only git/patch flags and quoted or heredoc interiors do not count as mutations", () => {
+	const unchanged = [
+		"git apply --check fix.patch",
+		"git apply --stat fix.patch",
+		"git apply --numstat fix.patch",
+		"git apply --summary fix.patch",
+		"git apply --check --stat fix.patch",
+		"git -C repo apply --check fix.patch",
+		"patch --dry-run -p1 < fix.patch",
+		'git commit -m "fix; apply_patch bug\nsecond line"',
+		"git commit -m 'guard; git apply bad.patch'",
+		"cat <<'EOF'\napply_patch\n*** Begin Patch\nEOF",
+		"cat <<-PATCH\n\tapply_patch\n\tPATCH",
+	];
+	for (const command of unchanged) {
+		const receipt = receiptOf({ toolName: "bash", isError: false, input: { command }, details: {} });
+		assert.equal(receipt.changes, 0, command);
+	}
+	const mutating = [
+		"git apply fix.patch",
+		"git apply --index fix.patch",
+		"patch -p1 < fix.patch",
+		"apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: a.ts\nPATCH",
+	];
+	for (const command of mutating) {
+		const receipt = receiptOf({ toolName: "bash", isError: false, input: { command }, details: {} });
+		assert.equal(receipt.changes, 1, command);
+	}
+});
+
+test("a failed full-output save makes truncated output unreadable despite a path in stdout", () => {
+	for (const errorKey of ["fullOutputError", "full_output_error"] as const) {
+		const receipt = receiptOf({
+			toolName: "bash",
+			isError: false,
+			details: { truncation: { truncated: true }, [errorKey]: "ENOSPC" },
+			content: [{ type: "text", text: "head…\nFull output: /tmp/partial.log" }],
+			structuredContent: { full_output_path: "/tmp/partial.log" },
+		});
+		assert.equal(receipt.unreadable, 1, errorKey);
+	}
+});
+
 test("a file change without a later check is reported, and a later clean command suppresses the receipt", () => {
 	const edit: ToolResultFacts = { toolName: "edit", isError: false, details: {} };
 	let receipt = receiptOf(edit);
