@@ -104,6 +104,31 @@ export function registerToolCwdResolutionCases(): void {
 			expect(output).toContain("ctx-cwd-ls.txt");
 		});
 
+		it("bash resolves an explicit cwd relative to the session cwd and rejects invalid directories", async () => {
+			const subdir = join(testDir, "sub");
+			mkdirSync(subdir);
+			const seen: string[] = [];
+			const operations = {
+				exec: async (_command: string, cwd: string, { onData }: { onData: (data: Buffer) => void }) => {
+					seen.push(cwd);
+					onData(Buffer.from("ok"));
+					return { exitCode: 0 };
+				},
+			};
+			const tool = createBashToolDefinition("/", { operations, exposeSessionEnvironment: false });
+			await tool.execute("bash-cwd-relative", { command: "pwd", cwd: "sub" }, undefined, undefined, fakeCtx(testDir));
+			await tool.execute("bash-cwd-absolute", { command: "pwd", cwd: subdir }, undefined, undefined, fakeCtx(testDir));
+			expect(seen).toEqual([subdir, subdir]);
+			await expect(
+				tool.execute("bash-cwd-missing", { command: "pwd", cwd: "missing" }, undefined, undefined, fakeCtx(testDir)),
+			).rejects.toMatchObject({ code: "cwd_missing" });
+			const file = join(testDir, "not-a-dir.txt");
+			writeFileSync(file, "x");
+			await expect(
+				tool.execute("bash-cwd-file", { command: "pwd", cwd: file }, undefined, undefined, fakeCtx(testDir)),
+			).rejects.toMatchObject({ code: "cwd_missing" });
+		});
+
 		it("bash uses ctx.cwd when provided", async () => {
 			const tool = createBashToolDefinition("/", { exposeSessionEnvironment: false });
 			const result = await tool.execute(

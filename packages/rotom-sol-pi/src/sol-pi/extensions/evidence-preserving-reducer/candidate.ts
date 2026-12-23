@@ -103,7 +103,7 @@ export async function reducibleToolResult(event: ToolResultEvent): Promise<Reduc
 	}
 	if (event.toolName !== "write" && event.toolName !== "edit") return undefined;
 	const thenRun = recordValue(event.input, "then_run");
-	const commandValue = recordValue(thenRun, "command");
+	const commandValue = typeof thenRun === "string" ? thenRun : recordValue(thenRun, "command");
 	if (typeof commandValue !== "string" || !commandValue) return undefined;
 	for (let index = 0; index < event.content.length; index++) {
 		const block = event.content[index];

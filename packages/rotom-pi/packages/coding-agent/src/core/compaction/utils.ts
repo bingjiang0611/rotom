@@ -11,6 +11,9 @@ import { sliceHead, sliceTail } from "../tools/truncate.ts";
 // File Operation Tracking
 // ============================================================================
 
+/** Maximum read-only file paths carried into a compaction checkpoint. */
+export const MAX_READ_FILES = 40;
+
 export interface FileOperations {
 	read: Set<string>;
 	written: Set<string>;
@@ -68,9 +71,12 @@ function addFileOp(toolName: string, args: Record<string, unknown> | undefined, 
  */
 export function computeFileLists(fileOps: FileOperations): { readFiles: string[]; modifiedFiles: string[] } {
 	const modified = new Set([...fileOps.edited, ...fileOps.written]);
-	const readOnly = [...fileOps.read].filter((f) => !modified.has(f)).sort();
+	// Insertion order is chronological; keep only the most recent bounded tail of read-only files.
+	const recentReads = [...fileOps.read].filter((f) => !modified.has(f)).slice(-MAX_READ_FILES);
+	const readFiles = recentReads.sort();
+	// Modified files are always preserved; they are the handoff contract.
 	const modifiedFiles = [...modified].sort();
-	return { readFiles: readOnly, modifiedFiles };
+	return { readFiles, modifiedFiles };
 }
 
 /**

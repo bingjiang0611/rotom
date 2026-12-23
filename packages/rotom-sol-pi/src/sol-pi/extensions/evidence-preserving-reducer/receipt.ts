@@ -51,9 +51,103 @@ export interface QuoteDiagnostic {
 	readonly matchesWithCollapsedWhitespace?: boolean;
 }
 
+export interface JsonExtractionDiagnostic {
+	readonly rawChars: number;
+	readonly strippedThink: boolean;
+	readonly strippedFence: boolean;
+	readonly extractedObject: boolean;
+}
+
 export type ReceiptValidation =
 	| { readonly ok: true; readonly value: ValidatedReceipt }
-	| { readonly ok: false; readonly reason: string; readonly quoteDiagnostic?: QuoteDiagnostic };
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly quoteDiagnostic?: QuoteDiagnostic;
+			readonly jsonDiagnostic?: JsonExtractionDiagnostic;
+	  };
+
+const THINK_BLOCK = /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/giu;
+const UNCLOSED_THINK = /<think(?:ing)?>[\s\S]*$/iu;
+const CODE_FENCE = /```[a-zA-Z0-9_-]*\s*([\s\S]*?)```/gu;
+
+function tryParseJson(text: string): { readonly value: unknown } | undefined {
+	try {
+		return { value: JSON.parse(text) as unknown };
+	} catch {
+		return undefined;
+	}
+}
+
+/** Extract the first balanced JSON object, respecting strings and escapes. */
+function extractBalancedJson(text: string): string | undefined {
+	const start = text.indexOf("{");
+	if (start < 0) return undefined;
+	let depth = 0;
+	let inString = false;
+	let escaped = false;
+	for (let index = start; index < text.length; index++) {
+		const char = text[index];
+		if (inString) {
+			if (escaped) escaped = false;
+			else if (char === "\\") escaped = true;
+			else if (char === '"') inString = false;
+			continue;
+		}
+		if (char === '"') inString = true;
+		else if (char === "{") depth++;
+		else if (char === "}") {
+			depth--;
+			if (depth === 0) return text.slice(start, index + 1);
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Parse the reducer's JSON receipt, tolerating reasoning-model wrappers that
+ * strict JSON.parse rejects: <think> blocks, Markdown code fences, and short
+ * prose around one JSON object. Each transformation is reported for fallback
+ * telemetry so silent retries stay observable.
+ */
+export function parseReducerReceiptJson(raw: string): {
+	readonly value?: unknown;
+	readonly diagnostic: JsonExtractionDiagnostic;
+} {
+	const diagnostic = { rawChars: raw.length, strippedThink: false, strippedFence: false, extractedObject: false };
+	const direct = tryParseJson(raw);
+	if (direct) return { value: direct.value, diagnostic };
+
+	let text = raw;
+	const withoutThink = raw.replace(THINK_BLOCK, "").replace(UNCLOSED_THINK, "");
+	if (withoutThink !== raw) {
+		diagnostic.strippedThink = true;
+		text = withoutThink;
+		const parsed = tryParseJson(text.trim());
+		if (parsed) return { value: parsed.value, diagnostic };
+	}
+
+	const blocks = Array.from(text.matchAll(CODE_FENCE), (match) => match[1] ?? "");
+	if (blocks.length > 0) {
+		diagnostic.strippedFence = true;
+		for (const block of blocks) {
+			const parsed = tryParseJson(block.trim());
+			if (parsed) return { value: parsed.value, diagnostic };
+		}
+	}
+
+	const sources = blocks.length > 0 ? [...blocks, text] : [text];
+	for (const source of sources) {
+		const candidate = extractBalancedJson(source);
+		if (!candidate) continue;
+		const parsed = tryParseJson(candidate);
+		if (parsed) {
+			diagnostic.extractedObject = true;
+			return { value: parsed.value, diagnostic };
+		}
+	}
+	return { diagnostic };
+}
 
 export function reducerInstructions(): string {
 	return [
@@ -150,12 +244,11 @@ export function validateReceipt(
 	body: string,
 	isError: boolean,
 ): ReceiptValidation {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw) as unknown;
-	} catch {
-		return { ok: false, reason: "invalid-json" };
+	const extracted = parseReducerReceiptJson(raw);
+	if (!("value" in extracted)) {
+		return { ok: false, reason: "invalid-json", jsonDiagnostic: extracted.diagnostic };
 	}
+	const parsed: unknown = extracted.value;
 	const evidenceValue = recordValue(parsed, "evidence");
 	const expectedStatus = isError ? "failure" : "success";
 	if (

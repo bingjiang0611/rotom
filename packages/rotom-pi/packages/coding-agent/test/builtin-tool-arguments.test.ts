@@ -97,6 +97,14 @@ describe("built-in argument preparation through Pi's tool pipeline", () => {
 		expect(outcome.toolCall.arguments).toEqual(original);
 	});
 
+	it("rejects read with neither path nor files before policy or execution", async () => {
+		const policy = vi.fn(async () => undefined);
+		const outcome = await run("read", {}, policy);
+		expect(outcome).toMatchObject({ isError: true });
+		expect(outcome.result.content[0]).toMatchObject({ text: expect.stringMatching(/Missing path.*path.*files/) });
+		expect(exec).not.toHaveBeenCalled();
+	});
+
 	it.each<{
 		name: keyof ReturnType<typeof definitions>;
 		args: AgentToolCall["arguments"];
@@ -108,7 +116,6 @@ describe("built-in argument preparation through Pi's tool pipeline", () => {
 		{ name: "bash", args: { cmd: "printf hello", timeout: "invalid" }, message: /timeout/ },
 		{ name: "bash", args: { command: "", cmd: "printf hello" }, message: /command.*cmd/ },
 		{ name: "bash", args: { command: null, cmd: "printf hello" }, message: /command.*cmd/ },
-		{ name: "read", args: {}, message: /path: missing/ },
 		{ name: "write", args: { file_path: "sample.txt" }, message: /content: missing/ },
 		{
 			name: "write",
@@ -168,8 +175,8 @@ describe("built-in argument preparation through Pi's tool pipeline", () => {
 
 	it("does not advertise aliases in any built-in schema", () => {
 		const { bash, read, write, edit } = definitions();
-		expect(Object.keys(bash.parameters.properties)).toEqual(["command", "timeout", "compact"]);
-		expect(Object.keys(read.parameters.properties)).toEqual(["path", "offset", "limit"]);
+		expect(Object.keys(bash.parameters.properties)).toEqual(["command", "cwd", "timeout", "compact"]);
+		expect(Object.keys(read.parameters.properties)).toEqual(["path", "offset", "limit", "files"]);
 		expect(Object.keys(write.parameters.properties)).toEqual(["path", "content"]);
 		expect(Object.keys(edit.parameters.properties)).toEqual(["path", "edits"]);
 		expect(Object.keys(edit.parameters.properties.edits.items.properties)).toEqual(["oldText", "newText"]);

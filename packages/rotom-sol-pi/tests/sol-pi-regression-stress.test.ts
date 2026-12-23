@@ -35,10 +35,10 @@ const ACTIVE_MODEL = {
 } satisfies Model<"openai-responses">;
 
 const REDUCER_MODEL = {
-	id: ["gpt-5.6", "luna"].join("-"),
-	name: "GPT-5.6 Luna",
+	id: "Deepseek-V4.1-Flash-1214",
+	name: "DeepSeek V4.1 Flash",
 	api: "openai-responses",
-	provider: "openai-codex",
+	provider: "tokenswitch",
 	baseUrl: "https://example.invalid/v1",
 	reasoning: true,
 	input: ["text"],

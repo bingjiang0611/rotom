@@ -31,22 +31,45 @@ export interface ThenRunInput {
 }
 
 export function createThenRunSchema(description: string) {
-	return Type.Optional(
-		Type.Object(
-			{
-				command: Type.String({
-					description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
+	const objectSchema = Type.Object(
+		{
+			command: Type.String({
+				minLength: 1,
+				description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
+			}),
+			timeout: Type.Optional(
+				Type.Number({
+					description:
+						"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
 				}),
-				timeout: Type.Optional(
-					Type.Number({
-						description:
-							"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
-					}),
-				),
-			},
-			{ description },
+			),
+		},
+		{ additionalProperties: false, description },
+	);
+	return Type.Optional(
+		Type.Union(
+			[
+				Type.String({
+					minLength: 1,
+					description: `${description} Plain string form is shorthand for { command }.`,
+				}),
+				objectSchema,
+			],
+			{ description: `${description} Accepts either a plain command string or an object { command, timeout? }.` },
 		),
 	);
+}
+
+/** Accept both `"cmd"` (models' most common shape) and `{ command, timeout? }`. */
+export function normalizeThenRun(value: unknown): ThenRunInput | undefined {
+	if (typeof value === "string") {
+		return value.length > 0 ? { command: value } : undefined;
+	}
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const record = value as { command?: unknown; timeout?: unknown };
+	if (typeof record.command !== "string" || record.command.length === 0) return undefined;
+	if (record.timeout !== undefined && typeof record.timeout !== "number") return undefined;
+	return record.timeout === undefined ? { command: record.command } : { command: record.command, timeout: record.timeout };
 }
 
 function errorText(error: unknown): string {
