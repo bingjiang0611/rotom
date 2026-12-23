@@ -40,6 +40,22 @@ export const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPatt
 	"exceeded your current quota",
 	"usage limit reached",
 	"account is suspended",
+	// Qoder balance/billing failures can arrive inside an HTTP 500 body, e.g.
+	// "[There are no suitable services.] ... BalanceError". HTTP 500 alone would
+	// otherwise mark the message retryable.
+	"BalanceError",
+	// Qoder terminal HTTP and privacy-safe error-frame codes. `upstream_error_frame`
+	// (no terminal status) and 5xx frames remain bounded-retryable via the
+	// retryable pattern below; these terminal codes fail fast with 0 retries.
+	"^Qoder: http_(?:401|402|403)$",
+	"^Qoder: upstream_error_frame_(?:401|402|403|quota|auth|permission)$",
+	"^Qoder: quota_exceeded$",
+	"^Qoder: credential_expired",
+	"^Qoder: credential_(?:unavailable|identity_unavailable|format_invalid)",
+	"^Qoder: oauth_(?:login_required|credential_invalid|refresh_.*login_required)",
+	"^Qoder: account_changed",
+	"^No API key found for ",
+	"^Authentication failed for \"",
 
 	// Sign in with ChatGPT: the subscription's shared usage limit, which resets
 	// after hours rather than seconds.

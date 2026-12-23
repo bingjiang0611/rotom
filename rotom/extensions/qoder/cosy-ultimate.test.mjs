@@ -9,6 +9,26 @@ const options={allowReasoning:true,allowOpaqueReasoning:true,opaqueModelId:'ulti
 const frame=d=>'data: '+JSON.stringify({statusCodeValue:200,body:JSON.stringify(d)})+'\n\n';
 function wire(value){return frame({choices:[{delta:{reasoning_item:value},finish_reason:null}]})+frame({choices:[{delta:{content:'done'},finish_reason:'stop'}],usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}})+'data: [DONE]\n\n';}
 async function collect(value,opts=options){let s='';for await(const f of normalizeSSE(new Response(wire(value)).body,opts))s+=f;return JSON.parse(s.split('\n\n')[0].slice(6)).choices[0].delta.reasoning_details;}
+test('Ultimate COSY round-trips valid >64 KB opaque reasoning but rejects >512 KB or malformed items',async()=>{
+ const large={...item,encrypted_content:'A'.repeat(200*1024),target_hash:'h'.repeat(64)};
+ const details=await collect(large);assert.equal(details[0].format,ULTIMATE_COSY_REASONING_FORMAT);
+ const signature=JSON.stringify(details);validateReasoningSignature(signature,'ultimate');
+ assert.deepEqual(reasoningDetailsToItem(JSON.parse(signature),'ultimate'),large);
+ await assert.rejects(collect({...item,encrypted_content:'A'.repeat(512*1024+1),target_hash:'h'.repeat(64)}),/opaque_reasoning_replay_unsupported/);
+ await assert.rejects(collect({...item,encrypted_content:'A'.repeat(512*1024+1)}),/opaque_reasoning_replay_unsupported/);
+ const wrapper={type:'reasoning.encrypted',format:ULTIMATE_COSY_REASONING_FORMAT,id:item.id,data:JSON.stringify(large)+' '.repeat(768*1024)};
+ assert.throws(()=>reasoningDetailsToItem([wrapper],'ultimate'),/opaque_reasoning_replay_unsupported/);
+ assert.throws(()=>validateReasoningSignature(JSON.stringify([wrapper]),'ultimate'),/opaque_reasoning_replay_unsupported/);
+ for(const data of ['{',JSON.stringify({...large,target_hash:'short'}),JSON.stringify({...large,id:'different'})])assert.throws(()=>reasoningDetailsToItem([{...wrapper,data}],'ultimate'),/opaque_reasoning_replay_unsupported/);
+});
+test('opaque replay diagnostics carry only a bounded reason, never ciphertext',async()=>{
+ const diagnostics=[];const secret='A'.repeat(512*1024+1);
+ await assert.rejects(collect({...item,encrypted_content:secret,target_hash:'h'.repeat(64)},{...options,onDiagnostic:d=>diagnostics.push(d)}),/opaque_reasoning_replay_unsupported/);
+ assert.deepEqual(diagnostics,[{code:'opaque_reasoning_replay_unsupported',reason:'encrypted_content_oversized'}]);
+ assert.equal(JSON.stringify(diagnostics).includes(secret),false);
+ const malformed=[];await assert.rejects(collect({...item,extra:1},{...options,onDiagnostic:d=>malformed.push(d)}),/opaque_reasoning_replay_unsupported/);
+ assert.deepEqual(malformed,[{code:'opaque_reasoning_replay_unsupported',reason:'malformed_item'}]);
+});
 test('Ultimate COSY preserves all three fields under its own signature, not the Sonus identity',async()=>{
  const details=await collect(item);assert.equal(details[0].format,ULTIMATE_COSY_REASONING_FORMAT);assert.deepEqual(reasoningDetailsToItem(details,'ultimate'),item);validateReasoningSignature(JSON.stringify(details),'ultimate');
  assert.throws(()=>reasoningDetailsToItem(details,'smodel'),/opaque_reasoning_replay_unsupported/);

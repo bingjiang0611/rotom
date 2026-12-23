@@ -92,10 +92,11 @@ function normalizeForeignToolCallId(id) {
 // for the Qoder subset. It keeps thinking only for the same model (signed or
 // redacted blocks unchanged), normalizes foreign OpenAI Responses tool IDs, skips errored/aborted
 // assistant turns, and inserts synthetic results for orphaned tool calls.
-function transformMessages(messages, model) {
+function transformMessages(messages, model, onForeignStripped) {
   const normalized = messages.map(msg => (msg.content == null ? { ...msg, content: [] } : msg));
   const imageAware = downgradeUnsupportedImages(normalized, model);
   const toolCallIdMap = new Map();
+  let strippedReasoningBlocks = 0, strippedToolSignatures = 0;
   const transformed = imageAware.map(msg => {
     if (msg.role === 'toolResult') {
       const id = toolCallIdMap.get(msg.toolCallId);
@@ -107,7 +108,7 @@ function transformMessages(messages, model) {
       if (block.type === 'thinking') {
         // Pi 1.3 (#11000): another model's thinking is dropped, not replayed as
         // visible text, so the new model does not continue it in its answer.
-        if (!isSameModel) return [];
+        if (!isSameModel) { strippedReasoningBlocks++; return []; }
         if (block.redacted || block.thinkingSignature) return block;
         if (!block.thinking || block.thinking.trim() === '') return [];
         return block;
@@ -115,7 +116,7 @@ function transformMessages(messages, model) {
       if (block.type === 'text') return isSameModel ? block : { type: 'text', text: block.text };
       if (block.type === 'toolCall') {
         let copy = block;
-        if (!isSameModel && block.thoughtSignature) { copy = { ...copy }; delete copy.thoughtSignature; }
+        if (!isSameModel && block.thoughtSignature) { copy = { ...copy }; delete copy.thoughtSignature; strippedToolSignatures++; }
         if (!isSameModel) {
           const id = normalizeForeignToolCallId(block.id);
           if (id !== block.id) { toolCallIdMap.set(block.id, id); copy = { ...copy, id }; }
@@ -126,6 +127,9 @@ function transformMessages(messages, model) {
     });
     return { ...msg, content };
   });
+  if (strippedReasoningBlocks || strippedToolSignatures) {
+    try { onForeignStripped?.({ reasoningBlocks: strippedReasoningBlocks, toolSignatures: strippedToolSignatures }); } catch { /* Metadata only. */ }
+  }
 
   const result = [];
   let pendingToolCalls = [];
@@ -192,9 +196,9 @@ function boundImagePayload(messages, budget, onOmitted) {
   try { onOmitted?.({ images: omitted, bytes: omittedChars }); } catch { /* Metadata only. */ }
 }
 
-function convertMessages(model, context) {
+function convertMessages(model, context, onForeignStripped) {
   const params = [];
-  const messages = transformMessages(context.messages, model);
+  const messages = transformMessages(context.messages, model, onForeignStripped);
   if (context.systemPrompt) params.push({ role: 'system', content: sanitize(context.systemPrompt) });
 
   for (let i = 0; i < messages.length; i++) {
@@ -283,8 +287,8 @@ function hasToolHistory(messages) {
 // Assemble the payload openQoderStream validates. reasoning_effort is set only
 // when a validated reasoning mode is bound; openQoderStream owns enable_thinking
 // and the non-reasoning defaults, so this must not pre-set them.
-export function buildQoderPayload(model, context, { maxTokens, reasoningMode, maxImageChars = MAX_REQUEST_IMAGE_CHARS, onImagesOmitted } = {}) {
-  const messages = convertMessages(model, context);
+export function buildQoderPayload(model, context, { maxTokens, reasoningMode, maxImageChars = MAX_REQUEST_IMAGE_CHARS, onImagesOmitted, onForeignReasoningStripped } = {}) {
+  const messages = convertMessages(model, context, onForeignReasoningStripped);
   boundImagePayload(messages, maxImageChars, onImagesOmitted);
   const payload = {
     model: model.id,

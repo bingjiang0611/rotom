@@ -1,11 +1,38 @@
 import { QoderError } from './auth.mjs';
 import { creditFields } from './credits.mjs';
-import { QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT, reasoningItem } from './capabilities.mjs';
+import { QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT, reasoningItem, failOpaqueReasoning as failOpaque } from './capabilities.mjs';
 import { usageOnly, emptyContextManagement, legacyTiming, parseFrame } from './stream-frames.mjs';
 
 const encoder = new TextEncoder();
 const fail = (code) => { throw new QoderError(code); };
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Terminal upstream error frames carry a permanent account/auth/permission
+// condition. Classification inspects only bounded wording and numeric status,
+// never echoing the raw body; transient/unspecified frames stay retryable.
+const TERMINAL_FRAME_STATUS = new Map([[401, 'upstream_error_frame_401'], [402, 'upstream_error_frame_402'], [403, 'upstream_error_frame_403']]);
+const FRAME_ERROR_CATEGORY_PATTERNS = [
+  ['permission', /forbidden|permission[_ -]?denied|access[_ -]?denied/],
+  ['quota', /balanceerror|balance[_ -]?error|insufficient[_ -]?quota|quota|billing|payment[_ -]?required|insufficient (?:balance|credit|credits|funds)|out of credits|no credits|credit balance|no suitable services|account (?:is )?suspended/],
+  ['auth', /unauthori[sz]ed|unauthenticated|invalid[_ -]?api[_ -]?key|invalid api key|api key (?:invalid|expired)|authentication|credential[_ -]?expired|oauth_login_required|oauth_refresh_|token (?:invalid|expired)|account[_ -]changed/],
+];
+const boundedErrorText = value => {
+  if (typeof value === 'string') return value.slice(0, 8192).toLowerCase();
+  if (!record(value)) return '';
+  return ['code', 'error', 'errorCode', 'error_code', 'message', 'msg', 'name', 'type']
+    .map(key => value[key]).filter(part => typeof part === 'string').join(' ').slice(0, 8192).toLowerCase();
+};
+const classifyErrorFrame = (status, /** @type {unknown} */ detail) => {
+  const numeric = Number.isSafeInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+  const terminalStatus = TERMINAL_FRAME_STATUS.get(numeric);
+  if (terminalStatus) return { code: terminalStatus, category: numeric === 401 ? 'auth' : numeric === 402 ? 'quota' : 'permission' };
+  const text = boundedErrorText(detail);
+  const category = FRAME_ERROR_CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
+  if (category === 'quota') return { code: 'upstream_error_frame_quota', category };
+  if (category === 'auth') return { code: 'upstream_error_frame_auth', category };
+  if (category === 'permission') return { code: 'upstream_error_frame_permission', category };
+  return { code: 'upstream_error_frame' };
+};
 
 // Terminal sentinel for the structured chunk stream. The service's own literal
 // DONE marker stays inside the wire parser; downstream consumers must not infer
@@ -67,8 +94,10 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       try { envelope = JSON.parse(data); } catch { fail('invalid_sse_json'); }
       if (!record(envelope) || envelope.statusCodeValue !== 200) {
         const bodyText = typeof envelope?.body === 'string' ? envelope.body.toLowerCase() : '';
-        try { void Promise.resolve(onDiagnostic?.({ code: 'legacy_error', status: Number.isSafeInteger(envelope?.statusCodeValue) ? envelope.statusCodeValue : null, categories: ['tool', 'content', 'null', 'reasoning', 'model', 'parameter', 'quota', 'permission', 'invalid'].filter(k => bodyText.includes(k)) })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
-        fail('upstream_error_frame');
+        const status = Number.isSafeInteger(envelope?.statusCodeValue) ? envelope.statusCodeValue : null;
+        const classified = classifyErrorFrame(status, bodyText);
+        try { void Promise.resolve(onDiagnostic?.({ code: 'legacy_error', status, categories: ['tool', 'content', 'null', 'reasoning', 'model', 'parameter', 'quota', 'permission', 'invalid'].filter(k => bodyText.includes(k)), terminalCode: classified.code })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
+        fail(classified.code);
       }
       if (typeof envelope.body !== 'string') fail('invalid_legacy_envelope');
       data = envelope.body;
@@ -93,8 +122,10 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       fail('invalid_sse_json');
     }
     if (!record(chunk) || chunk.error || (chunk.code !== undefined && chunk.code !== 0 && chunk.code !== 200)) {
-      try { void Promise.resolve(onDiagnostic?.({ code: 'upstream_error_frame', status: Number.isSafeInteger(chunk?.code) ? chunk.code : null, hasError: Boolean(chunk?.error) })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
-      fail('upstream_error_frame');
+      const status = Number.isSafeInteger(chunk?.code) ? chunk.code : Number.isSafeInteger(chunk?.status) ? chunk.status : null;
+      const classified = classifyErrorFrame(status, chunk?.error ?? chunk?.error_code ?? chunk?.message ?? chunk?.msg);
+      try { void Promise.resolve(onDiagnostic?.({ code: 'upstream_error_frame', status, hasError: Boolean(chunk?.error), terminalCode: classified.code })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
+      fail(classified.code);
     }
     // Ultimate COSY emits this empty metadata frame between text and finish.
     // It carries no content or applied edits and is NOT terminal evidence.
@@ -117,11 +148,11 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       const delta = choice.delta === undefined && allowOpaqueReasoning && opaqueModelId === 'ultimate' && ['stop', 'tool_calls'].includes(choice.finish_reason) && !('message' in choice) ? {} : choice.delta;
       if (!record(delta)) fail('invalid_delta');
       // Preserve only supported model content, never raw_usage/account metadata.
-      if (delta.reasoning_details || delta.reasoning_content_signature) fail('opaque_reasoning_replay_unsupported');
+      if (delta.reasoning_details || delta.reasoning_content_signature) failOpaque('unsupported_field', onDiagnostic);
       let opaque;
       if (delta.reasoning_item != null) {
-        if (!allowReasoning || !allowOpaqueReasoning || opaqueSeen || finished) fail('opaque_reasoning_replay_unsupported');
-        opaque = reasoningItem(delta.reasoning_item, opaqueModelId, allowLegacyEnvelope && opaqueModelId === 'ultimate' && Object.hasOwn(delta.reasoning_item, 'target_hash')); opaqueSeen = true;
+        if (!allowReasoning || !allowOpaqueReasoning || opaqueSeen || finished) failOpaque(!allowReasoning ? 'reasoning_not_enabled' : !allowOpaqueReasoning ? 'opaque_not_enabled' : opaqueSeen ? 'duplicate_item' : 'item_after_finish', onDiagnostic);
+        opaque = reasoningItem(delta.reasoning_item, opaqueModelId, allowLegacyEnvelope && opaqueModelId === 'ultimate' && Object.hasOwn(delta.reasoning_item, 'target_hash'), onDiagnostic); opaqueSeen = true;
       }
       if (delta.reasoning || delta.reasoning_text) fail('unsupported_reasoning_field');
       if (delta.reasoning_content && !allowReasoning) fail('reasoning_not_validated');

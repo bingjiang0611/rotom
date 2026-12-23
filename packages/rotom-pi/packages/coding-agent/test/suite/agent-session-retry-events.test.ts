@@ -128,6 +128,7 @@ describe("AgentSession retry and event characterization", () => {
 	it("waits for the network past the retry budget on connection failures", async () => {
 		const harness = await createHarness({ settings: { retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 } } });
 		harnesses.push(harness);
+		await harness.session.bindExtensions({ mode: "tui" });
 
 		harness.setResponses([
 			fauxAssistantMessage("", { stopReason: "error", errorMessage: "terminated" }),

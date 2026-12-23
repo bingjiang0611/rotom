@@ -56,6 +56,7 @@ import {
 	cleanupSessionResources,
 	getSupportedThinkingLevels,
 	isContextOverflow,
+	isNonRetryableAuthAssistantError,
 	isRecoverableLength,
 	isRetryableAssistantError,
 	modelsAreEqual,
@@ -146,6 +147,7 @@ import {
 	DEFAULT_TOOL_NAMES,
 	type SettingsManager,
 } from "./settings-manager.ts";
+import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 import type { SlashCommandInfo } from "./slash-commands.ts";
 import { BUILTIN_PATH_PREFIX, createSyntheticSourceInfo, isSyntheticPath, type SourceInfo } from "./source-info.ts";
 import {
@@ -251,6 +253,13 @@ export type AgentSessionEvent =
 			waitingForNetwork?: true;
 	  }
 	| { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
+	| {
+			type: "auth_circuit_breaker_tripped";
+			provider: string;
+			model: string;
+			attempts: number;
+			errorMessage: string;
+	  }
 	| {
 			type: "summarization_retry_scheduled";
 			attempt: number;
@@ -490,8 +499,12 @@ export class AgentSession {
 	// Retry state
 	private _retryAbortController: AbortController | undefined = undefined;
 	private _retryAttempt = 0;
-	/** Connection-failure retries; unbounded and outside the `retry.maxRetries` budget. */
+	/** Connection-failure retries; TUI unbounded, headless bounded outside `retry.maxRetries`. */
 	private _connectionRetryAttempt = 0;
+	/** Consecutive identical auth/API-key resolution failures; trips at 3. */
+	private _authFailureCount = 0;
+	private _authFailureKey: string | null = null;
+	private _authCircuitBreakerTripped = false;
 	/**
 	 * Failed response that the next request repeats, set by auto-retry and overflow recovery. The
 	 * retry is routed with it as `failed`, since the context no longer contains it.
@@ -1319,6 +1332,9 @@ export class AgentSession {
 				if (assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "length") {
 					this._overflowRecoveryAttempted = false;
 				}
+				if (assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "aborted") {
+					this._resetAuthCircuitBreaker();
+				}
 
 				// Reset retry counter immediately on successful assistant response
 				// This prevents accumulation across multiple LLM calls within a turn
@@ -1353,7 +1369,11 @@ export class AgentSession {
 			if (message.role === "assistant") {
 				const assistant = message as AssistantMessage;
 				if (!this._isRetryableError(assistant)) return false;
-				return isConnectionFailureAssistantError(assistant) || this._retryAttempt < settings.maxRetries;
+				if (isConnectionFailureAssistantError(assistant)) {
+					const connectionLimit = this._connectionRetryLimit();
+					return connectionLimit === 0 || this._connectionRetryAttempt < connectionLimit;
+				}
+				return this._retryAttempt < settings.maxRetries;
 			}
 		}
 		return false;
@@ -1663,6 +1683,59 @@ export class AgentSession {
 	private _resetRetryAttempts(): void {
 		this._retryAttempt = 0;
 		this._connectionRetryAttempt = 0;
+	}
+
+	private _resetAuthCircuitBreaker(): void {
+		this._authFailureCount = 0;
+		this._authFailureKey = null;
+		this._authCircuitBreakerTripped = false;
+	}
+
+	/**
+	 * Connection retries: interactive TUI keeps the unbounded "waiting for network"
+	 * contract unless the user configured `maxConnectionRetries`; headless modes
+	 * bound them to `maxHeadlessConnectionRetries` (3) unless overridden. Returns 0
+	 * for unlimited.
+	 */
+	private _connectionRetryLimit(): number {
+		const rawRetry = this.settingsManager.getSettings().retry as
+			| { maxConnectionRetries?: unknown; maxHeadlessConnectionRetries?: unknown }
+			| undefined;
+		const explicit = rawRetry?.maxConnectionRetries;
+		if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) return Math.floor(explicit);
+		if (this._extensionMode === "tui") return 0;
+		const headless = rawRetry?.maxHeadlessConnectionRetries;
+		if (typeof headless === "number" && Number.isFinite(headless) && headless > 0) return Math.floor(headless);
+		return SETTINGS_DEFAULTS.retry.maxHeadlessConnectionRetries;
+	}
+
+	/** Track consecutive identical non-retryable auth/credential resolution failures. */
+	private _recordAuthFailure(message: AssistantMessage): void {
+		if (!isNonRetryableAuthAssistantError(message)) return;
+		const key = `${message.provider}/${message.model}|${(message.errorMessage ?? "").trim()}`;
+		if (this._authFailureKey === key) {
+			this._authFailureCount++;
+		} else {
+			this._authFailureKey = key;
+			this._authFailureCount = 1;
+			this._authCircuitBreakerTripped = false;
+		}
+		if (this._authFailureCount < 3) return;
+		this._authCircuitBreakerTripped = true;
+		const detail =
+			`[rotom] Authentication circuit breaker tripped after ${this._authFailureCount} consecutive identical ` +
+			`credential resolution failures for ${message.provider}/${message.model}. ` +
+			`Fix the credential (re-run /login or set the API key) or switch models before retrying.`;
+		if (!message.errorMessage?.includes("Authentication circuit breaker tripped")) {
+			message.errorMessage = `${message.errorMessage ?? "Authentication failed"}\n${detail}`;
+		}
+		this._emit({
+			type: "auth_circuit_breaker_tripped",
+			provider: message.provider,
+			model: message.model,
+			attempts: this._authFailureCount,
+			errorMessage: message.errorMessage ?? detail,
+		});
 	}
 
 	/**
@@ -2179,6 +2252,8 @@ export class AgentSession {
 			return false;
 		}
 		if (!message) return this.agent.hasQueuedMessages();
+
+		this._recordAuthFailure(message);
 
 		if (this._isRetryableError(message) && (await this._prepareRetry(message))) {
 			if (this._agentRunAbortRequested) this._finishCancelledRetry();
@@ -2778,6 +2853,7 @@ export class AgentSession {
 		source: "set" | "cycle" | "restore",
 	): Promise<void> {
 		if (modelsAreEqual(previousModel, nextModel)) return;
+		this._resetAuthCircuitBreaker();
 		await this._extensionRunner.emit({
 			type: "model_select",
 			model: nextModel,
@@ -4127,14 +4203,16 @@ export class AgentSession {
 			// Like Codex: a provider we cannot reach (offline, asleep, proxy down) is
 			// waited for with capped backoff until it answers or the user cancels.
 			// No response arrived and tools only run after a complete assistant message,
-			// so waiting cannot replay tool effects. Same capped backoff as other retries
-			// (`maxAgentDelayMs`), but no attempt limit; `retry.enabled: false` opts out.
+			// so waiting cannot replay tool effects. Interactive TUI keeps the unbounded
+			// wait; headless modes bound it so automated sessions fail cleanly.
+			const connectionLimit = this._connectionRetryLimit();
+			if (connectionLimit > 0 && this._connectionRetryAttempt >= connectionLimit) return false;
 			this._connectionRetryAttempt++;
 			delayMs = retryDelayMs(settings, this._connectionRetryAttempt);
 			this._emit({
 				type: "auto_retry_start",
 				attempt: this._connectionRetryAttempt,
-				maxAttempts: 0,
+				maxAttempts: connectionLimit,
 				delayMs,
 				errorMessage,
 				waitingForNetwork: true,
