@@ -1,12 +1,19 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { copy } from "./copy.ts";
+import type { AttachedJob } from "./link.ts";
 import type { Step } from "./model.ts";
 
 type Mode = "collapsed" | "expanded";
 type Action = Mode | "card" | "done" | "more";
-export type ListView = { steps: readonly Step[]; paused: boolean };
-type Row = { text: string; action?: Action };
+export type ListView = {
+	steps: readonly Step[];
+	paused: boolean;
+	/** Indexes whose in_progress work is a running job named in the title. Those stay filled when the agent is idle. */
+	live?: ReadonlySet<number>;
+	attached?: ReadonlyMap<number, readonly AttachedJob[]>;
+};
+type Row = { text: string; action?: Action; depth: 0 | 1; jobId?: string };
 const icons = { pending: "○", in_progress: "◉", done: "✓", skipped: "↷", failed: "✗" };
 const colors = { pending: "muted", in_progress: "accent", done: "success", skipped: "muted", failed: "error" } as const;
 const buttons = [[copy.collapse, "collapsed"], [copy.expand, "expanded"], [copy.card, "card"]] as const;
@@ -14,6 +21,30 @@ const buttons = [[copy.collapse, "collapsed"], [copy.expand, "expanded"], [copy.
 export function stepLine(step: Step, theme: Theme, paused = false): string {
 	const status = paused && step.status === "in_progress" ? "pending" : step.status;
 	return theme.fg(colors[status], `${icons[status]} ${step.title}`);
+}
+
+export function jobLine(job: AttachedJob, theme: Theme): string {
+	return theme.fg("accent", "⏵ ") + theme.fg("toolTitle", `${job.id} ${job.command}`) + theme.fg("dim", ` · ${job.elapsed}${job.detail}`);
+}
+
+function treePrefix(rows: readonly Row[], index: number): string {
+	const depth = rows[index]?.depth ?? 0;
+	let last = true;
+	for (let next = index + 1; next < rows.length; next++) {
+		if (rows[next].depth < depth) break;
+		if (rows[next].depth === depth) {
+			last = false;
+			break;
+		}
+	}
+	const elbow = last ? "└ " : "├ ";
+	if (depth === 0) return elbow;
+	let parentContinues = false;
+	for (let next = index + 1; next < rows.length; next++) if (rows[next].depth === 0) {
+		parentContinues = true;
+		break;
+	}
+	return `${parentContinues ? "│ " : "  "}${elbow}`;
 }
 
 function header(view: ListView, mode: Mode | "card", width: number, theme: Theme, summary = "") {
@@ -40,7 +71,7 @@ function header(view: ListView, mode: Mode | "card", width: number, theme: Theme
 }
 
 export function listWidget(theme: Theme, view: () => ListView | undefined, openCard: () => void,
-	options: { mode: Mode }): Component {
+	options: { mode: Mode; claim?: (ids: ReadonlySet<string>) => void; openJob?: (id: string) => void }): Component {
 	let showDone = false;
 	let showMore = false;
 	let rows: Row[] = [];
@@ -50,26 +81,45 @@ export function listWidget(theme: Theme, view: () => ListView | undefined, openC
 		render(width) {
 			rows = [];
 			title = undefined;
+			const claimed = new Set<string>();
 			const current = view();
-			if (!current) return [];
+			if (!current) {
+				options.claim?.(claimed);
+				return [];
+			}
 			const { steps, paused } = current;
 			const summary = options.mode === "collapsed" ? steps.filter(step => step.status === "in_progress").map(step => step.title).join(" · ") : "";
 			title = header(current, options.mode, width, theme, summary);
 			if (options.mode === "expanded") {
-				const done = steps.filter(step => step.status === "done");
-				const pending = steps.filter(step => step.status === "pending");
-				const line = (step: Step) => ({ text: stepLine(step, theme, paused) });
-				if (done.length) rows.push({ text: theme.fg("success", copy.done(done.length)), action: "done" });
-				if (showDone) rows.push(...done.map(line));
-				rows.push(...steps.filter(step => step.status !== "done" && step.status !== "pending").map(line));
-				rows.push(...pending.slice(0, showMore ? undefined : 2).map(line));
-				if (pending.length > 2) rows.push({ text: theme.fg("muted", showMore ? copy.less : copy.more(pending.length - 2)), action: "more" });
+				const done = steps.flatMap((step, index) => step.status === "done" ? [{ step, index }] : []);
+				const pending = steps.flatMap((step, index) => step.status === "pending" ? [{ step, index }] : []);
+				const push = (step: Step, index: number) => {
+					rows.push({ text: stepLine(step, theme, paused && !current.live?.has(index)), depth: 0 });
+					for (const job of current.attached?.get(index) ?? []) {
+						rows.push({ text: jobLine(job, theme), depth: 1, jobId: job.id });
+						claimed.add(job.id);
+					}
+				};
+				if (done.length) rows.push({ text: theme.fg("success", copy.done(done.length)), action: "done", depth: 0 });
+				if (showDone) for (const item of done) push(item.step, item.index);
+				steps.forEach((step, index) => {
+					if (step.status !== "done" && step.status !== "pending") push(step, index);
+				});
+				for (const item of pending.slice(0, showMore ? undefined : 2)) push(item.step, item.index);
+				if (pending.length > 2) rows.push({ text: theme.fg("muted", showMore ? copy.less : copy.more(pending.length - 2)), action: "more", depth: 0 });
 			}
-			return [title.text, ...rows.map(({ text }, i) => truncateToWidth(` ${i === rows.length - 1 ? "└" : "├"} ${text}`, width))];
+			options.claim?.(claimed);
+			return [title.text, ...rows.map((row, index) => truncateToWidth(` ${treePrefix(rows, index)}${row.text}`, width))];
 		},
 		handleMouse(event) {
 			if (!title || (event.type !== "press" && event.type !== "click") || event.button !== "left") return;
-			const action: Action | undefined = event.y === 0 ? title.controls[title.actionAt(event.x)]?.[1] : rows[event.y - 1]?.action;
+			const row = event.y === 0 ? undefined : rows[event.y - 1];
+			if (row?.jobId) {
+				if (event.type === "press") return { handled: true, render: false };
+				options.openJob?.(row.jobId);
+				return { handled: true };
+			}
+			const action: Action | undefined = event.y === 0 ? title.controls[title.actionAt(event.x)]?.[1] : row?.action;
 			if (event.type === "press") return action ? { handled: true, render: false } : undefined;
 			switch (action) {
 				case "collapsed": case "expanded": options.mode = action; break;
@@ -106,7 +156,7 @@ export function taskCard(tui: TUI, theme: Theme, view: () => ListView, close: (m
 			const page = pageSize();
 			start = Math.max(0, Math.min(start, current.steps.length - page));
 			title = header(current, "card", inner, theme);
-			const lines = current.steps.slice(start, start + page).map(step => stepLine(step, theme, current.paused));
+			const lines = current.steps.slice(start, start + page).map((step, offset) => stepLine(step, theme, current.paused && !current.live?.has(start + offset)));
 			const position = lines.length ? copy.cardPosition(start + 1, start + lines.length, current.steps.length) : "";
 			const footer = theme.fg("muted", `${position}  ${copy.cardHelp}`.trim());
 			const edge = "─".repeat(width - 2);

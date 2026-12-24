@@ -4,6 +4,7 @@ import {
 	createBashToolDefinition,
 	createLocalBashOperations,
 	type ExtensionAPI,
+	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Key, type KeyId, matchesKey } from "@earendil-works/pi-tui";
 import {
@@ -23,7 +24,7 @@ import {
 	tail,
 	WAKE_DEBOUNCE_MS,
 } from "./jobs.ts";
-import { branch, jobsWidget, type JobsUi } from "./render.ts";
+import { branch, jobParts, jobsWidget, type JobsUi } from "./render.ts";
 import { MovedToBackground } from "./through-bash.ts";
 import { registerJobTools } from "./tools.ts";
 import { registerJobViewer } from "./viewer.ts";
@@ -137,17 +138,24 @@ export default function (pi: ExtensionAPI) {
 	// The widget is set once per session and redrawn in place: setting it again would move it below the widgets other
 	// extensions added since, while running jobs belong at the top, next to what Pi is doing now
 	let ticker: NodeJS.Timeout | undefined;
+	let sessionCtx: ExtensionContext | undefined;
+	const listeners = new Set<() => void>();
+	const notifyJobs = () => {
+		for (const listener of listeners) listener();
+	};
 	const showJobs = () => {
 		// A running job's elapsed time and latest output change every second
 		if (running().length > 0)
-				ticker ??= setInterval(() => {
-					ui.redraw();
-				}, 1000);
+			ticker ??= setInterval(() => {
+				ui.redraw();
+				notifyJobs();
+			}, 1000);
 		else {
 			clearInterval(ticker);
 			ticker = undefined;
 		}
 		ui.redraw();
+		notifyJobs();
 	};
 	// Running bash commands that the move shortcut can push to the background now, by tool call id, once they have run for
 	// HINT_AFTER_MS. Shared so pi-polish can show the hint under the command's row instead of in the jobs line.
@@ -338,8 +346,23 @@ export default function (pi: ExtensionAPI) {
 
 	registerJobTools(pi, { jobs, find, startJob, foreignBash: () => foreignBash });
 	const showJob = registerJobViewer(pi, jobs, running, ui);
+	// Task list reads this to nest a running job under the step that names it, and nudges this row when it claims one.
+	(globalThis as Record<symbol, unknown>)[Symbol.for("pi-background.running")] = {
+		list: () => running().map((job) => jobParts(job, jobsLine() === "compact" ? "compact" : "full")),
+		subscribe(listener: () => void) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		open(id: string) {
+			if (sessionCtx) void showJob(id, sessionCtx);
+		},
+		nudge() {
+			ui.redraw();
+		},
+	};
 
 	pi.on("session_start", async (_event, ctx) => {
+		sessionCtx = ctx;
 		if (ctx.mode === "tui") {
 			ctx.ui.setWidget("background-jobs", (tui, theme) => {
 				ui.redraw = () => tui.requestRender();
@@ -376,6 +399,8 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", async () => {
 		clearInterval(ticker);
+		listeners.clear();
+		sessionCtx = undefined;
 		for (const timer of holds.values()) clearTimeout(timer);
 		holds.clear();
 		for (const job of jobs.values()) {

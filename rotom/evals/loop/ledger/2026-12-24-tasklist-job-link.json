@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-24-tasklist-job-link",
+		"date": "2026-12-24",
+		"title": "Nest a running background job under the task step that names it",
+		"hypothesis": "The task list and the jobs row are separate widgets. When the agent stops to wait for background jobs, the list paints paused and demotes in-progress steps, while the jobs those steps name keep running underneath. Nesting a running job under the step whose title names its id, and omitting that id from the jobs row, makes the waiting step stay active without drawing the job twice.",
+		"change": "mechanism",
+		"measurement": "Node test runner, no model call: rotom/extensions/tasklist/*.test.ts 17/17; packages/rotom-background npm test 11/11 after one unrelated semver resolve failure that passed on rerun; rotom/runtime/third-party-archive.test.mjs 12/12 against pi-background-0.4.8-rotom.5. Live TUI replay of the paused 0/2 screenshot was not run.",
+		"result": "A step title that names a running job id keeps that step filled when the agent is idle, and the job row is drawn under the step. The jobs widget omits ids the expanded task list is already showing. A running job that no visible step names stays on the jobs row, and an in-progress step with no named running job still shows paused. pi-background is 0.4.8-rotom.5. Not verified: the rendered TUI in a session running this build, and titles that do not contain the job id.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "rotom/extensions/tasklist/index.ts"
+	}
+]
