@@ -1761,12 +1761,7 @@ final class Bridge {
 			transform = rectTransform(windowFrame: rootFrame, imageWidth: imageWidth, imageHeight: imageHeight)
 		}
 		let describeStart = Date()
-		let appElement = AXUIElementCreateApplication(pid)
-		AXUIElementSetMessagingTimeout(appElement, AXBatchReader.lookMessagingTimeout)
-		AXUIElementSetMessagingTimeout(rootElement, AXBatchReader.lookMessagingTimeout)
 		let outline = buildLookOutline(root: rootElement, transform: transform)
-		AXUIElementSetMessagingTimeout(appElement, AXBatchReader.defaultMessagingTimeout)
-		AXUIElementSetMessagingTimeout(rootElement, AXBatchReader.defaultMessagingTimeout)
 		let describeMs = elapsedMs(describeStart)
 
 		var readTextMs = 0
@@ -1907,7 +1902,9 @@ final class Bridge {
 				let offscreen = childOffscreen(child, role: role, visibleByKind: visibleByKind)
 				let childNode = lookNode(element: child, batch: childBatch, transform: transform, offscreen: offscreen)
 				node.children.append(childNode)
-				queue.append((child, childNode, childBatch))
+				if LookWalkPolicy.shouldEnqueueChildren(offscreen: offscreen, focused: childBatch.focused, role: role) {
+					queue.append((child, childNode, childBatch))
+				}
 				walked += 1
 			}
 		}
@@ -1926,7 +1923,7 @@ final class Bridge {
 		let valueStatus = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable)
 		var focusedSettable = DarwinBoolean(false)
 		let focusedStatus = AXUIElementIsAttributeSettable(element, kAXFocusedAttribute as CFString, &focusedSettable)
-		let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXTextView", "AXSearchField", "AXComboBox", "AXEditableText", "AXSecureTextField"]
+		let textRoles = LookWalkPolicy.textInputRoles
 		let title = batch.title
 		let description = batch.description
 		let value = isSecureTextElement(role: role, subrole: subrole) ? "" : (batch.value ?? "")
@@ -2288,14 +2285,7 @@ final class Bridge {
 		let params = request["params"] as? [String: Any] ?? [:]
 		let requestedDelivery = params["delivery"] as? String
 		let pid = Int32(try intArg(request, "pid"))
-		let tierOneDelivery: String
-		if requestedDelivery == "l2" {
-			tierOneDelivery = "l2"
-		} else if requestedDelivery == "pid" || policy == "default" || policy == "background" || policy == "background_text" {
-			tierOneDelivery = "pid"
-		} else {
-			tierOneDelivery = "hid"
-		}
+		let tierOneDelivery = BackgroundDeliveryPolicy.tierOneDelivery(policy: policy, requestedDelivery: requestedDelivery)
 		guard policy == "default" else {
 			return try actOnce(request, deliveryOverride: tierOneDelivery)
 		}
@@ -2345,7 +2335,13 @@ final class Bridge {
 		var restoreOutcome: TransientForegroundSession.RestoreOutcome?
 		do {
 			let session = TransientForegroundSession()
-			defer { restoreOutcome = session.restore(targetPid: pid) }
+			defer {
+				restoreOutcome = session.restore(
+					targetPid: pid,
+					activate: { guardedActivate($0) },
+					userActive: { userActivityMonitor.userActive(within: 2.0) || !TakeoverState.quiet(userActivityMonitor.snapshot()) }
+				)
+			}
 			do {
 				foregroundResult = try actOnce(request, deliveryOverride: "hid")
 			} catch {
@@ -2398,19 +2394,16 @@ final class Bridge {
 		let delivery: String
 		if let deliveryOverride {
 			delivery = deliveryOverride
-		} else if requestedDelivery == "l2" {
-			delivery = "l2"
-		} else if policy == "background" || policy == "background_text" || policy == "default" {
-			delivery = "pid"
-		} else if requestedDelivery == "pid" {
-			delivery = "pid"
 		} else {
-			delivery = "hid"
+			delivery = BackgroundDeliveryPolicy.tierOneDelivery(policy: policy, requestedDelivery: requestedDelivery)
 		}
 		// `ax_only` promises no physical input, exactly like the Windows and Linux
 		// bridges where the coordinate fallback is blocked. Falling back to HID here
 		// would move the user's cursor or type into their frontmost window.
 		if policy == "ax_only" {
+			if BackgroundDeliveryPolicy.rejectsPhysicalDelivery(policy: policy, delivery: delivery) {
+				throw BridgeFailure(message: "ax_only cannot post physical input for \(action); use background_text, background or foreground", code: "foreground_required")
+			}
 			let physicalOnly: Set<String> = ["typeText", "keypress", "scroll", "drag", "moveMouse", "hover"]
 			if physicalOnly.contains(action) {
 				throw BridgeFailure(message: "ax_only cannot deliver \(action); use background_text, background or foreground", code: "foreground_required")
@@ -3817,13 +3810,19 @@ final class Bridge {
 					if Task.isCancelled {
 						return
 					}
-					if let cached = ShareableContentCache.shared.window(for: windowId) {
-						do {
-							capturedImage.value = try await capture(cached)
-							return
-						} catch {
-							// Stale or unusable entry: bypass the cache for this attempt.
+					if let cached = ShareableContentCache.shared.take(windowId: windowId) {
+						let liveBounds = self.windowInfo(windowId: windowId)?.bounds
+						if CachedFramePolicy.isStale(cached: cached.frame, live: liveBounds) {
 							ShareableContentCache.shared.invalidate(windowId)
+						} else {
+							do {
+								capturedImage.value = try await capture(cached)
+								ShareableContentCache.shared.put(cached)
+								return
+							} catch {
+								// Stale or unusable entry: bypass the cache for this attempt.
+								ShareableContentCache.shared.invalidate(windowId)
+							}
 						}
 					}
 					let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -3977,7 +3976,11 @@ final class Bridge {
 	@available(macOS 14.0, *)
 	private func currentWindowBoundsViaScreenCaptureKit(windowId: UInt32) -> CGRect? {
 		if let cached = ShareableContentCache.shared.window(for: windowId) {
-			return cached.frame
+			let liveBounds = windowInfo(windowId: windowId)?.bounds
+			if !CachedFramePolicy.isStale(cached: cached.frame, live: liveBounds) {
+				return cached.frame
+			}
+			ShareableContentCache.shared.invalidate(windowId)
 		}
 		let semaphore = DispatchSemaphore(value: 0)
 		let output = Box<CGRect?>(nil)

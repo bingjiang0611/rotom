@@ -110,19 +110,13 @@ export interface ForegroundSnapshot {
 export function backgroundNeedsForeground(result: HelperActResult | undefined, error: unknown): boolean {
 	if (error) {
 		const code = (error as { code?: unknown })?.code;
-		const message = error instanceof Error ? error.message : String(error);
-		return code === "foreground_required"
-			|| code === "background_ineffective"
-			|| code === "background_dropped"
-			|| /foreground.required|background.*(dropped|ineffective|not delivered)|event.*not delivered/i.test(message);
+		return code === "foreground_required" || code === "background_dropped";
 	}
 	if (!result) return false;
 	const code = result.error?.code;
-	if (code === "foreground_required" || code === "background_ineffective" || code === "background_dropped") return true;
+	if (code === "foreground_required" || code === "background_dropped") return true;
 	const evidence = result.evidence as Record<string, unknown> | undefined;
-	return evidence?.backgroundDelivery === "dropped"
-		|| evidence?.backgroundIneffective === true
-		|| evidence?.foregroundRequired === true;
+	return evidence?.backgroundDelivery === "dropped" || evidence?.foregroundRequired === true;
 }
 
 export interface TwoTierDeliveryDeps {
@@ -332,15 +326,16 @@ export function buildRawOutlineNodes(sc: Record<string, unknown>): Record<string
 		const isTextInput = TEXT_INPUT_ROLES.has(role);
 		const canPress = actions.some((action) => PRESS_ACTIONS.has(action)) || PRESSABLE_ROLES.has(role);
 		const canSetValue = isTextInput || role === "AXSlider" || role === "AXComboBox" || role === "AXIncrementor" || role === "AXColorWell";
+		const secure = subrole === "AXSecureTextField" || role === "AXSecureTextField";
 		const index = Number.isFinite(el?.element_index) ? Math.trunc(el!.element_index!) : syntheticCounter++;
 		const node: Record<string, unknown> = {
 			ref: toOptionalString(el?.element_token),
 			role,
 			subrole,
 			identifier: toOptionalString(el?.identifier) ?? "",
-			title: toOptionalString(el?.title) ?? toOptionalString(el?.label) ?? "",
-			description: toOptionalString(el?.description) ?? toOptionalString(el?.help) ?? toOptionalString(el?.placeholder) ?? "",
-			value: el?.value === undefined || el?.value === null ? "" : String(el.value),
+			title: secure ? "" : toOptionalString(el?.title) ?? toOptionalString(el?.label) ?? "",
+			description: secure ? "" : toOptionalString(el?.description) ?? toOptionalString(el?.help) ?? toOptionalString(el?.placeholder) ?? "",
+			value: secure || el?.value === undefined || el?.value === null ? "" : String(el.value),
 			actions,
 			canPress,
 			canFocus: el?.enabled !== false && (canPress || isTextInput || canSetValue),
@@ -349,7 +344,7 @@ export function buildRawOutlineNodes(sc: Record<string, unknown>): Record<string
 			canIncrement: actions.includes("AXIncrement"),
 			canDecrement: actions.includes("AXDecrement"),
 			isTextInput,
-			secure: subrole === "AXSecureTextField" || role === "AXSecureTextField",
+			secure,
 			rect: {
 				x: toFiniteNumber(frame.x, 0),
 				y: toFiniteNumber(frame.y, 0),

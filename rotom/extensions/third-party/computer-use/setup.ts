@@ -80,23 +80,54 @@ async function findCuaDriverExecutable(): Promise<string | undefined> {
 	return undefined;
 }
 
-function probeCuaDriverPermissions(binaryPath: string, socketPath: string, timeoutMs: number): Promise<{ accessibility: boolean; screenRecording: boolean }> {
+export function isReadinessLine(text: string, socketPath: string): boolean {
+	return text.split(/\r?\n/u).some((line) => {
+		const trimmed = line.trim();
+		return trimmed.endsWith(`listening on ${socketPath}`) && !/\b(?:not|failed|error)\b/iu.test(trimmed);
+	});
+}
+
+export function probeCuaDriverPermissions(binaryPath: string, socketPath: string, timeoutMs: number): Promise<{ accessibility: boolean; screenRecording: boolean }> {
 	return new Promise((resolve, reject) => {
 		const child = spawn(binaryPath, ["serve", "--no-overlay", "--no-permissions-gate", "--socket", socketPath], { stdio: ["ignore", "ignore", "pipe"] });
 		let stderrTail = "";
+		let stderrBuffer = "";
 		let settled = false;
+		let exited = false;
 		let socket: net.Socket | undefined;
-		const cleanup = () => {
-			clearTimeout(timer);
-			try { socket?.destroy(); } catch { /* already gone */ }
-			try { child.kill("SIGTERM"); } catch { /* already gone */ }
-		};
+		const terminateChild = (): Promise<void> => new Promise((done) => {
+			if (exited) {
+				done();
+				return;
+			}
+			let finished = false;
+			const finish = () => {
+				if (finished) return;
+				finished = true;
+				clearTimeout(killTimer);
+				clearTimeout(hardTimer);
+				child.removeListener("exit", finish);
+				done();
+			};
+			let hardTimer: ReturnType<typeof setTimeout> | undefined;
+			const killTimer = setTimeout(() => {
+				try { child.kill("SIGKILL"); } catch { /* already gone */ }
+				hardTimer = setTimeout(finish, 500);
+				hardTimer.unref?.();
+			}, 1_000);
+			killTimer.unref?.();
+			child.once("exit", finish);
+			try { child.kill("SIGTERM"); } catch { finish(); }
+		});
 		const finish = (error?: Error, value?: { accessibility: boolean; screenRecording: boolean }) => {
 			if (settled) return;
 			settled = true;
-			cleanup();
-			if (error) reject(error);
-			else resolve(value!);
+			clearTimeout(timer);
+			try { socket?.destroy(); } catch { /* already gone */ }
+			void terminateChild().then(() => {
+				if (error) reject(error);
+				else resolve(value!);
+			});
 		};
 		const timer = setTimeout(() => finish(new Error(`cua-driver did not answer within ${timeoutMs}ms: ${stderrTail.trim()}`)), timeoutMs);
 		const request = () => {
@@ -122,10 +153,12 @@ function probeCuaDriverPermissions(binaryPath: string, socketPath: string, timeo
 			socket.on("error", (error) => finish(error));
 		};
 		child.on("error", (error) => finish(error));
+		child.on("exit", () => { exited = true; });
 		child.stderr?.on("data", (chunk) => {
 			const text = String(chunk);
 			stderrTail = `${stderrTail}${text}`.slice(-1_000);
-			if (/listening on/i.test(text) && !socket) request();
+			stderrBuffer = `${stderrBuffer}${text}`.slice(-4_000);
+			if (!socket && isReadinessLine(stderrBuffer, socketPath)) request();
 		});
 		child.on("exit", (code, signal) => {
 			if (!settled) finish(new Error(`cua-driver exited during readiness check (${code ?? signal ?? "unknown"}): ${stderrTail.trim()}`));

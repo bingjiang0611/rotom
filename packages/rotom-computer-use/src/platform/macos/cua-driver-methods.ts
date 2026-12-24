@@ -60,11 +60,23 @@ function stringValue(value: unknown): string {
 	return "";
 }
 
+function isSecureElement(element: RawCuaElement): boolean {
+	return isSecureRole(toOptionalString(element.role) ?? "", toOptionalString(element.subrole) ?? "");
+}
+
 function displayElementValue(element: RawCuaElement): string {
-	const role = toOptionalString(element.role) ?? "";
-	const subrole = toOptionalString(element.subrole) ?? "";
-	if (isSecureRole(role, subrole)) return "";
+	if (isSecureElement(element)) return "";
 	return stringValue(element.value);
+}
+
+function displayElementTitle(element: RawCuaElement): string {
+	if (isSecureElement(element)) return "";
+	return toOptionalString(element.title) ?? toOptionalString(element.label) ?? "";
+}
+
+function displayElementDescription(element: RawCuaElement): string {
+	if (isSecureElement(element)) return "";
+	return toOptionalString(element.description) ?? toOptionalString(element.help) ?? toOptionalString(element.placeholder) ?? "";
 }
 
 async function readWindowElements(
@@ -92,8 +104,8 @@ function normalizeIdentity(parts: string[]): string {
 
 function elementIdentity(element: RawCuaElement): string {
 	return normalizeIdentity([
-		toOptionalString(element.title) ?? toOptionalString(element.label) ?? "",
-		toOptionalString(element.description) ?? toOptionalString(element.help) ?? toOptionalString(element.placeholder) ?? "",
+		displayElementTitle(element),
+		displayElementDescription(element),
 		displayElementValue(element),
 	]);
 }
@@ -193,12 +205,8 @@ async function windowExists(
 	windowId: number,
 	options: CuaDriverRequestOptions,
 ): Promise<boolean> {
-	try {
-		const sc = await client.request<{ windows?: Array<{ window_id?: number; pid?: number }> }>("list_windows", { pid }, { signal: options.signal, timeoutMs: Math.min(options.timeoutMs ?? 2_000, 2_000) });
-		return Array.isArray(sc.windows) && sc.windows.some((window) => Math.trunc(toFiniteNumber(window?.window_id, -1)) === windowId);
-	} catch {
-		return false;
-	}
+	const sc = await client.request<{ windows?: Array<{ window_id?: number; pid?: number }> }>("list_windows", { pid }, { signal: options.signal, timeoutMs: Math.min(options.timeoutMs ?? 2_000, 2_000) });
+	return Array.isArray(sc.windows) && sc.windows.some((window) => Math.trunc(toFiniteNumber(window?.window_id, -1)) === windowId);
 }
 
 function ancestorsOf(element: RawCuaElement, byIndex: Map<number, RawCuaElement>): RawCuaElement[] {
@@ -242,9 +250,8 @@ function matchesWaitCondition(element: RawCuaElement, condition: { role: string;
 	const display = displayElementValue(element);
 	if (condition.text) {
 		const haystack = [
-			toOptionalString(element.title) ?? "",
-			toOptionalString(element.description) ?? "",
-			toOptionalString(element.label) ?? "",
+			displayElementTitle(element),
+			displayElementDescription(element),
 			display,
 		].join("\n").toLowerCase();
 		if (!haystack.includes(condition.text)) return false;

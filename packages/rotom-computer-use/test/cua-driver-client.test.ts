@@ -254,7 +254,7 @@ test("restore failure is reported without masking the foreground action", async 
 		act: async (request) => {
 			const mode = (request.params as Record<string, unknown>).delivery_mode;
 			return mode === "background"
-				? { outcome: "didnt", error: { code: "background_ineffective" } }
+				? { outcome: "didnt", error: { code: "foreground_required" } }
 				: { outcome: "worked" };
 		},
 		snapshot: async () => ({ frontmost: { appName: "Notes", pid: 7 } }),
@@ -265,9 +265,14 @@ test("restore failure is reported without masking the foreground action", async 
 	assert.match(result.restoreError ?? "", /clipboard restore failed/);
 });
 
-test("backgroundNeedsForeground ignores ordinary action failures", () => {
+test("backgroundNeedsForeground ignores ordinary action failures and ambiguous results", () => {
 	assert.equal(backgroundNeedsForeground({ outcome: "didnt", error: { code: "stale_ref", message: "node is gone" } }, undefined), false);
 	assert.equal(backgroundNeedsForeground({ outcome: "worked" }, undefined), false);
 	assert.equal(backgroundNeedsForeground(undefined, Object.assign(new Error("foreground required"), { code: "foreground_required" })), true);
+	assert.equal(backgroundNeedsForeground(undefined, Object.assign(new Error("dropped"), { code: "background_dropped" })), true);
 	assert.equal(backgroundNeedsForeground({ outcome: "didnt", evidence: { backgroundDelivery: "dropped" } }, undefined), true);
+	// Finding 8: an ambiguous post or a message alone must never trigger a replay.
+	assert.equal(backgroundNeedsForeground({ outcome: "didnt", error: { code: "background_ineffective" } }, undefined), false);
+	assert.equal(backgroundNeedsForeground({ outcome: "didnt", evidence: { backgroundIneffective: true } }, undefined), false);
+	assert.equal(backgroundNeedsForeground(undefined, new Error("event not delivered")), false);
 });

@@ -71,10 +71,12 @@ enum AXBatchReader {
 	/// Electron/Chromium/JBR renderer can stall one attribute query, so the walk must
 	/// fail fast instead of hanging every node.
 	static let lookMessagingTimeout: Float = 0.4
-	/// macOS default `AXUIElement` messaging timeout, restored after the outline walk.
-	static let defaultMessagingTimeout: Float = 6.0
 
 	static func read(_ element: AXUIElement, names: [String] = AXBatchAttributeName.lookNames) -> AXBatchSnapshot {
+		// The timeout lives on this element only and is restored to 0 (the global
+		// default) before returning, so concurrent walks never race a shared element.
+		AXUIElementSetMessagingTimeout(element, lookMessagingTimeout)
+		defer { AXUIElementSetMessagingTimeout(element, 0) }
 		var raw: CFArray?
 		let status = AXUIElementCopyMultipleAttributeValues(
 			element,
@@ -87,13 +89,35 @@ enum AXBatchReader {
 			if !snapshot.role.isEmpty || !names.contains(AXBatchAttributeName.actions) {
 				return snapshot
 			}
-		} else if !names.contains(AXBatchAttributeName.actions) {
+			// A valid snapshot with an empty role slot (e.g. an anonymous container)
+			// keeps its title, children and geometry; only the action slot is filled
+			// from the dedicated API instead of discarding the whole batch.
+			let fallback = actionNamesFallback(element)
+			return fillActions(snapshot, actions: fallback.names, decoded: fallback.decoded)
+		}
+		if !names.contains(AXBatchAttributeName.actions) {
 			return AXBatchSnapshot()
 		}
 		// A build that rejects the optional AXActionNames slot must not lose the
 		// whole node; retry once without it and fall back to AXUIElementCopyActionNames.
 		let withoutActions = names.filter { $0 != AXBatchAttributeName.actions }
 		return read(element, names: withoutActions)
+	}
+
+	static func fillActions(_ snapshot: AXBatchSnapshot, actions: [String], decoded: Bool) -> AXBatchSnapshot {
+		var filled = snapshot
+		filled.actions = actions
+		filled.actionsDecoded = decoded
+		return filled
+	}
+
+	private static func actionNamesFallback(_ element: AXUIElement) -> (names: [String], decoded: Bool) {
+		var raw: CFArray?
+		let status = AXUIElementCopyActionNames(element, &raw)
+		guard status == .success else { return ([], false) }
+		if let names = raw as? [String] { return (names, true) }
+		if let anyNames = raw as? [Any] { return (anyNames.compactMap { $0 as? String }, true) }
+		return ([], true)
 	}
 
 	/// Pure decoder for the returned value array.
@@ -215,5 +239,17 @@ enum AXBatchReader {
 		let cfValue = value as CFTypeRef
 		guard CFGetTypeID(cfValue) == AXUIElementGetTypeID() else { return nil }
 		return unsafeBitCast(cfValue, to: AXUIElement.self)
+	}
+}
+
+/// Pure walk policy shared by the outline walk and its self-test.
+enum LookWalkPolicy {
+	static let textInputRoles: Set<String> = [
+		"AXTextField", "AXTextArea", "AXTextView", "AXSearchField", "AXComboBox", "AXEditableText", "AXSecureTextField",
+	]
+
+	static func shouldEnqueueChildren(offscreen: Bool, focused: Bool, role: String) -> Bool {
+		if !offscreen { return true }
+		return focused && textInputRoles.contains(role)
 	}
 }

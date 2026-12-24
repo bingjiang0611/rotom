@@ -54,26 +54,45 @@ const macosPlatformBackend: ComputerUsePlatformBackend = {
 	async shutdown() {
 		const pending = backendSelection;
 		const active = activeCuaBackend;
-		backendSelection = undefined;
-		activeCuaBackend = undefined;
 		if (active) {
 			await active.backend.shutdown().catch(() => undefined);
+			if (backendSelection === pending) {
+				backendSelection = undefined;
+				activeCuaBackend = undefined;
+			}
 			return;
 		}
 		if (pending) {
 			const resolved = await pending.catch(() => undefined);
 			await resolved?.backend.shutdown().catch(() => undefined);
+			if (backendSelection === pending) {
+				backendSelection = undefined;
+				activeCuaBackend = undefined;
+			}
 		}
 	},
 	async ensureReady(ctx, state, signal) {
-		const active = await activeMacosBackend();
+		const pending = activeMacosBackend();
+		const active = await pending;
 		if (active) {
 			if (requestedMacosBackend() === "cua-driver") {
-				const status = await checkCuaDriverPermissions(active.client, { signal });
-				if (!status.granted) {
-					activeCuaBackend = undefined;
-					backendSelection = undefined;
+				let status;
+				try {
+					status = await checkCuaDriverPermissions(active.client, { signal });
+				} catch (error) {
 					await active.backend.shutdown().catch(() => undefined);
+					if (backendSelection === pending) {
+						backendSelection = undefined;
+						activeCuaBackend = undefined;
+					}
+					throw error;
+				}
+				if (!status.granted) {
+					await active.backend.shutdown().catch(() => undefined);
+					if (backendSelection === pending) {
+						backendSelection = undefined;
+						activeCuaBackend = undefined;
+					}
 					throw cuaDriverPermissionError(status, active.binaryPath);
 				}
 			}

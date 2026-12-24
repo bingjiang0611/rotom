@@ -13,6 +13,7 @@
  * `{"ok":false,"error":"...","exit_code":N}`. Tool-level failures arrive as
  * `result.isError === true` with `structuredContent.code`.
  */
+import { createHash } from "node:crypto";
 import {
 	CuaDriverClient,
 	CuaDriverRpcError,
@@ -127,7 +128,9 @@ export interface CuaDriverBackend {
 
 export function createCuaDriverBackend(client: CuaDriverClient): CuaDriverBackend {
 	const looks = new Map<string, LookMeta>();
-	const clipboardTexts = new WeakMap<PlatformClipboardSnapshot, string>();
+	const clipboardDigests = new WeakMap<PlatformClipboardSnapshot, { text: string; hash: string }>();
+	const clipboardDigestType = "rotom.clipboard.sha256";
+	const hashClipboardText = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 	const rememberLook = (look: LookResponse, pid: number | undefined, windowId: number | undefined): void => {
 		if (!look.parsedOutline) return;
 		looks.delete(look.lookId);
@@ -157,20 +160,32 @@ export function createCuaDriverBackend(client: CuaDriverClient): CuaDriverBacken
 		const sc = await client.request<{ text?: string; types?: string[] }>("clipboard_read", { include_text: true }, { signal }).catch((): { text?: string; types?: string[] } => ({}));
 		const text = typeof sc?.text === "string" ? sc.text : undefined;
 		const bytes = text === undefined ? 0 : Buffer.byteLength(text, "utf8");
+		const hash = text === undefined ? undefined : hashClipboardText(text);
+		// Stored snapshots carry only a digest, never the plaintext, so logging or
+		// persisting a foreground snapshot cannot leak the clipboard.
 		const snapshot: PlatformClipboardSnapshot = {
 			changeCount: 0,
 			totalBytes: bytes,
-			items: text === undefined
+			items: hash === undefined
 				? []
-				: [{ types: [{ type: "public.utf8-plain-text", dataBase64: Buffer.from(text, "utf8").toString("base64") }] }],
+				: [{ types: [{ type: clipboardDigestType, dataBase64: Buffer.from(hash, "utf8").toString("base64") }] }],
 		};
-		if (text !== undefined) clipboardTexts.set(snapshot, text);
+		if (text !== undefined && hash !== undefined) clipboardDigests.set(snapshot, { text, hash });
 		return snapshot;
 	};
 	const clipboardRestore = async (snapshot: PlatformClipboardSnapshot, signal?: AbortSignal): Promise<void> => {
-		const text = clipboardTexts.get(snapshot);
-		if (text === undefined) return;
-		await client.request("clipboard_write", { text }, { signal });
+		const saved = clipboardDigests.get(snapshot);
+		if (!saved) return;
+		let current: { text?: string };
+		try {
+			current = await client.request<{ text?: string }>("clipboard_read", { include_text: true }, { signal });
+		} catch {
+			return;
+		}
+		const currentText = typeof current?.text === "string" ? current.text : undefined;
+		// The user changed the clipboard during the foreground action: leave it alone.
+		if (currentText === undefined || hashClipboardText(currentText) !== saved.hash) return;
+		await client.request("clipboard_write", { text: saved.text }, { signal });
 	};
 	const getFrontmost = async (signal?: AbortSignal): Promise<PlatformFrontmostResult> => {
 		const sc = await client.request<{ apps?: CuaApp[] }>("list_apps", {}, { signal });
