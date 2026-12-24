@@ -9,6 +9,8 @@
       "kind": "workflow",
       "state": "running",
       "label": "scout",
+      "displayTitle": "Recon",
+      "agentName": "scout",
       "canInspect": true,
       "canStop": false
     },
@@ -17,7 +19,23 @@
       "attemptId": "attempt-c57a0444e6a9d62629cde9e1",
       "kind": "step",
       "state": "running",
-      "label": "scout",
+      "label": "Recon",
+      "displayTitle": "Recon",
+      "agentName": "scout",
+      "modelAttempts": [
+        {
+          "model": "fixture/model-a",
+          "success": true,
+          "usage": {
+            "input": 8,
+            "output": 3,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0.001,
+            "turns": 1
+          }
+        }
+      ],
       "canInspect": true,
       "canStop": false,
       "parentId": "22222222-2222-4222-8222-222222222222",
@@ -29,6 +47,8 @@
       "kind": "step",
       "state": "queued",
       "label": "builder",
+      "displayTitle": "builder",
+      "agentName": "builder",
       "canInspect": true,
       "canStop": false,
       "parentId": "22222222-2222-4222-8222-222222222222",

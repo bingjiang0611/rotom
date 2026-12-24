@@ -13,6 +13,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentConfig } from "../../agents/agents.ts";
 import { appendAgentRefinementOverlay } from "../../agents/agent-refinements.ts";
 import { writePrivateAtomicJson } from "../../shared/atomic-json.ts";
+import { firstPublicName, publicRunIdentity, PUBLIC_NAME_MAX_LENGTH, type PublicIdentityStep } from "../../shared/display-text.ts";
 import { currentCompletionOwnerId } from "../../shared/completion-owner.ts";
 import { applyThinkingSuffix, projectLaunchResolvedChildExtensions, resolvePiLaunchToolPlan } from "../shared/pi-args.ts";
 import { injectOutputPathSystemPrompt, injectSingleOutputInstruction, normalizeSingleOutputOverride, resolveSingleOutputPath, validateFileOnlyOutputMode } from "../shared/single-output.ts";
@@ -695,6 +696,39 @@ const UNAVAILABLE_SUBAGENT_SKILL_ERROR = "Skills not found: pi-subagents";
 class UnavailableSubagentSkillError extends Error {}
 class AsyncStartValidationError extends Error {}
 
+const MAX_PUBLIC_TITLE_LENGTH = PUBLIC_NAME_MAX_LENGTH;
+
+/** Public run identity from the built steps: first step label/phase, role list, then one role. */
+function workflowPublicTitleForRun(steps: readonly RunnerStep[], agents: readonly string[]): string | undefined {
+	const stepsForTitle: PublicIdentityStep[] = [];
+	for (const step of steps) {
+		if (isParallelStep(step)) {
+			for (const task of step.parallel) stepsForTitle.push({ agent: task.agent, label: task.label, phase: task.phase });
+		} else if (isDynamicParallelStep(step)) {
+			stepsForTitle.push({ agent: step.parallel.agent, label: step.label ?? step.parallel.label, phase: step.phase ?? step.parallel.phase });
+		} else {
+			const sequential = step as SequentialStep;
+			stepsForTitle.push({ agent: sequential.agent, label: sequential.label, phase: sequential.phase });
+		}
+	}
+	return publicRunIdentity(stepsForTitle, MAX_PUBLIC_TITLE_LENGTH).displayTitle
+		?? publicRunIdentity(agents.map((agent) => ({ agent })), MAX_PUBLIC_TITLE_LENGTH).displayTitle;
+}
+
+/** Unique agent roles in launch order, derived from the built runner steps. */
+function workflowStepAgents(steps: readonly RunnerStep[]): string[] {
+	const agents: string[] = [];
+	for (const step of steps) {
+		const names = isParallelStep(step)
+			? step.parallel.map((task) => task.agent)
+			: isDynamicParallelStep(step)
+				? [step.parallel.agent]
+				: [(step as SequentialStep).agent];
+		for (const name of names) if (name && !agents.includes(name)) agents.push(name);
+	}
+	return agents;
+}
+
 export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildParams): AsyncRunnerStepBuildResult {
 	const {
 		chain,
@@ -1162,6 +1196,8 @@ export function executeAsyncChain(
 		return formatAsyncStartError(resultMode, built.error);
 	}
 	const { steps, runnerCwd, workflowGraph, eventChain } = built;
+	const workflowAgentList = workflowStepAgents(steps);
+	const workflowPublicTitle = workflowPublicTitleForRun(steps, workflowAgentList);
 	const deadlineAt = params.timeoutMs !== undefined ? Date.now() + params.timeoutMs : undefined;
 	const initialTurnBudget = params.turnBudget ? initialTurnBudgetState(params.turnBudget) : undefined;
 	const initialUsageBudget = usageBudgetState(params.usageBudget, undefined);
@@ -1330,6 +1366,7 @@ export function executeAsyncChain(
 			mode: resultMode,
 			agent: firstAgents[0],
 			agents: flatAgents,
+			...(workflowPublicTitle ? { displayTitle: workflowPublicTitle } : {}),
 			task: firstTask?.trim() ? PROMPT_REDACTED : undefined,
 			goal: workflowGoal?.trim() ? PROMPT_REDACTED : undefined,
 			chain: eventChain.map((s) =>
@@ -1359,7 +1396,7 @@ export function executeAsyncChain(
 
 	return {
 		content: [{ type: "text", text: formatAsyncStartedMessage(`Async ${resultMode}: ${chainDesc} [${id}]`, ctx.interactive === true) }],
-		details: { mode: resultMode, runId: id, results: [], asyncId: id, asyncDir, workflowGraph, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.parentWorkflowRunId ? { parentWorkflowRunId: params.parentWorkflowRunId } : {}), ...(params.workflowKey ? { workflowKey: params.workflowKey } : {}), ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs, deadlineAt } : {}), ...(params.turnBudget ? { turnBudget: params.turnBudget } : {}), ...(params.toolBudget ? { toolBudget: params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) },
+		details: { mode: resultMode, runId: id, results: [], asyncId: id, asyncDir, ...(workflowAgentList[0] ? { agent: workflowAgentList[0] } : {}), ...(workflowAgentList.length ? { agents: workflowAgentList } : {}), ...(workflowPublicTitle ? { displayTitle: workflowPublicTitle } : {}), workflowGraph, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.parentWorkflowRunId ? { parentWorkflowRunId: params.parentWorkflowRunId } : {}), ...(params.workflowKey ? { workflowKey: params.workflowKey } : {}), ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs, deadlineAt } : {}), ...(params.turnBudget ? { turnBudget: params.turnBudget } : {}), ...(params.toolBudget ? { toolBudget: params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) },
 	};
 }
 
@@ -1403,6 +1440,7 @@ export function executeAsyncSingle(
 		nestedRoute,
 	} = params;
 	const task = params.task ?? "";
+	const publicAgentName = firstPublicName([agent], MAX_PUBLIC_TITLE_LENGTH);
 	const acceptanceErrors = validateAcceptanceInput(params.acceptance);
 	if (acceptanceErrors.length > 0) return formatAsyncStartError("single", acceptanceErrors.join(" "));
 	const externalRunner = agentConfig.runner?.type === "external-cli" || agentConfig.runner?.type === "external-job";
@@ -1781,6 +1819,7 @@ export function executeAsyncSingle(
 			completionOwnerId: ctx.completionOwnerId ?? currentCompletionOwnerId(),
 			mode: "single",
 			agent,
+			...(publicAgentName ? { displayTitle: publicAgentName } : {}),
 			task: task?.trim() ? PROMPT_REDACTED : undefined,
 			goal: (params.goal ?? task).trim() ? PROMPT_REDACTED : undefined,
 			cwd: runnerCwd,
@@ -1800,6 +1839,6 @@ export function executeAsyncSingle(
 
 	return {
 		content: [{ type: "text", text: formatAsyncStartedMessage(`Async: ${agent} [${id}]`, ctx.interactive === true) }],
-		details: { mode: "single", runId: id, results: [], asyncId: id, asyncDir, launchContractDigest, launchResolvedExtensions, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.context ? { context: params.context } : {}), ...(timeoutMs !== undefined ? { timeoutMs, deadlineAt } : {}), ...(params.turnBudget ? { turnBudget: params.turnBudget } : {}), ...(params.toolBudget ? { toolBudget: resolvedToolBudget.budget ?? params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) } as Details,
+		details: { mode: "single", runId: id, results: [], asyncId: id, asyncDir, agent, ...(publicAgentName ? { displayTitle: publicAgentName } : {}), launchContractDigest, launchResolvedExtensions, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.context ? { context: params.context } : {}), ...(timeoutMs !== undefined ? { timeoutMs, deadlineAt } : {}), ...(params.turnBudget ? { turnBudget: params.turnBudget } : {}), ...(params.toolBudget ? { toolBudget: resolvedToolBudget.budget ?? params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) } as Details,
 	};
 }

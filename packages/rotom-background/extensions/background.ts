@@ -16,6 +16,9 @@ import {
 	GROUP_HOLD_MS,
 	HINT_AFTER_MS,
 	type Job,
+	type BackgroundJobToolDetails,
+	jobDetails,
+	type JobLifecycleDetails,
 	MAX_WAKES,
 	SETTLE_POLL_MS,
 	summary,
@@ -40,7 +43,7 @@ export default function (pi: ExtensionAPI) {
 	let triggerWakes = 0;
 	// Jobs that have ended but not reported yet: the report waits for the log to close, so the exit wait must too
 	let ending = 0;
-	const wake = (content: string, details: { headline: string; last: string; error: boolean }, triggerTurn = true) => {
+	const wake = (content: string, details: { headline: string; last: string; error: boolean; job?: JobLifecycleDetails }, triggerTurn = true) => {
 		if (triggerTurn) triggerWakes++;
 		return pi.sendMessage({ customType: "background-job", content, display: true, details }, { triggerTurn, deliverAs: "steer" });
 	};
@@ -55,7 +58,7 @@ export default function (pi: ExtensionAPI) {
 	const holds = new Map<number, NodeJS.Timeout>();
 	const runningInGroup = (job: Job) =>
 		[...jobs.values()].filter((other) => other !== job && other.group === job.group && other.status === "running" && !other.watched);
-	const report = (job: Job, content: string, details: { headline: string; last: string; error: boolean }) => {
+	const report = (job: Job, content: string, details: { headline: string; last: string; error: boolean; job?: JobLifecycleDetails }) => {
 		const others = job.watched ? [] : runningInGroup(job);
 		// Only Pi stops jobs, with job_stop, so it already knows; the message is added without waking it again
 		if (job.status === "killed") {
@@ -227,6 +230,7 @@ export default function (pi: ExtensionAPI) {
 						headline: `${id} ${job.status === "exited" ? `exited ${job.exitCode}` : job.status} · ${elapsed(job)}`,
 						last: tail(log, 1),
 						error: job.status !== "exited" || job.exitCode !== 0,
+						job: jobDetails(job),
 					});
 				});
 			});
@@ -335,9 +339,12 @@ export default function (pi: ExtensionAPI) {
 				} catch (err) {
 					if (!(err instanceof MovedToBackground)) throw err;
 					const { id, log, started } = err.job;
+					const job = jobs.get(id);
 					const soFar = err.output.trimEnd().split("\n").slice(-TAIL_LINES).join("\n") || "(no output)";
 					const text = `Still running after ${duration(Date.now() - started)}, so it moved to the background as ${id}. You will be notified when it exits; check it with job_status, or stop it with job_stop if it shouldn't take this long.\nOutput so far:\n${soFar}\nlog: ${log}`;
-					return { content: [{ type: "text", text }], details: undefined };
+					const details: BackgroundJobToolDetails = { id, log, job: job ? jobDetails(job) : { id, state: "running", elapsed: duration(Date.now() - started) } };
+					// Pi's bash details type has no background handoff fields; hosts read them from the stored tool result.
+					return { content: [{ type: "text", text }], details } as unknown as Awaited<ReturnType<typeof pisBash.execute>>;
 				}
 			},
 		});

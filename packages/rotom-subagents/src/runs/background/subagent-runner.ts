@@ -101,6 +101,7 @@ import { OWNER_LIFELINE_ENV, trackOwnedLifeline } from "../shared/owner-lifeline
 import { createRunnerDrain } from "./runner-drain.ts";
 import { createSteeringStatus, recordSteeringRequest, steeringStatus, terminalSteeringNoticeState, updateSteeringTarget } from "./steering.ts";
 import { attachPostExitStdioGuard, trySignalChild } from "../../shared/post-exit-stdio-guard.ts";
+import { PUBLIC_NAME_MAX_LENGTH, publicRunIdentity } from "../../shared/display-text.ts";
 import { PROMPT_REDACTED, detectSubagentError, extractTextFromContent, extractToolArgsPreview, getFinalOutput, hasEmptyTerminalAssistantResponse, readStatus } from "../../shared/utils.ts";
 
 import { evaluateCompletionMutationGuard } from "../shared/completion-guard.ts";
@@ -2620,11 +2621,14 @@ async function runSubagent(
 		if (!state || finalResultCommitted || !config.sessionId) return;
 		const now = statusPayload.endedAt ?? statusPayload.lastUpdate ?? Date.now();
 		const summary = statusResultSummary(state);
+		const publicTitle = publicRunIdentity(statusPayload.steps, PUBLIC_NAME_MAX_LENGTH).displayTitle;
 		runPersistence.write(resultPath, omitUndefinedProperties({
 			...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
 			runId: id,
+			startedAt: statusPayload.startedAt,
+			...(publicTitle ? { displayTitle: publicTitle } : {}),
 			agent: statusPayload.steps.length === 1 ? statusPayload.steps[0]!.agent : statusPayload.mode === "parallel" ? `parallel:${statusPayload.steps.map((step) => step.agent).join("+")}` : `chain:${statusPayload.steps.map((step) => step.agent).join("->")}`,
 			mode: statusPayload.mode,
 			success: state === "complete",
@@ -4963,6 +4967,7 @@ async function runSubagent(
 		: resultMode === "parallel"
 			? `parallel:${finalFlatAgents.join("+")}`
 			: `chain:${finalFlatAgents.join("->")}`;
+	const publicTitle = publicRunIdentity(statusPayload.steps, PUBLIC_NAME_MAX_LENGTH).displayTitle;
 	let sessionFile: string | undefined;
 	let shareUrl: string | undefined;
 	let gistUrl: string | undefined;
@@ -5073,7 +5078,9 @@ async function runSubagent(
 			...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
+			startedAt: statusPayload.startedAt,
 			agent: agentName,
+			...(publicTitle ? { displayTitle: publicTitle } : {}),
 			mode: resultMode,
 			success: !stopped && !timedOut && !turnBudgetExceeded && !usageBudgetExceeded && !interrupted && !signalTerminated && results.every((r) => r.success),
 			state: stopped || signalTerminated ? "stopped" : timedOut || turnBudgetExceeded || usageBudgetExceeded ? "failed" : interrupted ? "paused" : results.every((r) => r.success) ? "complete" : "failed",

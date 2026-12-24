@@ -248,6 +248,7 @@ function buildFailedRepair(status: AsyncStatus, asyncDir: string, now: number, r
 		message,
 		result: {
 			id: runId,
+			startedAt: status.startedAt,
 			agent: resultAgent,
 			mode: status.mode,
 			...(status.completionOwnerId ? { completionOwnerId: status.completionOwnerId } : {}),

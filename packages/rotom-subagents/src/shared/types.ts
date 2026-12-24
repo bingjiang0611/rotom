@@ -1025,6 +1025,12 @@ export interface Details {
 	runId?: string;
 	/** Host tool-call id retained when it differs from the internal run id. */
 	toolCallId?: string;
+	/** Primary agent role of the launched run, when known. Never prompt text. */
+	agent?: string;
+	/** All agent roles in launch order, when known. */
+	agents?: string[];
+	/** Independent public task title (explicit label, phase, or role). Never prompt text. */
+	displayTitle?: string;
 	/** Run-level context summary. "mixed" when children resolved to different modes. */
 	context?: "fresh" | "fork" | "mixed";
 	results: SingleResult[];
@@ -1276,6 +1282,8 @@ export interface AsyncStartedEvent {
 	mode?: SubagentRunMode;
 	agent?: string;
 	agents?: string[];
+	/** Independent public task title (explicit label, phase, or role). Never prompt text. */
+	displayTitle?: string;
 	/** Truncated first child task retained for backwards compatibility. */
 	task?: string;
 	/** Workflow-level caller task, falling back to the first child task. */

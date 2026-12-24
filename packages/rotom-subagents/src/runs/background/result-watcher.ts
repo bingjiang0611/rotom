@@ -229,17 +229,25 @@ export function createResultWatcher(
 	};
 
 	/** Attempt identity comes from durable run evidence, never from ordering. */
-	const deliveryMembersFor = (sessionId: string, runId: string, asyncDir: unknown): DeliveryMember[] => {
-		let startedAt: number | undefined;
-		if (typeof asyncDir === "string" && asyncDir.length > 0 && path.isAbsolute(asyncDir)) {
+	const attemptFor = (sessionId: string, runId: string, result: { asyncDir?: unknown; startedAt?: unknown; timestamp?: unknown; durationMs?: unknown }): string => {
+		const finite = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+		let startedAt = finite(result.startedAt);
+		if (startedAt === undefined && typeof result.asyncDir === "string" && result.asyncDir.length > 0 && path.isAbsolute(result.asyncDir)) {
 			try {
-				startedAt = readStatus(asyncDir)?.startedAt;
+				startedAt = readStatus(result.asyncDir)?.startedAt;
 			} catch {
 				startedAt = undefined;
 			}
 		}
-		return [{ runId, attemptId: deliveryAttemptId(sessionId, runId, startedAt) }];
+		if (startedAt === undefined) {
+			const timestamp = finite(result.timestamp), durationMs = finite(result.durationMs);
+			if (timestamp !== undefined && durationMs !== undefined) startedAt = timestamp - durationMs;
+		}
+		return deliveryAttemptId(sessionId, runId, startedAt);
 	};
+	const deliveryMembersFor = (sessionId: string, runId: string, result: { asyncDir?: unknown; startedAt?: unknown; timestamp?: unknown; durationMs?: unknown }): DeliveryMember[] => [
+		{ runId, attemptId: attemptFor(sessionId, runId, result) },
+	];
 
 	const scheduleResult = (file: string, triggerTurn: boolean, delayMs = 0) => {
 		const pendingMode = pendingTriggerTurn.get(file);
@@ -411,10 +419,11 @@ export function createResultWatcher(
 			const completionOwnerId = data.completionOwnerId;
 			const runId = data.runId ?? data.id ?? file.replace(/\.json$/i, "");
 			const toolCallId = typeof data.toolCallId === "string" ? data.toolCallId : undefined;
-			const deliveryMembers = deliveryMembersFor(sessionId, runId, data.asyncDir);
+			const deliveryMembers = deliveryMembersFor(sessionId, runId, data);
+			const attemptId = deliveryMembers[0]?.attemptId;
 			let observerSucceeded = true;
 			try {
-				deps.observeCompletion?.({ ...data, runId });
+				deps.observeCompletion?.({ ...data, runId, ...(attemptId ? { attemptId } : {}) });
 			} catch (error) {
 				observerSucceeded = false;
 				console.error(`Completion observer failed for '${resultPath}':`, error);
@@ -538,6 +547,7 @@ export function createResultWatcher(
 				...data,
 				id: data.id ?? runId,
 				runId,
+				...(attemptId ? { attemptId } : {}),
 				triggerTurn,
 				intercomDelivered,
 				...(nestedChildren?.length ? { nestedChildren } : {}),
@@ -574,6 +584,7 @@ export function createResultWatcher(
 				pi.events.emit(SUBAGENT_ASYNC_COMPLETE_EVENT, {
 					...data,
 					runId,
+					...(attemptId ? { attemptId } : {}),
 					triggerTurn,
 					intercomDelivered,
 					...(nestedChildren?.length ? { nestedChildren } : {}),
