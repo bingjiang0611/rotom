@@ -202,6 +202,60 @@ function bashCommandMutates(input: unknown): boolean {
 }
 
 const BASH_MUTATION_SUCCESS = /Success\. Updated the following files:|Done!/u;
+const READ_RESULT_TOOLS = new Set(["read", "grep", "find", "ls"]);
+const CHECK_RUNNERS = new Set([
+	"vitest", "jest", "mocha", "ava", "tap", "pytest", "phpunit", "rspec",
+	"tsc", "eslint", "biome", "prettier", "ruff", "mypy", "flake8", "pyright", "stylelint", "golangci-lint",
+]);
+const CHECK_GIT_SUBCOMMANDS = new Set(["diff", "status", "log", "show", "grep", "describe", "rev-parse", "ls-files", "diff-index"]);
+const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+const CHECK_SCRIPT_NAME = /^(?:test|tests|lint|typecheck|type-?check|check|build|verify|validate)(?:[:_-].*)?$/iu;
+
+/** True when a bash command is plausibly verification (git inspection, tests, lint/build). */
+function bashCommandChecks(input: unknown): boolean {
+	const command = recordOf(input)?.command;
+	if (!nonEmptyString(command)) return true;
+	for (const raw of command.split(/&&|\|\||[;\n]/u)) {
+		const segment = raw.trim();
+		if (!segment) continue;
+		const tokens = segment.split(/\s+/u).map((token) => token.replace(/^['"]|['"]$/gu, ""));
+		const first = (tokens[0] ?? "").split("/").pop()?.toLowerCase() ?? "";
+		if (!first) continue;
+		if (first === "git") {
+			for (let index = 1; index < tokens.length; index++) {
+				const token = tokens[index]!;
+				if (["-C", "-c", "--git-dir", "--work-tree"].includes(token)) { index++; continue; }
+				if (token.startsWith("-")) continue;
+				if (CHECK_GIT_SUBCOMMANDS.has(token.toLowerCase())) return true;
+				break;
+			}
+			continue;
+		}
+		if (CHECK_RUNNERS.has(first)) return true;
+		if (first === "node" && tokens.includes("--test")) return true;
+		if ((first === "python" || first === "python3") && tokens.includes("-m") && tokens.some((token) => ["pytest", "unittest"].includes(token.toLowerCase()))) return true;
+		if (PACKAGE_MANAGERS.has(first)) {
+			for (let index = 1; index < tokens.length; index++) {
+				const token = tokens[index]!.toLowerCase();
+				if (token === "test" || token === "t") return true;
+				if (token === "run" || token === "run-script") {
+					const script = tokens[index + 1];
+					if (script !== undefined && CHECK_SCRIPT_NAME.test(script)) return true;
+				}
+				if (CHECK_RUNNERS.has(token)) return true;
+			}
+			continue;
+		}
+		if (first === "npx" || first === "exec") {
+			if (tokens.slice(1).some((token) => CHECK_RUNNERS.has(token.split("/").pop()?.toLowerCase() ?? ""))) return true;
+			continue;
+		}
+		if (first === "go" && tokens.slice(1).some((token) => ["test", "vet", "build"].includes(token.toLowerCase()))) return true;
+		if ((first === "cargo" || first === "make" || first === "just") && tokens.slice(1).some((token) => ["test", "check", "build", "clippy", "lint"].includes(token.toLowerCase()))) return true;
+		if (CHECK_SCRIPT_NAME.test(first)) return true;
+	}
+	return false;
+}
 
 export function emptyReceipt(): TurnReceipt {
 	return { results: 0, commands: 0, failed: 0, unreadable: 0, changes: 0, checkAfterLastChange: false };
@@ -232,7 +286,7 @@ export function observeToolResult(result: ToolResultFacts, receipt: TurnReceipt)
 		changes: receipt.changes + (change ? 1 : 0),
 		checkAfterLastChange: change
 			? details.actionFusion?.followup === "succeeded"
-			: receipt.checkAfterLastChange || (command && receipt.changes > 0),
+			: receipt.checkAfterLastChange || (receipt.changes > 0 && ((!result.isError && READ_RESULT_TOOLS.has(result.toolName)) || (command && bashCommandChecks(result.input)))),
 	};
 }
 

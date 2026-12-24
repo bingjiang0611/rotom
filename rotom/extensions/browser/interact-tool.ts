@@ -51,13 +51,14 @@ export async function executeInteractionBatchV1(
 		tabName?: unknown;
 		steps: Array<Record<string, unknown>>;
 		humanInput?: unknown;
+		previous?: { tabId?: number; documentGeneration?: number };
 		signal?: AbortSignal;
 		ctx: any;
 	},
 ) {
 	const { tabName, steps: batchSteps, humanInput, signal, ctx } = options;
 	const steps: Array<Record<string, unknown>> = [];
-	let previous: { tabId?: number; documentGeneration?: number } = {};
+	let previous: { tabId?: number; documentGeneration?: number } = options.previous === undefined ? {} : { ...options.previous };
 	let stopReason: string | undefined;
 	let stoppedAt: number | undefined;
 	for (const [index, step] of batchSteps.entries()) {

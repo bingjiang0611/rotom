@@ -82,12 +82,15 @@ test("a trace writer open error records an unavailable marker without leaking th
 		assert.equal(data.schema, OBSERVABILITY_UNAVAILABLE_SCHEMA);
 		assert.equal(data.reason, "trace-writer-open-failed");
 		assert.equal(JSON.stringify(data).includes(blocker), false);
-		// The session keeps running and /trace still reports the writer's unhealthy state.
+		// The session keeps running; the dead recorder/writer were detached, and /trace
+		// reports the unavailable reason instead of a live-but-failing writer.
 		await harness.emit("agent_start", { type: "agent_start" }, ctx);
+		await harness.emit("before_agent_start", { type: "before_agent_start" } as any, ctx);
 		const notices: string[] = [];
 		ctx.ui.notify = (message: string) => notices.push(message);
 		await harness.commands.get("trace").handler("", ctx);
-		assert.match(notices.at(-1) ?? "", /healthy=false/u);
+		assert.match(notices.at(-1) ?? "", /trace-writer-open-failed/u);
+		assert.equal(notices.at(-1)?.includes("/private/secret"), false);
 	});
 });
 

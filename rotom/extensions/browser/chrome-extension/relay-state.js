@@ -75,12 +75,13 @@ export function connectedMainSessionForRoot(rootSessionId) {
  * Agent tabs, counted globally the way the quotas define them: a tab the agent opened
  * itself counts, a claimed user tab belongs to the user and does not.
  */
-export function agentTabCountsV1(state, origin) {
+export function agentTabCountsV1(state, origin, excludedNames) {
 	let ownTabs = 0;
 	let globalTabs = 0;
 	let originTabs = 0;
 	for (const owner of sessionStates.values()) {
-		for (const item of owner.tabsByName.values()) {
+		for (const [name, item] of owner.tabsByName) {
+			if (owner === state && excludedNames?.has(name)) continue;
 			if (item.ownership !== "agent") continue;
 			globalTabs += 1;
 			if (owner === state) ownTabs += 1;
@@ -94,8 +95,8 @@ export function itemOriginV1(url) {
 	try { return new URL(url).origin; } catch { return undefined; }
 }
 /** Current quota decision for an `open`/`claim`, without side effects. */
-export function tabQuotaDecisionV1(state, origin) {
-	const counts = agentTabCountsV1(state, origin);
+export function tabQuotaDecisionV1(state, origin, excludedNames) {
+	const counts = agentTabCountsV1(state, origin, excludedNames);
 	return checkBrowserTabQuotasV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
 }
 /** Every quota dimension currently exceeded for an `open`/`claim` pre-check. */

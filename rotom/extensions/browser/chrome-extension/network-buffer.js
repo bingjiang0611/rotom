@@ -91,10 +91,20 @@ export function createNetworkCaptureV1(limits = {}) {
 	};
 
 	return {
-		/** Record that a request started. Headers and bodies are not even passed in. */
+		/** Record that a request started, or that a redirect hop moved an existing
+		 *  requestId to a new URL. Headers and bodies are not even passed in. */
 		started(tabId, input) {
 			if (typeof input?.requestId !== "string" || typeof input?.url !== "string") return undefined;
 			const buffer = bufferFor(tabId);
+			const existing = buffer.byRequestId.get(input.requestId);
+			if (existing) {
+				// CDP reuses requestId across redirect hops. Keep one entry and remember
+				// the original URL so origin checks can inspect both ends of the chain.
+				if (typeof existing.initialUrl !== "string") existing.initialUrl = existing.url;
+				existing.url = truncateUtf8(input.url, 2_048);
+				existing.redirected = true;
+				return existing;
+			}
 			buffer.seq += 1;
 			const entry = boundedEntryV1({
 				seq: buffer.seq,
@@ -114,6 +124,7 @@ export function createNetworkCaptureV1(limits = {}) {
 			const entry = buffers.get(tabId)?.byRequestId.get(String(input?.requestId));
 			if (!entry) return undefined;
 			if (Number.isInteger(input.status) && input.status >= 0) entry.status = input.status;
+			if (typeof input.url === "string" && input.url.length > 0) entry.responseUrl = truncateUtf8(input.url, 2_048);
 			if (typeof input.mimeType === "string" && input.mimeType.length > 0) entry.mimeType = truncateUtf8(input.mimeType, 128);
 			if (typeof input.resourceType === "string" && NETWORK_RESOURCE_TYPES_V1.includes(input.resourceType)) entry.resourceType = input.resourceType;
 			if (typeof input.fromDiskCache === "boolean" || typeof input.fromServiceWorker === "boolean") entry.fromCache = input.fromDiskCache === true || input.fromServiceWorker === true;

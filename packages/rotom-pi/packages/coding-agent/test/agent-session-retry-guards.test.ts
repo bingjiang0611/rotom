@@ -121,13 +121,13 @@ describe("AgentSession auth resolution circuit breaker", () => {
 			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
 		]);
 
-		await harness.session.prompt("first");
+		await harness.session.prompt("first", { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toEqual([]);
 
-		await harness.session.prompt("second");
+		await harness.session.prompt("second", { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toEqual([]);
 
-		await harness.session.prompt("third");
+		await harness.session.prompt("third", { source: "extension" });
 		const trips = harness.eventsOfType("auth_circuit_breaker_tripped");
 		expect(trips).toHaveLength(1);
 		expect(trips[0]).toMatchObject({ attempts: 3 });
@@ -153,12 +153,12 @@ describe("AgentSession auth resolution circuit breaker", () => {
 			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
 		]);
 
-		for (let i = 0; i < 5; i++) await harness.session.prompt(`turn ${i}`);
+		for (let i = 0; i < 5; i++) await harness.session.prompt(`turn ${i}`, { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toEqual([]);
 
-		await harness.session.prompt("after success 1");
-		await harness.session.prompt("after success 2");
-		await harness.session.prompt("after success 3");
+		await harness.session.prompt("after success 1", { source: "extension" });
+		await harness.session.prompt("after success 2", { source: "extension" });
+		await harness.session.prompt("after success 3", { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
 	});
 
@@ -171,7 +171,7 @@ describe("AgentSession auth resolution circuit breaker", () => {
 			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
 		]);
 
-		for (const prompt of ["first", "second", "third"]) await harness.session.prompt(prompt);
+		for (const prompt of ["first", "second", "third"]) await harness.session.prompt(prompt, { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
 
 		const lastMessageEnd = harness
@@ -187,7 +187,7 @@ describe("AgentSession auth resolution circuit breaker", () => {
 		expect(persisted.at(-1)?.errorMessage).toContain("Authentication circuit breaker tripped");
 
 		const before = harness.faux.state.callCount;
-		await expect(harness.session.prompt("blocked")).rejects.toThrow(/Authentication circuit breaker tripped/u);
+		await expect(harness.session.prompt("blocked", { source: "extension" })).rejects.toThrow(/Authentication circuit breaker tripped/u);
 		expect(harness.faux.state.callCount).toBe(before);
 	});
 
@@ -206,9 +206,46 @@ describe("AgentSession auth resolution circuit breaker", () => {
 			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
 		]);
 
-		for (let index = 0; index < 8; index++) await harness.session.prompt(`turn ${index}`);
+		for (let index = 0; index < 8; index++) await harness.session.prompt(`turn ${index}`, { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toEqual([]);
-		await harness.session.prompt("turn 8");
+		await harness.session.prompt("turn 8", { source: "extension" });
 		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
+	});
+
+	it("lets a user-initiated interactive prompt recover on the same model after /login or credential repair", async () => {
+		const harness = await createHarness({ settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } } });
+		track(harness);
+		harness.setResponses([
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("recovered on the same model"),
+		]);
+		for (const prompt of ["one", "two", "three"]) await harness.session.prompt(prompt, { source: "extension" });
+		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
+		const before = harness.faux.state.callCount;
+		await expect(harness.session.prompt("still blocked", { source: "extension" })).rejects.toThrow(/Authentication circuit breaker tripped/u);
+		expect(harness.faux.state.callCount).toBe(before);
+		// The user fixed credentials and submitted a new interactive prompt: the same
+		// model must be tried again instead of staying permanently blocked.
+		await harness.session.prompt("retry after /login");
+		expect(harness.faux.state.callCount).toBe(before + 1);
+		expect(harness.session.model?.id).toBeTruthy();
+	});
+
+	it("explicit reset clears the breaker for an extension-driven retry", async () => {
+		const harness = await createHarness({ settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } } });
+		track(harness);
+		harness.setResponses([
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: authFailure }),
+			fauxAssistantMessage("recovered after explicit reset"),
+		]);
+		for (const prompt of ["one", "two", "three"]) await harness.session.prompt(prompt, { source: "extension" });
+		expect(harness.eventsOfType("auth_circuit_breaker_tripped")).toMatchObject([{ attempts: 3 }]);
+		harness.session.resetAuthCircuitBreaker();
+		await harness.session.prompt("after credential write", { source: "extension" });
+		expect(harness.faux.state.callCount).toBe(4);
 	});
 });

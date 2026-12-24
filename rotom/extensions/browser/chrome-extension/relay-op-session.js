@@ -50,29 +50,31 @@ function reclaimableTabsV1(state, { limit, origin }) {
 	return candidates.map((candidate) => candidate.name);
 }
 
-/** Close this agent's least-recently-used idle background tabs until the quota allows `open`. */
-async function reclaimIdleTabsForOpenV1(state, origin, assertOperation) {
-	const reclaimed = [];
+/** Plan which idle tabs must be closed before an `open`, without closing anything.
+ *  Validation happens here so a later Chrome failure leaves existing tabs untouched. */
+export function planReclaimedTabsForOpenV1(state, origin) {
 	// Reclaiming can only reduce our own tab counts. Check every exceeded dimension
-	// before closing anything, and reject a zero quota outright since closing cannot fix it.
+	// before touching Chrome, and reject a zero quota outright since closing cannot fix it.
 	const violations = tabQuotaViolationsV1(state, origin);
 	const zero = violations.find((violation) => violation.max === 0);
 	if (zero !== undefined) throw new Error(zero.message);
 	const nonReclaimable = violations.find((violation) => reclaimableQuotaLimitV1(violation) === undefined);
 	if (nonReclaimable !== undefined) throw new Error(nonReclaimable.message);
+	const planned = [];
+	const excluded = new Set();
 	for (let guard = 0; guard < 8; guard += 1) {
-		const decision = tabQuotaDecisionV1(state, origin);
+		const decision = tabQuotaDecisionV1(state, origin, excluded);
 		if (decision.ok) break;
 		const limit = reclaimableQuotaLimitV1(decision);
 		if (limit === undefined) throw new Error(decision.message);
-		const [candidate] = reclaimableTabsV1(state, { limit, origin });
+		const candidate = reclaimableTabsV1(state, { limit, origin }).find((name) => !excluded.has(name));
 		if (candidate === undefined) throw new Error(`${decision.message}；本会话没有可回收的空闲后台 tab（正在执行、等待人工处理、打开弹窗或录制中的 tab 不会被关闭）`);
-		assertOperation();
-		await closeOwned(state, candidate, assertOperation);
-		reclaimed.push(candidate);
+		excluded.add(candidate);
+		planned.push(candidate);
 	}
-	assertTabQuotaAllowed(state, origin);
-	return reclaimed;
+	const finalDecision = tabQuotaDecisionV1(state, origin, excluded);
+	if (!finalDecision.ok) throw new Error(finalDecision.message);
+	return planned;
 }
 
 export async function handleOpenOperationV1(state, payload, assertOperation, expectedEpoch, startedAt) {
@@ -83,12 +85,11 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 	if (state.tabsByName.has(name)) throw new Error("owned tab name already exists");
 	const url = safeUrl(payload.url);
 	if (payload.placement !== undefined && payload.placement !== "background-tab" && payload.placement !== "agent-window") throw new Error("open placement invalid");
-	// Counted here because only the service worker sees every session. When this agent's
-	// own quota is full, reclaim its least-recently-used idle background tab instead of
-	// refusing work the agent can still do.
-	const reclaimedTabNames = await reclaimIdleTabsForOpenV1(state, itemOriginV1(url), assertOperation);
-	// Capture a newly created ID even if its request retires while Chrome is
-	// creating it. It has not yet been made available for any other owner.
+	const origin = itemOriginV1(url);
+	// Counted here because only the service worker sees every session. Plan the
+	// reclaim before creating, but close only after the new tab is registered so a
+	// failed create cannot leave the agent short of tabs it already owned.
+	const reclaimPlan = planReclaimedTabsForOpenV1(state, origin);
 	assertOperation();
 	const tab = payload.placement === "agent-window" ? await createAgentWindowTab(state, url) : await globalThis.chrome.tabs.create({ url, active: false });
 	if (!Number.isInteger(tab.id)) throw new Error("tab creation failed");
@@ -103,7 +104,13 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 	const item = { tabId: tab.id, documentGeneration: 1, url, status: tab.status === "complete" ? "complete" : "loading", ownership: "agent", attached: false, detached: false, lastUsedAt: Date.now(), restoreAutoDiscardable: await protectFromDiscard(globalThis.chrome, tab.id) };
 	state.tabsByName.set(name, item);
 	state.currentTabName = name;
+	const reclaimedTabNames = [];
 	try {
+		for (const candidate of reclaimPlan) {
+			assertOperation();
+			if (await closeOwned(state, candidate, assertOperation)) reclaimedTabNames.push(candidate);
+		}
+		assertTabQuotaAllowed(state, origin);
 		await placeInSharedAgentGroup(tab, assertOperation);
 		await attach(item, assertOperation);
 		// Console capture stays off until someone reads it: `console` turns on

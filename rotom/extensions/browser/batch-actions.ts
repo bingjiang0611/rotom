@@ -81,6 +81,12 @@ export function batchStepOutcomeV1(details: Record<string, unknown>, previous: {
 	if (effect.dialogOpened === true) return { stop: true, reason: "dialog-blocking" as BatchStopReasonV1 };
 	const aftermath = details.aftermath === undefined || details.aftermath === null ? undefined : details.aftermath as Record<string, unknown>;
 	if (challengeBlocksV1(effect.challenge) || challengeBlocksV1(aftermath?.challenge)) return { stop: true, reason: "challenge" as BatchStopReasonV1 };
+	// Navigation invalidates every later ref even when this is the first step and
+	// `previous` is still empty. Stop before any ref-less action reaches the new page.
+	if (aftermath?.navigated === true) return { stop: true, reason: "navigation" as BatchStopReasonV1 };
+	const diff = details.diff === undefined || details.diff === null ? undefined : details.diff as Record<string, unknown>;
+	const documentStatus = diff?.documentStatus === undefined || diff.documentStatus === null ? undefined : diff.documentStatus as Record<string, unknown>;
+	if (documentStatus?.navigated === true) return { stop: true, reason: "navigation" as BatchStopReasonV1 };
 	const readback = readbackObservationV1(details.readback);
 	const tabId = typeof readback?.tabId === "number" ? readback.tabId : undefined;
 	const documentGeneration = typeof readback?.documentGeneration === "number" ? readback.documentGeneration : undefined;

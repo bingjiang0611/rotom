@@ -1695,6 +1695,11 @@ export class AgentSession {
 		this._authCircuitBreakerError = null;
 	}
 
+	/** Clear the auth circuit breaker after credential repair or an explicit recovery boundary. */
+	resetAuthCircuitBreaker(): void {
+		this._resetAuthCircuitBreaker();
+	}
+
 	/**
 	 * Connection retries: interactive TUI keeps the unbounded "waiting for network"
 	 * contract unless the user configured `maxConnectionRetries`; headless modes
@@ -2149,7 +2154,11 @@ export class AgentSession {
 	 * starting another, and an abort requested meanwhile aborts the run as soon as it exists.
 	 * @param onStarted Called once the run's messages are prepared, before the first request.
 	 */
-	private async _startRun(trigger: BeforeAgentStartTrigger, onStarted?: () => void): Promise<void> {
+	private async _startRun(trigger: BeforeAgentStartTrigger, onStarted?: () => void, source: InputSource = "interactive"): Promise<void> {
+		// A user-initiated interactive/RPC prompt is a fresh recovery attempt: the user may
+		// have just repaired credentials or run /login on the same model. Extension/goal
+		// and retry-driven runs keep counting consecutive identical failures.
+		if (trigger.messageType === "user" && source !== "extension") this._resetAuthCircuitBreaker();
 		if (this._authCircuitBreakerTripped) {
 			throw new Error(
 				this._authCircuitBreakerError ??
@@ -2427,7 +2436,7 @@ export class AgentSession {
 		}
 		await this._startRun({ messageType: "user", prompt: prepared.text, images: prepared.images }, () =>
 			preflightResult?.("started"),
-		);
+		options?.source ?? "interactive");
 	}
 
 	/**

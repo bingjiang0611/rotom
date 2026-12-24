@@ -28,10 +28,10 @@ const terminalCases = [
   ['HTTP 401 frame status', { code: 401, error: { message: 'PRIVATE_BODY_401' } }, 'upstream_error_frame_401'],
   ['BalanceError wording', { error: { message: '[There are no suitable services.] PRIVATE_BODY BalanceError' } }, 'upstream_error_frame_quota'],
   ['insufficient_quota code', { error: { code: 'insufficient_quota', message: 'PRIVATE_BODY' } }, 'upstream_error_frame_quota'],
-  ['quota marker text', { error: { message: 'quota exceeded PRIVATE_BODY' } }, 'upstream_error_frame_quota'],
+  ['quota marker text (4xx)', { code: 400, error: { message: 'quota exceeded PRIVATE_BODY' } }, 'upstream_error_frame_quota'],
   ['auth code', { error: { code: 'invalid_api_key', message: 'PRIVATE_BODY' } }, 'upstream_error_frame_auth'],
-  ['auth wording', { error: { message: 'Unauthorized PRIVATE_BODY' } }, 'upstream_error_frame_auth'],
-  ['permission wording', { error: { message: 'permission denied PRIVATE_BODY' } }, 'upstream_error_frame_permission'],
+  ['auth wording (4xx)', { code: 400, error: { message: 'Unauthorized PRIVATE_BODY' } }, 'upstream_error_frame_auth'],
+  ['permission wording (4xx)', { code: 400, error: { message: 'permission denied PRIVATE_BODY' } }, 'upstream_error_frame_permission'],
   ['boolean error with quota message', { error: true, message: 'insufficient_quota PRIVATE_BODY' }, 'upstream_error_frame_quota'],
   ['boolean error with auth message', { error: true, message: 'invalid_api_key PRIVATE_BODY' }, 'upstream_error_frame_auth'],
 ];
@@ -56,6 +56,13 @@ for (const [label, payload] of [
   ['unspecified error frame', { error: { message: 'PRIVATE_BODY' } }],
   ['transient 503 frame', { code: 503, error: { message: 'PRIVATE_BODY downstream unavailable' } }],
   ['transient 500 frame', { code: 500, error: { message: 'PRIVATE_BODY internal_error' } }],
+  ['transient 500 mentioning quota', { code: 500, error: { message: 'PRIVATE_BODY quota exceeded' } }],
+  ['transient 500 mentioning authentication', { code: 500, error: { message: 'authentication service unavailable PRIVATE_BODY' } }],
+  ['transient 500 mentioning billing', { code: 500, error: { message: 'PRIVATE_BODY billing service restarted' } }],
+  ['missing status mentioning quota', { error: { message: 'quota exceeded PRIVATE_BODY' } }],
+  ['missing status mentioning authentication', { error: { message: 'authentication service unavailable PRIVATE_BODY' } }],
+  ['missing status Unauthorized wording', { error: { message: 'Unauthorized PRIVATE_BODY' } }],
+  ['missing status permission wording', { error: { message: 'permission denied PRIVATE_BODY' } }],
   ['boolean error with unspecified message', { error: true, message: 'PRIVATE_BODY' }],
 ]) {
   test(`transient/unspecified error frame stays retryable: ${label}`, async () => {
@@ -77,6 +84,8 @@ test('legacy envelope classifies terminal statuses and never exposes the body', 
   assert.equal(transient.error.code, 'upstream_error_frame');
   const quota = await failure(frame({ statusCodeValue: 500, body: 'PRIVATE_LEGACY_BODY BalanceError' }), options);
   assert.equal(quota.error.code, 'upstream_error_frame_quota');
+  const wordingOnly = await failure(frame({ statusCodeValue: 500, body: 'PRIVATE_LEGACY_BODY quota exceeded' }), options);
+  assert.equal(wordingOnly.error.code, 'upstream_error_frame');
 });
 
 test('EXCEED_QUOTA sentinel remains its own terminal code', async () => {

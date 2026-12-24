@@ -69,8 +69,9 @@ async function reanchorObservedRef(item, parsed, assertOperation) {
 	}
 	const matches = await exactAxMatches(item, debuggee, remembered.role, remembered.name, assertOperation);
 	if (item.documentGeneration !== generation) throw new Error("interaction target document changed during semantic re-anchor; refresh snapshot_visible");
-	if (matches.length === 0) throw new Error(`interaction target ref is stale; semantic re-anchor found no exact (${remembered.role}, "${remembered.name}") match; refresh snapshot_visible`);
-	if (matches.length > 1) throw new Error(`interaction target ref is stale; semantic re-anchor is ambiguous (${matches.length} matches for ${remembered.role} "${remembered.name}"); refresh snapshot_visible`);
+	const safeRole = remembered.role.slice(0, 64);
+	if (matches.length === 0) throw new Error(`interaction target ref is stale; semantic re-anchor found no exact match for role ${safeRole}; refresh snapshot_visible`);
+	if (matches.length > 1) throw new Error(`interaction target ref is stale; semantic re-anchor is ambiguous (${matches.length} matches for role ${safeRole}); refresh snapshot_visible`);
 	const match = matches[0];
 	const migrated = { ref: formatScopedAxRef(generation, parsed.scopeId, match.backendNodeId), backendNodeId: match.backendNodeId, scopeId: parsed.scopeId };
 	const node = { ref: migrated.ref, role: match.role, name: match.name, states: match.states };
