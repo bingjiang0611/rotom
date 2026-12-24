@@ -44,6 +44,29 @@ final class ShortTTLCache<Key: Hashable, Value>: @unchecked Sendable {
 		entries[key] = Entry(value: value, storedAt: now())
 	}
 
+	/// Remove and return a live entry so only one caller can hold its value at a time.
+	func take(_ key: Key) -> Value? {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let entry = entries.removeValue(forKey: key) else {
+			missCount += 1
+			return nil
+		}
+		if now() - entry.storedAt >= ttl {
+			missCount += 1
+			return nil
+		}
+		hitCount += 1
+		return entry.value
+	}
+
+	/// Drop entries outside the fresh enumeration (closed or hidden windows).
+	func retain(_ keys: Set<Key>) {
+		lock.lock()
+		defer { lock.unlock() }
+		entries = entries.filter { keys.contains($0.key) }
+	}
+
 	func invalidate(_ key: Key) {
 		lock.lock()
 		defer { lock.unlock() }
@@ -82,7 +105,18 @@ final class ShareableContentCache: @unchecked Sendable {
 		cache.get(windowId)
 	}
 
+	/// Exclusively remove a cached window for one capture task; a concurrent task
+	/// then misses and requests a fresh instance instead of sharing this one.
+	func take(windowId: UInt32) -> SCWindow? {
+		cache.take(windowId)
+	}
+
+	func put(_ window: SCWindow) {
+		cache.put(window.windowID, value: window)
+	}
+
 	func store(_ windows: [SCWindow]) {
+		cache.retain(Set(windows.map { $0.windowID }))
 		for window in windows {
 			cache.put(window.windowID, value: window)
 		}
@@ -106,5 +140,19 @@ final class ShareableContentCache: @unchecked Sendable {
 enum LookCapturePolicy {
 	static func shouldCapture(isMenuRoot: Bool, includeImage: Bool, readText: String) -> Bool {
 		!isMenuRoot && (includeImage || readText == "always")
+	}
+}
+
+/// A cached `SCWindow.frame` is not live geometry: validate it against the cheap
+/// CGWindow bounds before reusing the ScreenCaptureKit object.
+enum CachedFramePolicy {
+	static let tolerance: CGFloat = 1.0
+
+	static func isStale(cached: CGRect, live: CGRect?, tolerance: CGFloat = tolerance) -> Bool {
+		guard let live else { return true }
+		return abs(cached.origin.x - live.origin.x) > tolerance
+			|| abs(cached.origin.y - live.origin.y) > tolerance
+			|| abs(cached.width - live.width) > tolerance
+			|| abs(cached.height - live.height) > tolerance
 	}
 }

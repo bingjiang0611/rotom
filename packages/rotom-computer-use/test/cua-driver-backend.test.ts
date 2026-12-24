@@ -209,7 +209,7 @@ test("backend two-tier fallback escalates through real tools and restores clipbo
 			case "clipboard_read":
 				return apiResult({ text: "original clipboard", types: ["public.utf8-plain-text"] });
 			case "type_text":
-				if (args.delivery_mode === "background") return toolError("background_ineffective", "background typing dropped");
+				if (args.delivery_mode === "background") return toolError("foreground_required", "background typing requires pointer input");
 				return apiResult({ effect: "confirmed", route: "accessibility", delivery: { mode: "foreground" }, summary: "Inserted" });
 			case "clipboard_write":
 				return apiResult({});

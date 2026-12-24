@@ -64,6 +64,15 @@ enum AXBatchSelfTest {
 		let nulled = AXBatchReader.decode(names: [AXBatchAttributeName.role, AXBatchAttributeName.title, AXBatchAttributeName.actions], values: nullValues)
 		check("batch-null-values", nulled.role.isEmpty && nulled.title.isEmpty && !nulled.actionsDecoded)
 		check("batch-empty-actions-is-decoded", AXBatchReader.decode(names: [AXBatchAttributeName.actions], values: [[] as [String]]).actionsDecoded)
+		let emptyRole = AXBatchReader.decode(names: [AXBatchAttributeName.role, AXBatchAttributeName.title, AXBatchAttributeName.size, AXBatchAttributeName.actions], values: ["", "Kept", sizeValue, NSNull()])
+		check("batch-empty-role-keeps-fields", emptyRole.role.isEmpty && emptyRole.title == "Kept" && emptyRole.frame == nil && emptyRole.size == size)
+		let merged = AXBatchReader.fillActions(emptyRole, actions: ["AXPress"], decoded: true)
+		check("batch-empty-role-fills-actions", merged.title == "Kept" && merged.actions == ["AXPress"] && merged.actionsDecoded)
+
+		check("walk-enqueues-visible", LookWalkPolicy.shouldEnqueueChildren(offscreen: false, focused: false, role: "AXGroup"))
+		check("walk-skips-offscreen-group", !LookWalkPolicy.shouldEnqueueChildren(offscreen: true, focused: false, role: "AXGroup"))
+		check("walk-skips-offscreen-unfocused", !LookWalkPolicy.shouldEnqueueChildren(offscreen: true, focused: true, role: "AXGroup"))
+		check("walk-keeps-offscreen-focused-text", LookWalkPolicy.shouldEnqueueChildren(offscreen: true, focused: true, role: "AXTextArea"))
 
 		// Semantic mode must never enter captureWindow / ScreenCaptureKit.
 		check("capture-semantic-skips", !LookCapturePolicy.shouldCapture(isMenuRoot: false, includeImage: false, readText: "auto"))
@@ -89,6 +98,24 @@ enum AXBatchSelfTest {
 		cache.removeAll()
 		check("cache-clear-all", cache.get("w3") == nil && cache.get("w4") == nil)
 		check("cache-stats", cache.stats().hits == 2 && cache.stats().misses == 5)
+
+		var takeClock: TimeInterval = 500
+		let takeCache = ShortTTLCache<String, Int>(ttl: 10, now: { takeClock })
+		takeCache.put("a", value: 1)
+		takeCache.put("b", value: 2)
+		check("cache-take-removes", takeCache.take("a") == 1 && takeCache.get("a") == nil)
+		takeCache.put("a", value: 3)
+		takeCache.retain(["a"])
+		check("cache-retain-sweeps", takeCache.get("b") == nil && takeCache.get("a") == 3)
+		takeClock += 11
+		check("cache-take-expired", takeCache.take("a") == nil)
+
+		let frame = CGRect(x: 10, y: 20, width: 300, height: 200)
+		check("cached-frame-match", !CachedFramePolicy.isStale(cached: frame, live: frame))
+		check("cached-frame-within-tolerance", !CachedFramePolicy.isStale(cached: frame, live: frame.offsetBy(dx: 0.4, dy: 0.4)))
+		check("cached-frame-moved", CachedFramePolicy.isStale(cached: frame, live: frame.offsetBy(dx: 5, dy: 0)))
+		check("cached-frame-resized", CachedFramePolicy.isStale(cached: frame, live: CGRect(x: 10, y: 20, width: 320, height: 200)))
+		check("cached-frame-live-missing", CachedFramePolicy.isStale(cached: frame, live: nil))
 
 		print("ax-batch failures=\(failures)")
 		return failures

@@ -56,7 +56,10 @@ enum BackgroundDeliveryPolicy {
 			return TwoTierDecision(escalateToForeground: false, reason: "policy_\(policy)")
 		}
 		if let errorCode {
-			if errorCode == "foreground_required" || errorCode == "l2_unavailable" {
+			// Only a provable pre-dispatch rejection may escalate. `didnt` and
+			// `unknown` may already have applied a partial write, so they are never
+			// replayed (single-write contract).
+			if errorCode == "foreground_required" || errorCode == "background_dropped" || errorCode == "l2_unavailable" {
 				return TwoTierDecision(escalateToForeground: true, reason: errorCode)
 			}
 			return TwoTierDecision(escalateToForeground: false, reason: "error_\(errorCode)")
@@ -66,7 +69,7 @@ enum BackgroundDeliveryPolicy {
 		}
 		switch backgroundOutcome {
 		case "didnt":
-			return TwoTierDecision(escalateToForeground: true, reason: "background_didnt_on_non_ax")
+			return TwoTierDecision(escalateToForeground: false, reason: "didnt_not_replayed")
 		case "unknown":
 			return TwoTierDecision(escalateToForeground: false, reason: "unknown_not_replayed")
 		case "worked":
@@ -74,6 +77,21 @@ enum BackgroundDeliveryPolicy {
 		default:
 			return TwoTierDecision(escalateToForeground: false, reason: "outcome_missing")
 		}
+	}
+
+	/// Tier-one transport for `act`. `ax_only` must never choose HID unless the caller
+	/// explicitly pinned it, in which case `rejectsPhysicalDelivery` refuses the write.
+	static func tierOneDelivery(policy: String, requestedDelivery: String?) -> String {
+		if requestedDelivery == "l2" { return "l2" }
+		if requestedDelivery == "hid" { return "hid" }
+		if requestedDelivery == "pid" || policy == "default" || policy == "background" || policy == "background_text" || policy == "ax_only" {
+			return "pid"
+		}
+		return "hid"
+	}
+
+	static func rejectsPhysicalDelivery(policy: String, delivery: String) -> Bool {
+		policy == "ax_only" && delivery == "hid"
 	}
 }
 
@@ -89,14 +107,19 @@ enum TransientRestorePolicy {
 	static func shouldRestorePasteboard(
 		snapshotChangeCount: Int,
 		currentChangeCount: Int,
-		modifiedByUs: Bool,
 		contentDiffers: Bool
 	) -> Bool {
 		guard contentDiffers else { return false }
-		return currentChangeCount == snapshotChangeCount || modifiedByUs
+		return currentChangeCount == snapshotChangeCount
 	}
 
-	static func shouldRestoreFrontmost(originalPid: pid_t?, targetPid: pid_t, currentPid: pid_t?) -> Bool {
+	static func shouldRestoreFrontmost(
+		originalPid: pid_t?,
+		targetPid: pid_t,
+		currentPid: pid_t?,
+		userActive: Bool = false
+	) -> Bool {
+		guard !userActive else { return false }
 		guard let originalPid, originalPid != targetPid else { return false }
 		guard let currentPid else { return true }
 		if currentPid == originalPid { return false }
@@ -110,7 +133,6 @@ final class TransientForegroundSession {
 	private let originalPid: pid_t?
 	private let originalBundleId: String?
 	private let pasteboardSnapshot: PasteboardSnapshot?
-	private var modifiedPasteboardByUs = false
 
 	init() {
 		let frontmost = NSWorkspace.shared.frontmostApplication
@@ -119,42 +141,58 @@ final class TransientForegroundSession {
 		pasteboardSnapshot = TransientForegroundSession.capturePasteboard()
 	}
 
-	/// Record that this dispatch intentionally changed the pasteboard, so restore is
-	/// allowed even though `changeCount` no longer matches the snapshot.
-	func notePasteboardModifiedByUs() {
-		modifiedPasteboardByUs = true
-	}
-
 	struct RestoreOutcome {
 		let frontmostRestored: Bool
 		let pasteboardRestored: Bool
 		var restored: Bool { frontmostRestored || pasteboardRestored }
 	}
 
+	/// Restores frontmost + pasteboard after a transient foreground dispatch.
+	/// Activation goes through the caller's takeover-admitted closure, and the result
+	/// is confirmed by reading `frontmostApplication` back instead of trusting
+	/// `activate()`. Pasteboard writes re-check the change count immediately before
+	/// `clearContents()` so a concurrent user copy is preserved.
 	@discardableResult
-	func restore(targetPid: pid_t) -> RestoreOutcome {
+	func restore(
+		targetPid: pid_t,
+		activate: (NSRunningApplication) -> Bool,
+		userActive: () -> Bool
+	) -> RestoreOutcome {
 		let currentFrontmostPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
 		var frontmostRestored = false
-		if TransientRestorePolicy.shouldRestoreFrontmost(originalPid: originalPid, targetPid: targetPid, currentPid: currentFrontmostPid),
+		if TransientRestorePolicy.shouldRestoreFrontmost(
+			originalPid: originalPid,
+			targetPid: targetPid,
+			currentPid: currentFrontmostPid,
+			userActive: userActive()
+		),
 			let originalPid,
 			let app = NSRunningApplication(processIdentifier: originalPid),
-			!app.isTerminated
+			!app.isTerminated,
+			activate(app)
 		{
-			frontmostRestored = app.activate()
+			let deadline = Date().addingTimeInterval(0.3)
+			repeat {
+				if NSWorkspace.shared.frontmostApplication?.processIdentifier == originalPid {
+					frontmostRestored = true
+					break
+				}
+				usleep(10_000)
+			} while Date() < deadline
 		}
 
 		var pasteboardRestored = false
 		if let snapshot = pasteboardSnapshot {
 			let pasteboard = NSPasteboard.general
 			let currentItems = TransientForegroundSession.capturePasteboard()
+			let currentChangeCount = pasteboard.changeCount
 			let differs = currentItems.map { !TransientForegroundSession.sameItems($0.items, snapshot.items) } ?? true
 			if TransientRestorePolicy.shouldRestorePasteboard(
 				snapshotChangeCount: snapshot.changeCount,
-				currentChangeCount: pasteboard.changeCount,
-				modifiedByUs: modifiedPasteboardByUs,
-				contentDiffers: differs || pasteboard.changeCount != snapshot.changeCount
+				currentChangeCount: currentChangeCount,
+				contentDiffers: differs || currentChangeCount != snapshot.changeCount
 			) {
-				pasteboardRestored = TransientForegroundSession.writePasteboard(snapshot)
+				pasteboardRestored = TransientForegroundSession.writePasteboard(snapshot, expectedChangeCount: currentChangeCount)
 			}
 		}
 		return RestoreOutcome(frontmostRestored: frontmostRestored, pasteboardRestored: pasteboardRestored)
@@ -194,8 +232,9 @@ final class TransientForegroundSession {
 		return true
 	}
 
-	private static func writePasteboard(_ snapshot: PasteboardSnapshot) -> Bool {
+	private static func writePasteboard(_ snapshot: PasteboardSnapshot, expectedChangeCount: Int) -> Bool {
 		let pasteboard = NSPasteboard.general
+		guard pasteboard.changeCount == expectedChangeCount else { return false }
 		var objects: [NSPasteboardItem] = []
 		for entries in snapshot.items {
 			let item = NSPasteboardItem()
