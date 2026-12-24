@@ -29,20 +29,37 @@ export async function run({ harness, fixtures, recorder }) {
 	};
 
 	try {
-		await recorder.check("每个 agent 的 tab 数上限：第三个被拒绝，close 后可以再开", async () => {
+		await recorder.check("每个 agent 的 tab 数上限：先回收最久未用的空闲后台 tab，没有可回收的就拒绝", async () => {
 			const tools = await boot({ ROTOM_BROWSER_MAX_TABS_PER_AGENT: "2" });
 			try {
 				await open(tools, "q1");
 				await open(tools, "q2");
-				await assert.rejects(open(tools, "q3"), (error) => {
-					assert.match(error.message, /每个 agent 最多 2 个 tab（当前 2 个）/u);
+				// q2 is current; q1 is the LRU idle background tab and is reclaimed cleanly.
+				const opened = await open(tools, "q3");
+				assert.equal(opened.details.kind, "observation");
+				assert.equal(opened.details.reclaimedTabName, "q1");
+				const listed = await tools.inspect({ operation: "tabs" });
+				const names = listed.details.tabs.map((tab) => tab.name);
+				assert.deepEqual(names.sort(), ["q2", "q3"]);
+				// close 之后配额立即释放，不会排队。
+				await tools.inspect({ operation: "close", tabName: "q2" });
+				assert.equal((await open(tools, "q4")).details.kind, "observation");
+			} finally { await closeAll(tools); }
+		});
+
+		await recorder.check("配额无法回收时拒绝：当前 tab 不是空闲后台 tab", async () => {
+			const tools = await boot({ ROTOM_BROWSER_MAX_TABS_PER_AGENT: "1" });
+			try {
+				await open(tools, "busy");
+				await assert.rejects(open(tools, "next"), (error) => {
+					assert.match(error.message, /每个 agent 最多 1 个 tab（当前 1 个）/u);
 					assert.match(error.message, /\[tabsPerAgent\]/u);
-					assert.match(error.message, /close 旧 tab/u);
+					assert.match(error.message, /本会话没有可回收的空闲后台 tab/u);
 					return true;
 				});
-				await tools.inspect({ operation: "close", tabName: "q1" });
-				// Released immediately, and nothing was queued while it was refused.
-				assert.equal((await open(tools, "q3")).details.kind, "observation");
+				// Still only the current tab; a refused open leaves nothing behind.
+				const listed = await tools.inspect({ operation: "tabs" });
+				assert.deepEqual(listed.details.tabs.map((tab) => tab.name), ["busy"]);
 			} finally { await closeAll(tools); }
 		});
 

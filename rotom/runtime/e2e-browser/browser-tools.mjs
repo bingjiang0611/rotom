@@ -55,9 +55,10 @@ export async function loadBrowserTools({ socketPath, workspace }) {
 		"@earendil-works/pi-coding-agent": join(piDist, "index.js"),
 	} });
 	const extensionDir = resolve(here, "../../extensions/browser");
-	const [{ createBrowserRelayExtensionV1 }, { BrowserRelayClientV1, BrowserArtifactStoreV1 }] = await Promise.all([
+	const [{ createBrowserRelayExtensionV1 }, { BrowserRelayClientV1 }, { BrowserArtifactStoreV1 }] = await Promise.all([
 		jiti.import(join(extensionDir, "index.ts")),
-		jiti.import(join(extensionDir, "browser-relay.ts")),
+		jiti.import(join(extensionDir, "browser-relay-client.ts")),
+		jiti.import(join(extensionDir, "browser-relay-artifacts.ts")),
 	]);
 	const loaded = await loadExtensions([], root);
 	if (loaded.errors.length > 0) throw new Error(`加载 Pi 扩展失败：${loaded.errors.map((error) => error.message ?? error).join("; ")}`);
@@ -86,6 +87,7 @@ export async function loadBrowserTools({ socketPath, workspace }) {
 	return {
 		inspect: wrap(extension.tools.get("browser_inspect").definition),
 		interact: wrap(extension.tools.get("browser_interact").definition),
+		execute: wrap(extension.tools.get("browser_execute").definition),
 		calls,
 		async shutdown() {
 			for (const handler of extension.handlers.get("session_shutdown") ?? []) await handler({ type: "session_shutdown", reason: "quit" }, ctx);

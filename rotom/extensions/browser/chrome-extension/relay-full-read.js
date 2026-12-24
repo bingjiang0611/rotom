@@ -194,7 +194,7 @@ export async function fullObservation(name, item, assertOperation) {
 	}, assertOperation);
 }
 
-function structuredExtract(kind, selector) {
+export function structuredExtract(kind, selector) {
 	const root = (selector && document.querySelector(selector)) || document;
 	const limit = 200;
 	const text = (el, max = 200) => (el?.innerText ?? el?.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, max);
@@ -221,7 +221,7 @@ function structuredExtract(kind, selector) {
 	return null;
 }
 
-function waitPredicate(input) {
+export function waitPredicate(input) {
 	const { state, selector, text } = input;
 	const visible = (element) => {
 		if (!element) return false;

@@ -25,6 +25,8 @@ import { safeString } from "./relay-shared.js";
 import { itemOriginV1, sessionOwningTabId, spawnedTabOpeners, touchItem } from "./relay-state.js";
 import { assertOwnedWithin } from "./relay-tabs.js";
 
+const INTERACTION_DIFF_ACTIONS_V1 = new Set(["click", "dblclick", "right_click", "type", "select", "keypress"]);
+
 export async function interactiveAxNodes(item, assertOperation) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
 	const scopes = [{ scopeId: "r", params: { tabId: item.tabId } }];
@@ -86,8 +88,9 @@ export async function performInteraction(name, item, payload, assertOperation = 
 	const target = await interactionTarget(name, item, payload, assertOperation);
 	assertOperation();
 	// Baseline and after use the exact same AX scope and cap so OOPIF/over-cap nodes are not
-	// reported as removed.
-	const interactiveBaseline = await interactiveAxNodes(item, assertOperation);
+	// reported as removed. Read-only actions such as scroll pay no AX round trip for a diff.
+	const wantsDiff = INTERACTION_DIFF_ACTIONS_V1.has(target.action);
+	const interactiveBaseline = wantsDiff ? await interactiveAxNodes(item, assertOperation) : undefined;
 	if (payload.force !== undefined && typeof payload.force !== "boolean") throw new Error("interaction force invalid");
 	const force = payload.force === true;
 	// A sensitive target is refused before anything is dispatched: Pi asks the user and
@@ -226,7 +229,7 @@ export async function performInteraction(name, item, payload, assertOperation = 
 		assertOperation,
 	});
 	let diff;
-	try {
+	if (wantsDiff) try {
 		const interactiveAfter = await interactiveAxNodes(item, assertOperation);
 		diff = {
 			...diffInteractiveNodesV1(interactiveBaseline, interactiveAfter),

@@ -9,6 +9,7 @@ import { performInteraction } from "./relay-interaction.js";
 import { handleDevtoolsOperationV1 } from "./relay-op-devtools.js";
 import { handleConsoleOperationV1, handleDownloadsOperationV1, handleNetworkOperationV1, handleReadFullOperationV1, handleScreenshotOperationV1, handleSnapshotOperationV1 } from "./relay-op-observe.js";
 import { handleClaimOperationV1, handleCloseOperationV1, handleDiscoverOperationV1, handleHandoffOperationV1, handleHelloOperationV1, handleNavigateOperationV1, handleOpenOperationV1, handleRecoverOperationV1, handleSwitchOperationV1, handleTabsOperationV1, handleTransferOperationV1, handleWaitOperationV1 } from "./relay-op-session.js";
+import { handleExtractOperationV1, handleWaitForOperationV1 } from "./relay-full-read.js";
 import { record } from "./relay-shared.js";
 import { owned } from "./relay-state.js";
 import { assertOwnedWithin } from "./relay-tabs.js";

@@ -21,7 +21,27 @@ export function openShadowRootsOfV1(root, maxRoots = 64) {
 	return roots;
 }
 
+// Serialized into the page with `.toString()`: every helper must stay nested here.
 export function scrollableTextTargets(rootDocument = document, maxTargets = 3) {
+	const openShadowRoots = (root, maxRoots = 64) => {
+		const roots = [];
+		const seen = new Set();
+		const visit = (container) => {
+			if (!container || seen.size >= maxRoots) return;
+			let elements = [];
+			try { elements = Array.from(container.querySelectorAll ? container.querySelectorAll("*") : []); } catch { return; }
+			for (const element of elements) {
+				if (seen.size >= maxRoots) return;
+				let shadow; try { shadow = element.shadowRoot; } catch { shadow = undefined; }
+				if (!shadow || seen.has(shadow)) continue;
+				seen.add(shadow);
+				roots.push(shadow);
+				visit(shadow);
+			}
+		};
+		visit(root);
+		return roots;
+	};
 	const candidates = [];
 	const seenElements = new Set();
 	const seenDocuments = new Set();
@@ -39,7 +59,7 @@ export function scrollableTextTargets(rootDocument = document, maxTargets = 3) {
 		const height = Math.max(1, Number(view?.innerHeight) || Number(root?.clientHeight) || 1);
 		// A short list can sit entirely between viewport sample rows. Inspect a
 		// bounded set of semantic containers too, without walking every DOM node.
-		const shadowRoots = openShadowRootsOfV1(currentDocument);
+		const shadowRoots = openShadowRoots(currentDocument);
 		const queryRoots = [currentDocument, ...shadowRoots];
 		let landmarks = [];
 		for (const queryRoot of queryRoots) {
