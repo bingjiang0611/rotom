@@ -1,8 +1,10 @@
 /**
  * Pluggable macOS backend adapter for a private `cua-driver` daemon.
  *
- * The Swift helper stays the default (`PI_COMPUTER_USE_BACKEND=helper`).
- * `cua-driver` is opt-in via `PI_COMPUTER_USE_BACKEND=cua-driver` or `auto`.
+ * Default `auto` uses `cua-driver` only when its binary is present and both
+ * Accessibility and Screen Recording are granted to CuaDriver.app; otherwise it
+ * falls back to the Swift helper. `PI_COMPUTER_USE_BACKEND=helper|cua-driver`
+ * selects either backend explicitly.
  *
  * Wire protocol: newline-delimited JSON over a per-client private Unix socket
  * against `cua-driver serve --no-overlay --no-permissions-gate --socket <path>`.
@@ -17,6 +19,7 @@ import {
 	type CuaDriverRequestOptions,
 } from "./cua-driver-client.ts";
 import { createActPerformer, createToolRunner } from "./cua-driver-actions.ts";
+import { createCuaDriverQueryMethods } from "./cua-driver-methods.ts";
 import {
 	CUA_DRIVER_BINARY_ENV,
 	CUA_DRIVER_EMBEDDED_ENV,
@@ -36,6 +39,7 @@ import {
 	type LookMeta,
 } from "./cua-driver-protocol.ts";
 import { parseLookResponse, type LookResponse } from "../../outline.ts";
+import type { OpenTarget } from "../../open-target.ts";
 import { toFiniteNumber, toOptionalString } from "../coerce.ts";
 import type {
 	HelperActResult,
@@ -46,9 +50,13 @@ import type {
 	PlatformFocusWindowResult,
 	PlatformFrontmostResult,
 	PlatformObserveRequest,
+	PlatformReadTextRequest,
+	PlatformReadTextResponse,
 	PlatformRoot,
 	PlatformRootQuery,
 	PlatformTarget,
+	PlatformWaitForRequest,
+	PlatformWaitForResponse,
 } from "../types.ts";
 
 export {
@@ -82,6 +90,21 @@ export {
 	type TwoTierDeliveryResult,
 } from "./cua-driver-protocol.ts";
 
+export {
+	cuaDriverPermissionError,
+	checkCuaDriverPermissions,
+	type CuaDriverPermissionStatus,
+} from "./cua-driver-permissions.ts";
+
+export {
+	activateMacosCuaBackend,
+	type ActivateCuaDriverOptions,
+	type CuaActivationFallbackReason,
+	type CuaDriverActivationResult,
+} from "./cua-driver-activation.ts";
+
+export { inspectOpenTargetUrl, type RawCuaElement } from "./cua-driver-methods.ts";
+
 /** Optional high-level backend surface implemented over a running RPC client. */
 export interface CuaDriverBackend {
 	readonly name: "macos";
@@ -94,6 +117,9 @@ export interface CuaDriverBackend {
 	observe(request: PlatformObserveRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<LookResponse>;
 	act(request: PlatformActRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<HelperActResult>;
 	actBatch(requests: PlatformActRequest[], options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<HelperActResult>;
+	inspectOpenTarget(request: { lookId: string; pid: number; ref: string }, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<OpenTarget>;
+	readText(request: PlatformReadTextRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<PlatformReadTextResponse>;
+	waitFor(request: PlatformWaitForRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<PlatformWaitForResponse>;
 	clipboardSnapshot(signal?: AbortSignal): Promise<PlatformClipboardSnapshot>;
 	clipboardRestore(snapshot: PlatformClipboardSnapshot, signal?: AbortSignal): Promise<void>;
 	launchApp(request: { bundleId?: string; name?: string; urls?: string[]; createsNewApplicationInstance?: boolean }, signal?: AbortSignal): Promise<PlatformAppLaunchResult>;
@@ -193,6 +219,11 @@ export function createCuaDriverBackend(client: CuaDriverClient): CuaDriverBacken
 	};
 	const runTool = createToolRunner({ client });
 	const performAction = createActPerformer({ client, resolveLook, resolveWireRef, runTool });
+	const queryMethods = createCuaDriverQueryMethods({
+		client,
+		getLook: (lookId) => looks.get(lookId),
+		resolvePidWindow,
+	});
 	const withDeliveryMode = (request: PlatformActRequest, mode: "background" | "foreground"): PlatformActRequest => ({
 		...request,
 		params: { ...(request.params as Record<string, unknown>), delivery_mode: mode },
@@ -220,6 +251,7 @@ export function createCuaDriverBackend(client: CuaDriverClient): CuaDriverBacken
 	};
 
 	return {
+		...queryMethods,
 		name: "macos",
 		async shutdown(): Promise<void> {
 			await client.close();

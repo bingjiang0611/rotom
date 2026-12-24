@@ -2,40 +2,45 @@ import { macosBackend } from "./macos/backend.ts";
 import { isBrowserApp, isChromeFamilyApp, isElectronOrChromiumApp, openBrowserLocationWithAppleScript } from "./macos/browser.ts";
 import { ensureMacosReady } from "./macos/permissions.ts";
 import {
-	CUA_DRIVER_EMBEDDED_ENV,
-	CuaDriverClient,
-	createCuaDriverBackend,
-	selectMacosBackendKind,
+	activateMacosCuaBackend,
+	checkCuaDriverPermissions,
+	cuaDriverPermissionError,
+	requestedMacosBackend,
 	type CuaDriverBackend,
+	type CuaDriverClient,
 } from "./macos/cua-driver-backend.ts";
 import type { ComputerUsePlatformBackend, PlatformName } from "./types.ts";
 import { linuxBackend } from "./linux/backend.ts";
 import { windowsBackend } from "./windows/backend.ts";
 
-let backendSelection: Promise<CuaDriverBackend | undefined> | undefined;
-let activeCuaBackend: CuaDriverBackend | undefined;
+interface ActiveCuaBackend {
+	backend: CuaDriverBackend;
+	client: CuaDriverClient;
+	binaryPath: string;
+}
 
-function activeMacosBackend(): Promise<CuaDriverBackend | undefined> {
+let backendSelection: Promise<ActiveCuaBackend | undefined> | undefined;
+let activeCuaBackend: ActiveCuaBackend | undefined;
+
+function activeMacosBackend(): Promise<ActiveCuaBackend | undefined> {
 	if (!backendSelection) {
-		backendSelection = (async () => {
-			const selection = await selectMacosBackendKind();
-			if (selection.kind !== "cua-driver" || !selection.binaryPath) return undefined;
-			let backend: CuaDriverBackend | undefined;
-			const client = new CuaDriverClient({
-				binaryPath: selection.binaryPath,
-				embedded: process.env[CUA_DRIVER_EMBEDDED_ENV] === "1",
-				onFatal: () => {
-					if (backend && activeCuaBackend === backend) {
-						activeCuaBackend = undefined;
-						backendSelection = undefined;
-					}
-				},
-			});
-			backend = createCuaDriverBackend(client);
-			activeCuaBackend = backend;
-			await client.start();
-			return backend;
-		})().catch((error) => {
+		backendSelection = activateMacosCuaBackend({
+			onFatal: (backend) => {
+				if (activeCuaBackend?.backend === backend) {
+					activeCuaBackend = undefined;
+					backendSelection = undefined;
+				}
+			},
+		}).then((result) => {
+			if (result.kind !== "cua-driver") return undefined;
+			const active: ActiveCuaBackend = {
+				backend: result.backend,
+				client: result.client,
+				binaryPath: result.selection.binaryPath!,
+			};
+			activeCuaBackend = active;
+			return active;
+		}).catch((error) => {
 			activeCuaBackend = undefined;
 			backendSelection = undefined;
 			throw error;
@@ -44,77 +49,79 @@ function activeMacosBackend(): Promise<CuaDriverBackend | undefined> {
 	return backendSelection;
 }
 
-function cuaUnsupported(method: string): Error {
-	return new Error(
-		`The cua-driver macOS backend does not implement '${method}'. Set PI_COMPUTER_USE_BACKEND=helper (or unset it) to use the Swift helper backend.`,
-	);
-}
-
 const macosPlatformBackend: ComputerUsePlatformBackend = {
 	name: "macos",
 	async shutdown() {
 		const pending = backendSelection;
-		const backend = activeCuaBackend;
+		const active = activeCuaBackend;
 		backendSelection = undefined;
 		activeCuaBackend = undefined;
-		if (backend) {
-			await backend.shutdown().catch(() => undefined);
+		if (active) {
+			await active.backend.shutdown().catch(() => undefined);
 			return;
 		}
 		if (pending) {
 			const resolved = await pending.catch(() => undefined);
-			await resolved?.shutdown().catch(() => undefined);
+			await resolved?.backend.shutdown().catch(() => undefined);
 		}
 	},
 	async ensureReady(ctx, state, signal) {
-		// cua-driver runs with --no-permissions-gate; the Swift helper keeps its
-		// existing permission gate and diagnostics when selected.
-		if (await activeMacosBackend()) return { ...state, ready: true, lastPermissionCheckAt: Date.now() };
+		const active = await activeMacosBackend();
+		if (active) {
+			if (requestedMacosBackend() === "cua-driver") {
+				const status = await checkCuaDriverPermissions(active.client, { signal });
+				if (!status.granted) {
+					activeCuaBackend = undefined;
+					backendSelection = undefined;
+					await active.backend.shutdown().catch(() => undefined);
+					throw cuaDriverPermissionError(status, active.binaryPath);
+				}
+			}
+			return { ...state, lastPermissionCheckAt: Date.now() };
+		}
 		return await ensureMacosReady(ctx, state, signal);
 	},
 	async listApps(signal) {
 		const cua = await activeMacosBackend();
-		return cua ? await cua.listApps(signal) : await macosBackend.listApps(signal);
+		return cua ? await cua.backend.listApps(signal) : await macosBackend.listApps(signal);
 	},
 	async listRoots(query, signal) {
 		const cua = await activeMacosBackend();
-		return cua ? await cua.listRoots(query, signal) : await macosBackend.listRoots(query, signal);
+		return cua ? await cua.backend.listRoots(query, signal) : await macosBackend.listRoots(query, signal);
 	},
 	async getFrontmost(signal) {
 		const cua = await activeMacosBackend();
-		return cua ? await cua.getFrontmost(signal) : await macosBackend.getFrontmost(signal);
+		return cua ? await cua.backend.getFrontmost(signal) : await macosBackend.getFrontmost(signal);
 	},
 	async focusWindow(request, signal, lease) {
 		const cua = await activeMacosBackend();
-		if (cua) return await cua.focusWindow(request, signal);
+		if (cua) return await cua.backend.focusWindow(request, signal);
 		return await macosBackend.focusWindow(request, signal, lease);
 	},
 	async observe(request, options) {
 		const cua = await activeMacosBackend();
-		return cua ? await cua.observe(request, options) : await macosBackend.observe(request, options);
+		return cua ? await cua.backend.observe(request, options) : await macosBackend.observe(request, options);
 	},
 	async act(request, options) {
 		const cua = await activeMacosBackend();
-		return cua ? await cua.act(request, options) : await macosBackend.act(request, options);
+		return cua ? await cua.backend.act(request, options) : await macosBackend.act(request, options);
 	},
 	async actBatch(requests, options) {
 		const cua = await activeMacosBackend();
-		return cua ? await cua.actBatch(requests, options) : await macosBackend.actBatch!(requests, options);
+		return cua ? await cua.backend.actBatch(requests, options) : await macosBackend.actBatch!(requests, options);
 	},
 	async inspectOpenTarget(request, options) {
 		const cua = await activeMacosBackend();
-		if (cua) throw cuaUnsupported("inspectOpenTarget");
+		if (cua) return await cua.backend.inspectOpenTarget(request, options);
 		return await macosBackend.inspectOpenTarget!(request, options);
 	},
 	async readText(request, options) {
 		const cua = await activeMacosBackend();
-		if (cua) throw cuaUnsupported("readText");
-		return await macosBackend.readText(request, options);
+		return cua ? await cua.backend.readText(request, options) : await macosBackend.readText(request, options);
 	},
 	async waitFor(request, options) {
 		const cua = await activeMacosBackend();
-		if (cua) throw cuaUnsupported("waitFor");
-		return await macosBackend.waitFor(request, options);
+		return cua ? await cua.backend.waitFor(request, options) : await macosBackend.waitFor(request, options);
 	},
 	isBrowserApp,
 	isChromeFamilyApp,

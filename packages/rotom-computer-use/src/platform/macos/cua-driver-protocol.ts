@@ -29,10 +29,10 @@ const CUA_DRIVER_APP_CANDIDATES = [
 export type MacosBackendKind = "auto" | "cua-driver" | "helper";
 
 export function requestedMacosBackend(env: NodeJS.ProcessEnv = process.env): MacosBackendKind {
-	const value = (env[CUA_DRIVER_ENV] ?? "helper").trim().toLowerCase();
+	const value = (env[CUA_DRIVER_ENV] ?? "").trim().toLowerCase();
 	if (value === "cua-driver" || value === "cua_driver" || value === "cuadriver") return "cua-driver";
-	if (value === "auto") return "auto";
-	return "helper";
+	if (value === "helper") return "helper";
+	return "auto";
 }
 
 export type ExecutableProbe = (candidate: string) => Promise<boolean>;
@@ -86,7 +86,7 @@ export async function selectMacosBackendKind(
 	if (requested === "cua-driver") {
 		if (!binaryPath) {
 			throw new Error(
-				"PI_COMPUTER_USE_BACKEND=cua-driver was explicitly requested, but no cua-driver executable was found. Set PI_COMPUTER_USE_CUA_DRIVER or add cua-driver to PATH.",
+				"PI_COMPUTER_USE_BACKEND=cua-driver was explicitly requested, but no cua-driver executable was found. Install CuaDriver.app or set PI_COMPUTER_USE_CUA_DRIVER/add cua-driver to PATH, or set PI_COMPUTER_USE_BACKEND=helper.",
 			);
 		}
 		return { kind: "cua-driver", binaryPath, reason: "configured_cua_driver" };

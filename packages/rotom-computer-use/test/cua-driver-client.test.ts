@@ -42,15 +42,18 @@ test("serve args default to standalone with a private socket and support embedde
 	assert.deepEqual(cuaDriverServeArgs("/tmp/private.sock", true), ["serve", "--embedded", "--no-overlay", "--no-permissions-gate", "--socket", "/tmp/private.sock"]);
 });
 
-test("backend selector defaults to helper, throws when explicit cua-driver is missing, and supports opt-in auto", async () => {
+test("backend selector defaults to auto, throws when explicit cua-driver is missing, and honors explicit helper", async () => {
 	const missing = async () => false;
 	const present = async (candidate: string) => candidate.endsWith("/cua-driver");
 	assert.deepEqual(await selectMacosBackendKind({ PI_COMPUTER_USE_BACKEND: "helper", PATH: "/bin" }, present), {
 		kind: "helper", reason: "configured_helper",
 	});
-	assert.deepEqual(await selectMacosBackendKind({ PATH: "/bin" }, present), {
-		kind: "helper", reason: "configured_helper",
-	}, "cua-driver is opt-in, not auto-detected by default");
+	assert.deepEqual(await selectMacosBackendKind({ PATH: "/fake/bin" }, present), {
+		kind: "cua-driver", binaryPath: "/fake/bin/cua-driver", reason: "auto_detected",
+	}, "unset backend defaults to permission-aware auto with a present binary");
+	assert.deepEqual(await selectMacosBackendKind({ PATH: "/bin" }, missing), {
+		kind: "helper", reason: "auto_helper_fallback",
+	}, "auto falls back to helper when the binary is absent");
 	await assert.rejects(
 		() => selectMacosBackendKind({ PI_COMPUTER_USE_BACKEND: "cua-driver", PATH: "/bin" }, missing),
 		/cua-driver executable was found|no cua-driver executable/i,

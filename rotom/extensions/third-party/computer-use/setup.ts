@@ -1,4 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { spawn } from "node:child_process";
+import { access, constants as fsConstants, unlink } from "node:fs/promises";
+import net from "node:net";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
 import {
 	createHelperClient,
 	helperPermissionCopy,
@@ -14,14 +19,138 @@ import {
 // cannot debug by hand — these two surfaces exist to make it one command.
 type Client = ReturnType<typeof createHelperClient>;
 
+export interface CuaDriverReadiness {
+	status: "not_detected" | "ready" | "permissions_missing" | "unavailable";
+	binaryPath?: string;
+	detail?: string;
+}
+
 interface SetupDependencies {
 	client?: Client;
 	/** How long the interactive command waits for the user to flip the toggles. */
 	timeoutMs?: number;
 	platform?: NodeJS.Platform;
+	/** Read-only CuaDriver.app readiness probe; injectable for tests. */
+	cuaDriverStatus?: () => Promise<CuaDriverReadiness>;
 }
 
 const CHECK_FLAG = "--check";
+
+function cuaDriverStatusLine(status: CuaDriverReadiness): string {
+	switch (status.status) {
+		case "not_detected":
+			return "CuaDriver.app：未检测到（使用 Swift helper）";
+		case "ready":
+			return `CuaDriver.app：已检测到且授权就绪（${status.binaryPath ?? "cua-driver"}）`;
+		case "permissions_missing":
+			return "CuaDriver.app：已检测到但缺少辅助功能或屏幕录制授权；默认 auto 会回退 Swift helper";
+		default:
+			return `CuaDriver.app：已检测到但只读授权检查失败${status.detail ? `（${status.detail}）` : ""}`;
+	}
+}
+
+const CUA_DRIVER_APP_CANDIDATES = [
+	"/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+	path.join("Applications", "CuaDriver.app", "Contents", "MacOS", "cua-driver"),
+];
+
+async function findCuaDriverExecutable(): Promise<string | undefined> {
+	const isExecutable = async (candidate: string) => {
+		try {
+			await access(candidate, fsConstants.X_OK);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const override = process.env.PI_COMPUTER_USE_CUA_DRIVER?.trim();
+	if (override) {
+		const resolved = path.resolve(override);
+		return (await isExecutable(resolved)) ? resolved : undefined;
+	}
+	for (const directory of (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
+		const candidate = path.join(directory, "cua-driver");
+		if (await isExecutable(candidate)) return candidate;
+	}
+	const home = process.env.HOME?.trim() || homedir();
+	for (const candidate of CUA_DRIVER_APP_CANDIDATES) {
+		const resolved = path.isAbsolute(candidate) ? candidate : path.join(home, candidate);
+		if (await isExecutable(resolved)) return resolved;
+	}
+	return undefined;
+}
+
+function probeCuaDriverPermissions(binaryPath: string, socketPath: string, timeoutMs: number): Promise<{ accessibility: boolean; screenRecording: boolean }> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(binaryPath, ["serve", "--no-overlay", "--no-permissions-gate", "--socket", socketPath], { stdio: ["ignore", "ignore", "pipe"] });
+		let stderrTail = "";
+		let settled = false;
+		let socket: net.Socket | undefined;
+		const cleanup = () => {
+			clearTimeout(timer);
+			try { socket?.destroy(); } catch { /* already gone */ }
+			try { child.kill("SIGTERM"); } catch { /* already gone */ }
+		};
+		const finish = (error?: Error, value?: { accessibility: boolean; screenRecording: boolean }) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			if (error) reject(error);
+			else resolve(value!);
+		};
+		const timer = setTimeout(() => finish(new Error(`cua-driver did not answer within ${timeoutMs}ms: ${stderrTail.trim()}`)), timeoutMs);
+		const request = () => {
+			socket = net.createConnection(socketPath);
+			let buffer = "";
+			socket.setEncoding("utf8");
+			socket.on("connect", () => {
+				socket?.write(`${JSON.stringify({ method: "call", name: "check_permissions", args: { prompt: false } })}\n`);
+			});
+			socket.on("data", (chunk: string) => {
+				buffer += chunk;
+				const newline = buffer.indexOf("\n");
+				if (newline < 0) return;
+				try {
+					const response = JSON.parse(buffer.slice(0, newline));
+					const sc = response?.result?.structuredContent ?? {};
+					if (response?.ok !== true) throw new Error(String(response?.error ?? "check_permissions failed"));
+					finish(undefined, { accessibility: sc.accessibility === true, screenRecording: sc.screen_recording === true });
+				} catch (error) {
+					finish(error instanceof Error ? error : new Error(String(error)));
+				}
+			});
+			socket.on("error", (error) => finish(error));
+		};
+		child.on("error", (error) => finish(error));
+		child.stderr?.on("data", (chunk) => {
+			const text = String(chunk);
+			stderrTail = `${stderrTail}${text}`.slice(-1_000);
+			if (/listening on/i.test(text) && !socket) request();
+		});
+		child.on("exit", (code, signal) => {
+			if (!settled) finish(new Error(`cua-driver exited during readiness check (${code ?? signal ?? "unknown"}): ${stderrTail.trim()}`));
+		});
+	});
+}
+
+/** Read-only probe: no downloads, no system dialogs, private socket only. */
+export async function inspectCuaDriverReadiness(): Promise<CuaDriverReadiness> {
+	const binaryPath = await findCuaDriverExecutable();
+	if (!binaryPath) return { status: "not_detected" };
+	const socketPath = path.join(tmpdir(), `rotom-cua-setup-${process.pid}-${Date.now().toString(36)}.sock`);
+	try {
+		await unlink(socketPath).catch(() => undefined);
+		const permissions = await probeCuaDriverPermissions(binaryPath, socketPath, 5_000);
+		return {
+			status: permissions.accessibility && permissions.screenRecording ? "ready" : "permissions_missing",
+			binaryPath,
+		};
+	} catch (error) {
+		return { status: "unavailable", binaryPath, detail: error instanceof Error ? error.message : String(error) };
+	} finally {
+		await unlink(socketPath).catch(() => undefined);
+	}
+}
 
 export function registerComputerSetupCommand(pi: ExtensionAPI, dependencies: SetupDependencies = {}): void {
 	pi.registerCommand("computer-setup", {
@@ -43,7 +172,11 @@ export function registerComputerSetupCommand(pi: ExtensionAPI, dependencies: Set
 					ctx.ui.notify(helperPermissionCopy.unreachable(client.socketPath), "warning");
 					return;
 				}
-				ctx.ui.notify(`Computer Use 权限：${permissionSummary(current.status)}`, current.missing.length === 0 ? "info" : "warning");
+				const cua = await (dependencies.cuaDriverStatus ?? inspectCuaDriverReadiness)();
+				ctx.ui.notify(
+					`Computer Use 权限：${permissionSummary(current.status)}\n${cuaDriverStatusLine(cua)}`,
+					current.missing.length === 0 ? "info" : "warning",
+				);
 				return;
 			}
 			if (!ctx.hasUI) throw new Error("computer-setup 需要交互界面；在终端里运行 rotom helper setup 完成同一件事。");

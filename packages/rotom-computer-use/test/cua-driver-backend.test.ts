@@ -249,7 +249,7 @@ test("backend two-tier fallback escalates through real tools and restores clipbo
 	}
 });
 
-test("cua-driver platform routes supported methods and rejects helper-only ones clearly", async (t) => {
+test("cua-driver platform routes methods including query APIs through an explicit cua-driver backend", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "cu-cua-platform-"));
 	const script = join(dir, "cua-driver");
 	writeFileSync(script, `#!/usr/bin/env node
@@ -274,6 +274,15 @@ const server = net.createServer((socket) => {
       let structuredContent = {};
       if (message.name === "list_apps") structuredContent = { apps: [] };
       if (message.name === "bring_to_front") structuredContent = { focused: true };
+      if (message.name === "check_permissions") structuredContent = { accessibility: true, screen_recording: true };
+      if (message.name === "get_window_state") structuredContent = {
+        snapshot_id: "s00000010",
+        window_bounds: { x: 0, y: 0, width: 100, height: 100 },
+        elements: [
+          { element_index: 0, element_token: "s00000010:0", role: "AXWindow", title: "Window" },
+          { element_index: 1, parent_index: 0, element_token: "s00000010:1", role: "AXTextArea", value: "" },
+        ],
+      };
       socket.write(JSON.stringify({ ok: true, result: { structuredContent, content: [] } }) + "\\n");
     }
   });
@@ -290,9 +299,18 @@ server.listen(socketPath, () => process.stderr.write("Cua Driver daemon listenin
 		assert.deepEqual(await backend.listApps(), []);
 		const focused = await backend.focusWindow({ pid: 1 }, undefined, { token: "t", resourceKey: "desktop-pid:1" });
 		assert.equal(focused.focused, true);
-		await assert.rejects(() => backend.readText({ lookId: "l", elementRef: "@e1", offset: 0, limit: 10 }), /does not implement 'readText'/);
-		await assert.rejects(() => backend.waitFor({ gone: false, timeoutMs: 10 }), /does not implement 'waitFor'/);
-		await assert.rejects(() => backend.inspectOpenTarget!({ lookId: "l", pid: 1, ref: "@e1" }), /does not implement 'inspectOpenTarget'/);
+		const ready = await backend.ensureReady({} as any, { lastPermissionCheckAt: 0 });
+		assert.ok(ready.lastPermissionCheckAt > 0);
+		const look = await backend.observe({ target: { pid: 1, windowId: 2 }, readText: "auto", includeImage: false });
+		const text = await backend.readText({ lookId: look.lookId, elementRef: "@e2", offset: 0, limit: 10 });
+		assert.equal(text.text, "");
+		assert.equal(text.totalChars, 0);
+		const matched = await backend.waitFor({ lookId: look.lookId, pid: 1, windowId: 2, role: "AXWindow", gone: false, timeoutMs: 100 });
+		assert.equal(matched.found, true);
+		await assert.rejects(
+			() => backend.inspectOpenTarget!({ lookId: look.lookId, pid: 1, ref: "@e1" }),
+			/stale_ref|AXOpen/,
+		);
 	} finally {
 		await backend.shutdown?.();
 		if (previousBackend === undefined) delete process.env.PI_COMPUTER_USE_BACKEND;
