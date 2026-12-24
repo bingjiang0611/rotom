@@ -67,9 +67,23 @@ function parseRoots(result: unknown): PlatformRoot[] {
 	});
 }
 
+/**
+ * Normalize an action before it reaches the Swift helper.
+ *
+ * `policy: "default"` lets the helper own the two-tier decision (background tier
+ * first, then a transient foreground dispatch with frontmost/pasteboard restore).
+ * Explicit `ax_only`, `background`, `background_text` and `foreground` policies
+ * pass their delivery through untouched — the helper never escalates those.
+ */
 function helperAction(request: PlatformActRequest): Record<string, unknown> {
-	if (!("focus" in request.target)) return { ...request };
-	return { ...request, target: request.target.focus, params: { ...request.params, preserveFocus: true } };
+	const base = "focus" in request.target
+		? { ...request, target: request.target.focus, params: { ...request.params, preserveFocus: true } }
+		: { ...request };
+	if (base.policy !== "default") return base;
+	// Keep an explicit l2/pid tier-1 hint, but never pin default-policy HID input.
+	const params = { ...(base.params as Record<string, unknown>) };
+	if (params.delivery === "hid") params.delivery = "pid";
+	return { ...base, params };
 }
 
 function parseUserActivity(result: any): PlatformUserActivity {

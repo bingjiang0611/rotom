@@ -400,9 +400,11 @@ function currentDeliveryPolicy(): DeliveryPolicy {
 function nativeInputDelivery(policy = currentDeliveryPolicy(), target?: Pick<ResolvedTarget, "bundleId" | "appName">): NativeInputDelivery {
 	if (policy === "foreground") return "hid";
 	// Whitelisted apps get the window-targeted channel; everything else keeps
-	// pid-targeted posting. L2 fails with `l2_unavailable` when the platform build lacks
-	// the delivery symbol, which the act path answers by repeating over pid posting.
-	if (policy === "background" && target) return backgroundDelivery(target.bundleId, target.appName);
+	// pid-targeted posting. `default` is background-first too, so it uses the same
+	// tier-1 transport and lets the helper escalate transiently only on failure. L2
+	// fails with `l2_unavailable` when the platform build lacks the delivery symbol,
+	// which the act path answers by repeating over pid posting.
+	if ((policy === "background" || policy === "default") && target) return backgroundDelivery(target.bundleId, target.appName);
 	return "pid";
 }
 
@@ -1350,6 +1352,21 @@ function deliveryLevelOf(performed: HelperActPerformed | undefined, policy: Deli
 	return policy === "foreground" ? "L4" : undefined;
 }
 
+function helperTwoTierTrace(result: HelperActResult): Partial<ExecutionTrace> {
+	const twoTier = result.evidence?.twoTier as { backgroundAttempt?: unknown; escalatedToForeground?: unknown; reason?: unknown } | undefined;
+	if (!twoTier || twoTier.escalatedToForeground !== true) return {};
+	const attempt = typeof twoTier.backgroundAttempt === "string" ? twoTier.backgroundAttempt : "didnt";
+	return {
+		backgroundFirst: true,
+		escalatedToForeground: true,
+		escalationReason: typeof twoTier.reason === "string" ? twoTier.reason : attempt,
+		backgroundAttempt: {
+			outcome: attempt === "foreground_required" ? "foreground_required" : "didnt",
+			reason: `Background attempt '${attempt}' escalated with a transient foreground dispatch and restore.`,
+		},
+	};
+}
+
 function executionTraceFromAct(result: HelperActResult, policy = currentDeliveryPolicy()): ExecutionTrace {
 	const rootDelta = result.rootDelta?.map((delta) => ({ ...delta, ref: modelRefForRootDelta(delta) }));
 	return executionTrace("act", result.performed?.delivery === "ax" ? "stealth" : "default", {
@@ -1364,6 +1381,7 @@ function executionTraceFromAct(result: HelperActResult, policy = currentDelivery
 		deliveryLevel: deliveryLevelOf(result.performed, policy),
 		interferedWithUser: result.performed?.interferedWithUser === true ? true : undefined,
 		stoppedByUser: computerUseStopRequested() ? true : undefined,
+		...helperTwoTierTrace(result),
 	});
 }
 
@@ -1388,8 +1406,8 @@ async function helperAct(
 		trace.backgroundFirst = false;
 		return trace;
 	}
+	const initialPolicy = currentDeliveryPolicy();
 	try {
-		const initialPolicy = headless ? currentDeliveryPolicy() : "background";
 		const attempt = await attemptWithDeliveryFallback({
 			mayFallBack: !headless,
 			request: (deliveryOverride) => helperActRequest(target, action, initialPolicy, lease, deliveryOverride),
@@ -1405,13 +1423,13 @@ async function helperAct(
 			trace.backgroundAttempt = { outcome: "didnt", reason: "Background input produced no observable value change; a foreground retry was safe." };
 			return trace;
 		}
-		const trace = executionTraceFromAct(result, "background");
+		const trace = executionTraceFromAct(result, initialPolicy);
 		trace.backgroundFirst = true;
 		if (attempt.pidFallback) trace.deliveryFallback = attempt.pidFallback;
 		return trace;
 	} catch (error) {
 		const code = (error as Error & { code?: string })?.code;
-		if (code !== "foreground_required" || headless) throw error;
+		if (code !== "foreground_required" || headless || initialPolicy !== "default") throw error;
 		const foreground = checked(await currentPlatformBackend.act(helperActRequest(target, action, "foreground", lease), { signal, timeoutMs }));
 		const trace = executionTraceFromAct(foreground, "foreground");
 		trace.backgroundFirst = true;
