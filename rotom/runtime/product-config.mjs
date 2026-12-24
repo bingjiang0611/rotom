@@ -4,7 +4,7 @@ export const DISTRIBUTION_PI_BUILD_SHA256 = "73e7a84c65b2956118a25425450e48b39fd
 export const MINIMUM_NODE_VERSION = "24.0.0";
 
 export const VERIFIED_THIRD_PARTY_PACKAGES = {
-	"@injaneity/pi-computer-use": { version: "0.5.1-rotom.21", integrity: "sha512-4Bsj6ITZFXXrE4Axicyx4r5mYN8l2gzbQSNuvKLgAvuA065Cbop6NKGThOYT69ivT2/QUMx9cCOGds9K4li4Bw==", archive: "vendor/injaneity-pi-computer-use-0.5.1-rotom.21.tgz" },
+	"@injaneity/pi-computer-use": { version: "0.5.1-rotom.21", integrity: "sha512-kwfBvNo0F7C6Qs594bL67H81HGVOSLRZpVEtaxHI3ijAf2jNOBqVLFmlelvONjTZn9unO3qrt1EkRpvhh5n7ag==", archive: "vendor/injaneity-pi-computer-use-0.5.1-rotom.21.tgz" },
 	"@juicesharp/rpiv-ask-user-question": { version: "2.15.0", integrity: "sha512-Gm6de5IZF52BaSeh9dnDqJBn821Z5XfJkCmhkCmqTzvNv3SCpSv1mA4Gj5VBcfrSe+xTtWSVQzJwIqJFQHH3Lg==" },
 	"pi-subagents": { version: "0.52.1-rotom.17", integrity: "sha512-Y05pQVhxPk9aA3fhKBqI8Fp+zABwiArSd4WGMB2eYAxE4TmcAmtlWlBkDfjwiCB4cjbRhnm3RhTU4kL87HDOfA==", archive: "vendor/pi-subagents-0.52.1-rotom.17.tgz" },
 	"@narumitw/pi-goal": { version: "0.54.4-rotom.14", integrity: "sha512-OKNye6z2ZUlwq9gxC4X6nm4jmAvEl/vkqC4GEFqmtyGqKHHkdjKUU58539+mWhejr+zcld3ueUrWWJk9LAsEsA==", archive: "vendor/narumitw-pi-goal-0.54.4-rotom.14.tgz" },

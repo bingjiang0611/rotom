@@ -56,9 +56,6 @@ budget for non-CDP Electron apps.
 - Apps without a CDP endpoint keep the Swift helper path (AX capture, with
   `mode: "semantic"` sending `includeImage: false` to skip ScreenCaptureKit and
   image encoding).
-- The optional `cua-driver` embedded backend can later provide its own background
-  capture strategy without changing the tool contract; the selector falls back to
-  the Swift helper when the binary is absent.
 
 ## Revisit criteria
 

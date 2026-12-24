@@ -7,7 +7,7 @@ import { buildActRequest } from "../src/tools/act-request.ts";
 import { parseLookResponse } from "../src/outline.ts";
 import type { UiAction } from "../src/contract.ts";
 
-// Experiment 1 (`/tmp/exp-cua-driver/report/REPORT-experiment1.md`) measured three
+// Experiment 1 measured three
 // background-mode defects against a real desktop: every observation waited out an 8 s
 // ScreenCaptureKit timeout, headless typeText never reached the document, and a
 // background double click never navigated. These are the offline halves of the fixes;

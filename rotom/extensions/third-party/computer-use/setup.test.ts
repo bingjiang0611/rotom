@@ -40,38 +40,13 @@ test("/computer-setup --check only reads and reports the two toggles", async () 
 	const pi = fakePi();
 	const notices: Array<[string, string?]> = [];
 	const client = grantedClient();
-	registerComputerSetupCommand(pi as any, {
-		client,
-		platform: "darwin",
-		cuaDriverStatus: async () => ({ status: "not_detected" }),
-	});
+	registerComputerSetupCommand(pi as any, { client, platform: "darwin" });
 	assert.deepEqual([...pi.commands.keys()], ["computer-setup"]);
 	assert.equal(pi.commands.get("computer-setup").getArgumentCompletions("").length, 1);
 	await pi.commands.get("computer-setup").handler("--check", fakeCtx(notices));
 	assert.deepEqual(client.calls, ["status"]);
 	assert.match(notices[0][0], /辅助功能：已授予；屏幕录制：已授予/);
-	assert.match(notices[0][0], /CuaDriver\.app：未检测到/);
 	assert.equal(notices[0][1], "info");
-});
-
-test("/computer-setup --check reports CuaDriver.app detection without downloading or opening dialogs", async () => {
-	const cases = [
-		[{ status: "ready", binaryPath: "/Applications/CuaDriver.app/Contents/MacOS/cua-driver" } as const, /CuaDriver\.app：已检测到且授权就绪/, "info"],
-		[{ status: "permissions_missing" } as const, /缺少辅助功能或屏幕录制授权.*回退 Swift helper/, "info"],
-		[{ status: "unavailable", detail: "startup timeout" } as const, /只读授权检查失败.*startup timeout/, "info"],
-	] as const;
-	for (const [cuaStatus, pattern, level] of cases) {
-		const pi = fakePi();
-		const notices: Array<[string, string?]> = [];
-		registerComputerSetupCommand(pi as any, {
-			client: grantedClient(),
-			platform: "darwin",
-			cuaDriverStatus: async () => ({ ...cuaStatus }),
-		});
-		await pi.commands.get("computer-setup").handler("--check", fakeCtx(notices));
-		assert.match(notices[0][0], pattern);
-		assert.equal(notices[0][1], level);
-	}
 });
 
 test("/computer-setup repairs the grants and reports the honest outcome", async () => {
