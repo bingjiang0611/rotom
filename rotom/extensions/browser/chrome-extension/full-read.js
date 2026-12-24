@@ -272,12 +272,27 @@ export async function createIsolatedContextV1(chrome, debuggee, worldName, asser
 	return contextId;
 }
 
+/** True only for the isolated-world destruction a navigation causes. Syntax errors from a
+ *  bad selector are not a reason to mint a fresh world on every poll tick. */
+export function isIsolatedWorldDestroyedV1(evaluated) {
+	const details = evaluated?.ok ? evaluated.value?.exceptionDetails : undefined;
+	if (!details || typeof details !== "object") return false;
+	const exception = details.exception;
+	const text = [
+		typeof details.text === "string" ? details.text : "",
+		typeof exception?.description === "string" ? exception.description : "",
+		typeof exception?.className === "string" ? exception.className : "",
+		typeof exception?.value === "string" ? exception.value : "",
+	].join(" ");
+	return /execution context was destroyed|cannot find context|context (?:not found|was destroyed)|inspected target navigated|target closed|frame (?:was removed|not found)/iu.test(text);
+}
+
 export async function evaluateIsolatedV1(chrome, debuggee, expression, budgetMs, assertOperation, state, worldName) {
 	if (state.contextId === undefined) state.contextId = await createIsolatedContextV1(chrome, debuggee, worldName, assertOperation);
 	let evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", {
 		expression, contextId: state.contextId, returnByValue: true, awaitPromise: false, userGesture: false,
 	}), budgetMs);
-	if (evaluated.ok && evaluated.value?.exceptionDetails) {
+	if (isIsolatedWorldDestroyedV1(evaluated)) {
 		// Navigation destroyed the isolated world; create a fresh one and retry this read-only probe once.
 		state.contextId = await createIsolatedContextV1(chrome, debuggee, `${worldName}-${Date.now()}`, assertOperation);
 		evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.evaluate", {
@@ -315,9 +330,11 @@ function safeDisplayUrlV1(value) {
 function sensitiveFormFieldV1(field) {
 	const type = typeof field?.type === "string" ? field.type.toLowerCase() : "";
 	if (type === "password" || type === "hidden" || type === "file") return true;
-	const autocomplete = typeof field?.autocomplete === "string" ? field.autocomplete : "";
-	if (/(password|cc-|one[-_ ]?time[-_ ]?code|otp)/iu.test(autocomplete)) return true;
-	return /pass|secret|token|otp|cvv|cvc|auth|api[-_]?key/iu.test(`${field?.name ?? ""} ${field?.id ?? ""}`);
+	const autocomplete = typeof field?.autocomplete === "string" ? field.autocomplete.toLowerCase() : "";
+	if (/(?:^|\s)(?:cc-|one[-_ ]?time[-_ ]?code|otp|current-password|new-password)/iu.test(autocomplete)) return true;
+	const identity = `${field?.name ?? ""} ${field?.id ?? ""}`;
+	if (/pass|secret|token|otp|cvv|cvc|auth|api[-_]?key|cardnumber|card[-_ ]?(?:number|num|csc|cvc|exp|holder|code)|credit[-_ ]?card|cc[-_](?:number|csc|exp|name|type)|social[-_ ]?security|security[-_ ]?code/iu.test(identity)) return true;
+	return /(?:^|[^a-z])(?:card|pan|ssn|social)(?:[^a-z]|$)/iu.test(identity);
 }
 export function sanitizeExtractDataV1(extract, raw) {
 	let truncated = false;

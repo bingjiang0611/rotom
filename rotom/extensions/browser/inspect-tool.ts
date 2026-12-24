@@ -197,6 +197,7 @@ export function registerBrowserExecuteV1(pi: ExtensionAPI, runtime: BrowserRunti
 			let ok = true;
 			let openedByPipeline = false;
 			let payloadTruncated = false;
+			let batchSeed: { tabId?: number; documentGeneration?: number } | undefined;
 			let tabName = params.tabName === undefined ? undefined : safeTabName(params.tabName);
 			const hasFollowingSteps = params.waitFor !== undefined || (Array.isArray(params.actions) && params.actions.length > 0) || params.extract !== undefined || params.snapshot === true || params.autoClose === true;
 			const runInspect = async (step: string, input: Record<string, unknown>, summarize = false) => {
@@ -225,6 +226,9 @@ export function registerBrowserExecuteV1(pi: ExtensionAPI, runtime: BrowserRunti
 						? { operation: "open", tabName, url: params.url, ...(params.open === true ? { placement: "background-tab" } : {}) }
 						: { operation: "navigate", tabName, ...(hasUrl ? { url: params.url } : { history: params.navigate }) };
 					const navigated = await runInspect(shouldOpen ? "open" : "navigate", input, hasFollowingSteps);
+					const navigationDetails = navigated.result.details as Record<string, unknown> | undefined;
+					if (typeof navigationDetails?.tabId === "number" || typeof navigationDetails?.documentGeneration === "number")
+						batchSeed = { ...(typeof navigationDetails.tabId === "number" ? { tabId: navigationDetails.tabId } : {}), ...(typeof navigationDetails.documentGeneration === "number" ? { documentGeneration: navigationDetails.documentGeneration } : {}) };
 					if (shouldOpen && navigated.stopReason === undefined) openedByPipeline = true;
 				}
 				if (ok && params.waitFor !== undefined) {
@@ -236,7 +240,7 @@ export function registerBrowserExecuteV1(pi: ExtensionAPI, runtime: BrowserRunti
 				}
 				if (ok && Array.isArray(params.actions) && params.actions.length > 0) {
 					const batch = parseBatchActionsV1({ operation: "execute", ...(tabName === undefined ? {} : { tabName }), actions: params.actions });
-					const result = await executeInteractionBatchV1(pi, runtime, `${toolCallId}:actions`, { tabName: batch?.tabName, steps: batch?.steps ?? [], signal, ctx });
+					const result = await executeInteractionBatchV1(pi, runtime, `${toolCallId}:actions`, { tabName: batch?.tabName, steps: batch?.steps ?? [], ...(batchSeed === undefined ? {} : { previous: batchSeed }), signal, ctx });
 					const details = result.details as Record<string, unknown>;
 					const completed = details?.completed === true && details?.stopReason === undefined;
 					steps.push({ step: "actions", ok: completed, result: details });

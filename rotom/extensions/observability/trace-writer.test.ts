@@ -24,7 +24,7 @@ test("trace write failures stay passive and surface through /trace", async (t) =
 	};
 	await harness.emit("session_start", { type: "session_start", reason: "startup" }, ctx);
 	await harness.commands.get("trace").handler("", ctx);
-	assert.match(notices.at(-1) ?? "", /dropped=1 healthy=false/u);
+	assert.match(notices.at(-1) ?? "", /trace-writer-open-failed/u);
 	await harness.emit("agent_start", { type: "agent_start" }, ctx);
 	await harness.emit("session_shutdown", { type: "session_shutdown", reason: "quit" }, ctx);
 });
@@ -51,7 +51,7 @@ test("trace paths reject directory and file symlinks without touching their targ
 	};
 	await directoryHarness.emit("session_start", { type: "session_start", reason: "startup" }, directoryCtx);
 	await directoryHarness.commands.get("trace").handler("", directoryCtx);
-	assert.match(notices.at(-1) ?? "", /healthy=false/u);
+	assert.match(notices.at(-1) ?? "", /trace-writer-open-failed/u);
 	assert.deepEqual(existsSync(join(externalDirectory, "directory-session.trace.jsonl")), false);
 
 	rmSync(join(sessionDirectory, "observability"));

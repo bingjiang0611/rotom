@@ -18,9 +18,18 @@ export function networkBodyEntryOriginV1(url, allowedOrigins) {
 	let parsed;
 	try { parsed = new URL(url); } catch { return { ok: false, policy: true, origin: "" }; }
 	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return { ok: false, policy: true, origin: parsed.origin };
-	if (allowedOrigins === undefined) return { ok: true, origin: parsed.origin };
+	if (allowedOrigins === undefined) return { ok: false, policy: false, origin: parsed.origin };
 	if (!Array.isArray(allowedOrigins) || allowedOrigins.length > 64 || allowedOrigins.some((origin) => typeof origin !== "string" || origin.length > 256)) throw new Error("devtools allowedOrigins invalid");
 	return allowedOrigins.includes(parsed.origin) ? { ok: true, origin: parsed.origin } : { ok: false, policy: false, origin: parsed.origin };
+}
+
+/** Post-redirect body: first-hop and final response URLs must both pass; unknown final fails closed. */
+export function networkBodyEntryOriginsV1(entry, allowedOrigins) {
+	const initialUrl = typeof entry?.initialUrl === "string" ? entry.initialUrl : entry?.url;
+	const responseUrl = typeof entry?.responseUrl === "string" ? entry.responseUrl : undefined;
+	if (typeof initialUrl !== "string" || typeof responseUrl !== "string") return { ok: false, policy: true, origin: "" };
+	const initial = networkBodyEntryOriginV1(initialUrl, allowedOrigins);
+	return initial.ok ? networkBodyEntryOriginV1(responseUrl, allowedOrigins) : initial;
 }
 
 export async function handleDevtoolsOperationV1(state, payload, assertOperation) {
@@ -205,7 +214,7 @@ export async function handleDevtoolsOperationV1(state, payload, assertOperation)
 		const capture = networkCapture.read(item.tabId, { limit: 200 });
 		const entry = capture.entries.find((candidate) => candidate.requestId === requestId);
 		if (entry === undefined) throw new Error("network body unavailable: 只能读取启用 network_body 之后发出的请求，先从 network 取新的 requestId");
-		const entryOrigin = networkBodyEntryOriginV1(entry.url, payload.allowedOrigins);
+		const entryOrigin = networkBodyEntryOriginsV1(entry, payload.allowedOrigins);
 		if (!entryOrigin.ok) {
 			if (entryOrigin.policy) throw new Error(`network body url policy rejected: ${entryOrigin.origin || "(unknown)"}`);
 			return { schemaVersion: 1, kind: "needs-approval", tabName: name, origin: entryOrigin.origin, capability: "devtools", reason: "origin", message: `当前 lease 未授权读取 ${entryOrigin.origin || "(未知来源)"} 的响应体；需要父 agent 更新 lease 后重试。` };

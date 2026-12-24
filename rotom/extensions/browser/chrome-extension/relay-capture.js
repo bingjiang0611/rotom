@@ -113,6 +113,7 @@ export function recordNetworkEvent(tabId, method, params) {
 	if (method === "Network.responseReceived") {
 		networkCapture.responded(tabId, {
 			requestId: params?.response?.requestId ?? params?.requestId,
+			url: params?.response?.url,
 			status: params?.response?.status,
 			mimeType: params?.response?.mimeType,
 			resourceType: params?.type,

@@ -105,7 +105,14 @@ export function createObservabilityExtensionV1() {
 			// Recorder construction queues the first span; flushing here surfaces a writer
 			// open error at start instead of leaving a silently dead trace for the session.
 			await writer.flush();
-			if (!writer.healthy) { noteUnavailable(ctx, "trace-writer-open-failed"); return; }
+			if (!writer.healthy) {
+				const deadWriter = writer;
+				recorder = undefined;
+				writer = undefined;
+				await deadWriter.close().catch(() => undefined);
+				noteUnavailable(ctx, "trace-writer-open-failed");
+				return;
+			}
 			unavailableReason = "available";
 		});
 		pi.on("before_agent_start", (event, ctx) => recorder?.beforeAgentStart(event, ctx));

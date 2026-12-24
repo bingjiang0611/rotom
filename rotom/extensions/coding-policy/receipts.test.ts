@@ -237,3 +237,18 @@ test("the policy states what the receipt line means", () => {
 		assert.ok(line.startsWith("- "), `receipt rule must stay a flat bullet: ${line}`);
 	}
 });
+test("Grok2 #11 arbitrary bash after an edit does not count as a verification check", () => {
+	const edit: ToolResultFacts = { toolName: "edit", isError: false, details: {} };
+	for (const command of ["echo ok", "ls", "cat file.txt", "sed -i s/a/b/ file.txt", "sleep 1"]) {
+		const receipt = receiptOf(edit, { toolName: "bash", isError: false, input: { command }, details: {} });
+		assert.equal(receipt.checkAfterLastChange, false, command);
+		assert.match(receiptLine(receipt) ?? "", /no check after the last file change/u, command);
+	}
+	for (const command of ["git diff", "git status --short", "npm test", "npm run lint", "npx vitest --run foo.test.mjs", "node --test foo.test.mjs", "eslint src"]) {
+		const receipt = receiptOf(edit, { toolName: "bash", isError: false, input: { command }, details: {} });
+		assert.equal(receipt.checkAfterLastChange, true, command);
+		assert.equal(receiptLine(receipt), undefined, command);
+	}
+	assert.equal(receiptOf(edit, { toolName: "read", isError: false, details: {} }).checkAfterLastChange, true);
+	assert.equal(receiptOf(edit, { toolName: "read", isError: true, details: {} }).checkAfterLastChange, false);
+});
