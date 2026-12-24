@@ -31,8 +31,8 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.21`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
 - Archive: `injaneity-pi-computer-use-0.5.1-rotom.21.tgz` (earlier archives are retained unchanged).
-- SHA256: `2962f836d62394654ce690d7f339be04a4b683d80e5904e49c2494cf895988cd`
-- SHA512 SRI: `sha512-DSlgI8LUhZioQWhchMQ3GD2o4YGfZoW41iP06cCjk3bEbAhGgJcpyGnAuHwhRm84wWoDMKUg/d8YeQv2cSRV1Q==`
+- SHA256: `95b563ca562e01ec32c26fc5fd035abc693fb31dfeacc85618653f82ce6f49fc`
+- SHA512 SRI: `sha512-u2WWA68g/FPyAAWWlW7Hn9Wy8Cv2MIIGYj7infhDo0qZ5aOjCpv8A0vA3rWKYVjpSiNctrr2TNrj8Q/4JDT/kw==`
 
 - `.rotom.21`: TypeScript-only overhaul: bounded session artifact store for outlines/images, lazy trace sessions, restored-epoch and structural outline fingerprint fixes, per-window desktop leases, computed diff verification evidence, loopback Chromium/Electron CDP fast lane, and optional embedded `cua-driver` macOS backend. Native prebuilt bytes remain byte-identical to `.rotom.20`.
 - `.rotom.20`: the permission guide names the helper as System Settings lists it (`pi-computer-use`) and registers one permission kind at a time, so the Screen Recording prompt does not hijack the Accessibility step. `registerPermissions` accepts an optional `kind`; omitted keeps the old both-at-once behavior. macOS helpers rebuilt from this source tree; Windows and Linux stay byte-for-byte from `.rotom.19`.
@@ -66,8 +66,8 @@ The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.21`
 The default product selects **`@narumitw/pi-goal@0.54.4-rotom.14`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
 
 - Archive: `narumitw-pi-goal-0.54.4-rotom.14.tgz`
-- SHA256: `12b7eeebcc3a8d27e982bb6de3889e2b098c17dfa846142616387483cc687da8`
-- SHA512 SRI: `sha512-xHW7qrXLAA2vKGbjpnztJo3pP5SSMujkfT7QGcs8dHhJyYPH4xPCrERrErYo2M4puKIsm1VVazIOIYiIK6rogg==`
+- SHA256: `4cb9de1f0c0a14f9022a4c6c311c3fa3603a3dc32ee99eea7bd96eb276ef4c37`
+- SHA512 SRI: `sha512-OKNye6z2ZUlwq9gxC4X6nm4jmAvEl/vkqC4GEFqmtyGqKHHkdjKUU58539+mWhejr+zcld3ueUrWWJk9LAsEsA==`
 - Upstream: `@narumitw/pi-goal`, License MIT (original notice retained in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - Source baseline: upstream `0.54.4` source tree (22 TS files), absorbing its stable system-prefix caching, budget-stop, transient-wait quiet retry and stable tool schemas. Entry is `./src/index.ts` because upstream's tarball omits the bundler script needed to reproduce `dist/index.ts`; menus lazily load the existing `@narumitw/pi-tui-kit` dependency. The fork adds automatic continuation, deterministic safety guards, a bounded selected-model file-only completion reviewer, session-bound attempts/usage, and read-only handling of unknown external effects. Historical change details and limits are in `packages/rotom-goal/UPSTREAM.md`. Older Goal archives remain maintenance-only and are not selected by the product.
 
@@ -85,8 +85,8 @@ The default product selects **`pi-background@0.4.8-rotom.2`**, maintained in `pa
 The default product selects **`sol-pi@0.1.1-rotom.9`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
 
 - Archive: `sol-pi-0.1.1-rotom.9.tgz`
-- SHA256: `e7552d7e8709c0c49a9a98e5d7e479ff6df3941ffc7d11e2debfa9a367484b91`
-- SHA512 SRI: `sha512-k2Uw4b8vW3UC0/s47CyIANGpI4a/eAf+J5V8Dz/9NuDJCTCeDHwvgH8Pxs5p49JNp63AJUCCO0iIFrxrpSp0Ow==`
+- SHA256: `ab5163f3fd7b723fb239507ea067a948b199cacb59f5627d67b5e7a1c205451a`
+- SHA512 SRI: `sha512-PyJ0zYkExm4B0HuMFUFw9E2mQdDwBopX/1uk689Yk+R5yKqzqy162ROBcV5l4KWIZ79xsKXphQ9L52YVtmSJ3Q==`
 - `.rotom.9`: accepts string/object `then_run`, adds Evidence-Preserving Reducer diagnostics and JSON extraction, and defaults `compactionOffload` to true.
 - `.rotom.8`: raises Reducer `DEFAULT_MAX_OUTPUT_TOKENS` to `8_192` (clamped to `model.maxTokens`) and documents the synchronous foreground `then_run` boundary (no 120s auto-background, no default timeout). `extensions/third-party/sol-pi.ts` now defaults `evidencePreservingReducer` to `false` (`ROTOM_EVIDENCE_REDUCER=1` opts in).
 - `.rotom.7`: three-way merge of upstream SoL-Pi `2b791687..2195680` (upstream `0.1.1`): Pi 1.x/codemode support, in-place Observation Pack / Compaction Offload projection, Action Fusion shell settings, OCC fixes, Pi peer floor `>=0.84.2`. Details in `UPSTREAM.md`.
