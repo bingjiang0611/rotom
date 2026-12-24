@@ -35,30 +35,34 @@ export function parseCatalog(body) {
   if (enterprise !== undefined && (!Array.isArray(enterprise) || enterprise.length > 256)) fail('catalog_invalid');
   const seenKeys = new Set(), seenIds = new Set(), entries = [];
   const add = (raw, scene) => {
-    if (!record(raw)) fail('catalog_invalid');
+    if (!record(raw)) return;
     if (scene === 'assistant' && raw.source !== 'system') return;
     if (scene === 'enterprise' && raw.source !== 'organization') return;
+    // Only the four reviewed models are parsed; every other upstream route is
+    // ignored so additions or changes elsewhere cannot block catalog refresh.
+    const id = scene === 'enterprise' ? ENTERPRISE_MODEL_IDS[raw.display_name] : raw.key;
+    if (!SUPPORTED_MODEL_IDS.includes(id ?? '')) return;
     if (!/^[a-z][a-z0-9_.-]{0,95}$/.test(raw.key ?? '') || !text(raw.display_name) || typeof raw.enable !== 'boolean' || seenKeys.has(raw.key)) fail('catalog_invalid');
     seenKeys.add(raw.key);
-    const id = scene === 'enterprise' ? ENTERPRISE_MODEL_IDS[raw.display_name] : raw.key;
-    if (!id || seenIds.has(id)) return;
+    if (seenIds.has(id)) return;
     seenIds.add(id);
     // Only the four reviewed models are exposed from the enterprise catalog;
     // BYOK/enterprise entries use organization routing keys and formats.
     const format = SUPPORTED_MODEL_FORMATS.includes(raw.format) ? raw.format : 'unsupported';
-    // max_input_tokens is optional: some system entries now advertise capacity
-    // through context_config only. A present value must still be a sane bound
-    // (a corrupt value fails the catalog closed), but an absent one leaves the
-    // reported window unknown and lets inputCapabilities derive the window from
-    // context_config or its default, so one such entry no longer rejects the
-    // whole account catalog. COSY models still require this field at dispatch
-    // (legacy.mjs), which fails only that model, never the catalog.
+    // Upstream reports max_input_tokens 0 when it publishes no flat limit and
+    // carries capacity only in context_config; treat 0 like an absent value.
+    // A present non-zero value must still be a sane bound, so a corrupt value
+    // fails the catalog closed.
     const limit = raw.max_input_tokens;
-    const hasLimit = limit !== undefined && limit !== null;
+    const hasLimit = limit !== undefined && limit !== null && limit !== 0;
     if (hasLimit && (!Number.isSafeInteger(limit) || limit < MIN_CONTEXT_WINDOW || limit > MAX_CONTEXT_WINDOW)) fail('catalog_invalid');
-    const entry = { id, name: raw.display_name, enabled: raw.enable, reviewed: SUPPORTED_MODEL_IDS.includes(id),
+    const reportedContexts = contextSelectors(raw.context_config);
+    // Keep a derived window so organization dispatch metadata still has an
+    // explicit integer bound when the upstream flat field is absent or 0.
+    const reportedContextWindow = hasLimit ? limit : (reportedContexts.length ? Math.max(...reportedContexts) : undefined);
+    const entry = { id, name: raw.display_name, enabled: raw.enable, reviewed: true,
       routeKey: raw.key, source: scene === 'enterprise' ? 'organization' : 'system', format,
-      reportedContextWindow: hasLimit ? limit : undefined, reportedContexts: contextSelectors(raw.context_config),
+      reportedContextWindow, reportedContexts,
       // Claims require the reviewed profile AND the current account declaration.
       reportedImages: raw.is_vl === true, reportedReasoning: raw.is_reasoning === true,
       reportedThinking: thinkingConfig(raw.thinking_config),
@@ -67,7 +71,6 @@ export function parseCatalog(body) {
   };
   for (const raw of assistant ?? []) add(raw, 'assistant');
   for (const raw of enterprise ?? []) add(raw, 'enterprise');
-  if (!entries.length) fail('catalog_empty');
   return Object.freeze(entries);
 }
 

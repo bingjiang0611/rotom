@@ -7,13 +7,13 @@ import { LEGACY_URL } from './legacy.mjs';
 
 const credential = { accessToken: 'fixture-secret', uid: 'fixture-user', org: 'fixture-org', machineId: 'fixture-machine', fingerprint: 'a'.repeat(64) };
 const enterprise = (key, display_name, format, patch = {}) => ({
-  key, display_name, source: 'organization', enable: true, format, max_input_tokens: 800000, is_vl: true, is_reasoning: true,
+  key, display_name, source: 'organization', enable: true, format, max_input_tokens: 0, is_vl: true, is_reasoning: true,
   context_config: { '200K': { token_count: 200000 }, '400K': { token_count: 400000 }, '1M': { token_count: 1000000 } },
   thinking_config: { enabled: { efforts: { low: {}, medium: {}, high: { is_default: true }, xhigh: {}, max: {} } } }, ...patch,
 });
 const four = () => [
   enterprise('mode-d98246c0ef8840b399161f798f5831b1', '旗舰（Ultra）', 'responses'),
-  enterprise('mode-0effee77178043b29c05089b0adb2f83', 'GLM-5.4', 'openai', { max_input_tokens: 1000000, thinking_config: { disabled: {}, enabled: { efforts: { high: { is_default: true }, max: {} } } } }),
+  enterprise('mode-0effee77178043b29c05089b0adb2f83', 'GLM-5.4', 'openai', { thinking_config: { disabled: {}, enabled: { efforts: { high: { is_default: true }, max: {} } } } }),
   enterprise('mode-e0c4e7eb7f6046958a2378b182b22311', 'Kimi-K3.1-Pro', 'kimi-responses-api'),
   enterprise('mode-6eb01c1921684b2ab0f83539ab68ffd6', 'Deepseek-V4.1-Flash-1214', 'openai', { thinking_config: { disabled: {}, enabled: { efforts: { low: {}, high: { is_default: true }, max: {} } } } }),
 ];
@@ -30,11 +30,21 @@ test('enterprise catalog exposes only the four reviewed organization models and 
   assert.deepEqual(list.map(e => e.id), ['ultimate', 'gmodel_latest', 'kmodel_latest', 'dfmodel']);
   assert.deepEqual(list.map(e => e.format), ['responses', 'openai', 'kimi-responses-api', 'openai']);
   assert.ok(list.every(e => e.reviewed && e.source === 'organization' && e.routeKey.startsWith('mode-')));
+  assert.ok(list.every(e => e.reportedContextWindow === 1000000));
   assert.equal(list[0].contextWindow, 272000); assert.equal(list[1].contextWindow, 1000000);
   assert.equal(inputCapabilities(list[0]).images, true); assert.equal(inputCapabilities(list[1]).images, false);
   const metadata = catalogMetadata(list);
   assert.doesNotMatch(JSON.stringify(metadata), /fixture-secret/);
   assert.deepEqual(parseCatalogMetadata(metadata), list);
+});
+
+test('enterprise models missing upstream are omitted and unreviewed entries are ignored', () => {
+  const present = parseCatalog({ byok_enterprise: [
+    { key: 'mode-future', display_name: 'Future-Model', source: 'organization', enable: true, format: 'openai', max_input_tokens: 0 },
+    ...four().slice(0, 1),
+  ] });
+  assert.deepEqual(present.map(e => e.id), ['ultimate']);
+  assert.deepEqual(parseCatalog({ byok_enterprise: [] }), []);
 });
 
 test('organization entries route to the COSY endpoint with mode key, source and format', async () => {

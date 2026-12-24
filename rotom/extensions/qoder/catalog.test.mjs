@@ -34,30 +34,36 @@ test('COSY envelope uses the exact signed path, fresh randomness and no raw acce
 for(const patch of [{uid:''},{accessToken:'bad\nsecret'},{machineId:''},{org:'bad\rorg'}])test('invalid catalog identity fails sanitized',()=>{
   assert.throws(()=>catalogHeaders({...credential,...patch}),/^QoderError: Qoder: catalog_identity_unavailable$/);
 });
-test('catalog uses exact assistant keys and separates reported capabilities from adapter limits',()=>{
+test('catalog keeps only reviewed assistant keys and separates reported capabilities from adapter limits',()=>{
   const list=parseCatalog(body(entry('dfmodel'),entry('user-model',{source:'user'}),entry('future-model'),entry('gmodel_latest',{enable:false})));
-  assert.deepEqual(list.map(e=>e.id),['dfmodel','future-model','gmodel_latest']);assert.equal(list[0].name,'Server Display Name');
+  assert.deepEqual(list.map(e=>e.id),['dfmodel','gmodel_latest']);assert.equal(list[0].name,'Server Display Name');
   assert.equal(list[0].contextWindow,1000000);assert.equal(list[0].reportedContextWindow,1000000);
-  assert.equal(list[0].reportedImages,true);assert.equal(list[1].reviewed,false);assert.equal(list[2].enabled,false);
+  assert.equal(list[0].reportedImages,true);assert.equal(list[1].enabled,false);assert.ok(list.every(e=>e.reviewed));
   assert.throws(()=>parseCatalog({chat:[entry()]}),/catalog_invalid/);
 });
-for(const entries of [[entry(),entry()],[entry('Auto')],[entry('x',{display_name:'bad\u001b[2J'})],[entry('x',{max_input_tokens:Infinity})],[entry('x',{enable:'true'})]])test('malformed/duplicate catalog fails closed',()=>{
+for(const entries of [[entry(),entry()],[entry('gmodel_latest',{display_name:'bad\u001b[2J'})],[entry('gmodel_latest',{max_input_tokens:Infinity})],[entry('gmodel_latest',{enable:'true'})]])test('malformed/duplicate reviewed catalog entries fail closed',()=>{
   assert.throws(()=>parseCatalog(body(...entries)),/catalog_invalid/);
 });
-test('absent max_input_tokens is optional and keeps a conservative window without rejecting the catalog',()=>{
-  // Upstream now advertises capacity for some system entries via context_config
-  // only, omitting max_input_tokens; that must not fail-close the whole catalog.
+test('unreviewed upstream entries are ignored even when malformed',()=>{
+  const list=parseCatalog(body(null,'junk',entry('Auto'),entry('future-model',{display_name:'bad\u001b[2J',enable:'maybe',max_input_tokens:Infinity}),entry('dfmodel')));
+  assert.deepEqual(list.map(e=>e.id),['dfmodel']);
+});
+test('absent or zero max_input_tokens derives capacity from context_config without rejecting the catalog',()=>{
+  // Upstream advertises capacity via context_config only, using an absent field or 0.
   const noLimit={key:'gmodel_latest',display_name:'GLM',source:'system',enable:true,format:'openai',is_vl:true,context_config:{'400K':{token_count:400000},'1M':{token_count:1000000}}};
   const list=parseCatalog(body(noLimit,entry('dfmodel')));
   assert.deepEqual(list.map(e=>e.id),['gmodel_latest','dfmodel']);
-  const km=list[0];assert.equal(km.reportedContextWindow,undefined);
+  const km=list[0];assert.equal(km.reportedContextWindow,1000000);
   // kmodel advertises capacity via context_config without max_input_tokens: derive contextWindow from the largest valid selector.
   assert.equal(km.contextWindow,1000000);assert.deepEqual(km.reportedContexts,[400000,1000000]);
   // When both max_input_tokens and context_config are absent, fall back to DEFAULT_CONTEXT_WINDOW.
-  assert.equal(parseCatalog(body({...noLimit,context_config:undefined}))[0].contextWindow,DEFAULT_CONTEXT_WINDOW);
-  // null is treated as absent; a present but out-of-range/non-integer value still fails closed.
-  assert.equal(parseCatalog(body({...noLimit,max_input_tokens:null}))[0].reportedContextWindow,undefined);
-  for(const bad of [100,0,-1,'1000',1e12])assert.throws(()=>parseCatalog(body({...noLimit,max_input_tokens:bad})),/catalog_invalid/);
+  for(const limit of [undefined,0,null]){
+    const entry=parseCatalog(body({...noLimit,max_input_tokens:limit,context_config:undefined}))[0];
+    assert.equal(entry.reportedContextWindow,undefined);assert.equal(entry.contextWindow,DEFAULT_CONTEXT_WINDOW);
+  }
+  // null and 0 are treated as absent; another present out-of-range/non-integer value still fails closed.
+  for(const limit of [undefined,0,null])assert.equal(parseCatalog(body({...noLimit,max_input_tokens:limit}))[0].reportedContextWindow,1000000);
+  for(const bad of [100,-1,'1000',1e12])assert.throws(()=>parseCatalog(body({...noLimit,max_input_tokens:bad})),/catalog_invalid/);
 });
 test('catalog request is one-shot, bounded, fixed-origin and sanitized',async()=>{
   let calls=0;
@@ -98,7 +104,7 @@ test('dynamic catalog publication preserves conservative capabilities and hides 
   await f.provider.refreshModels(context());
   assert.deepEqual(f.provider.getModels().map(m=>m.id),['gmodel_latest','dfmodel']);
   const m=f.provider.getModels()[1];assert.equal(m.reasoning,true);assert.equal(m.thinkingLevelMap.off,null);assert.equal(m.thinkingLevelMap.medium,'enabled');assert.deepEqual(m.input,['text']);assert.equal(m.maxTokens,0);assert.equal(m.contextWindow,1000000);
-  assert.equal(f.provider.getCatalogStatus().length,5);
+  assert.equal(f.provider.getCatalogStatus().length,3);
   await f.provider.refreshModels(context());assert.equal(f.calls(),1);
   await f.provider.refreshModels(context({force:true}));assert.equal(f.calls(),2);
 });
@@ -107,6 +113,14 @@ test('failed/rejected/aborted publication cannot replace prior account catalog',
   await f.provider.refreshModels(context());f.setReply(body(entry('ultimate')));
   await f.provider.refreshModels(context({force:true,publish:async()=>false}));assert.deepEqual(f.provider.getModels().map(m=>m.id),['gmodel_latest']);
   f.setReply({assistant:'invalid'});await assert.rejects(f.provider.refreshModels(context({force:true})),/catalog_invalid/);assert.deepEqual(f.provider.getModels().map(m=>m.id),['gmodel_latest']);
+});
+test('missing reviewed models are omitted and an empty catalog stays valid',async()=>{
+  assert.deepEqual(parseCatalog({assistant:[],byok_enterprise:[]}),[]);
+  const empty=catalogMetadata(parseCatalog({assistant:[]}));assert.deepEqual(parseCatalogMetadata(empty),[]);
+  const f=await fixture();
+  f.setReply({assistant:[],byok_enterprise:[{key:'mode-future',display_name:'Future-Model',source:'organization',enable:true,format:'openai',max_input_tokens:0}]});
+  await f.provider.refreshModels(context());
+  assert.deepEqual(f.provider.getModels(),[]);
 });
 test('named stream requires fresh discovery and rejects changed account before model dispatch',async()=>{
   const f=await fixture();const model={...MODELS[0]};
