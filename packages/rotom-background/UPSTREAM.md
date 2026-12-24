@@ -4,7 +4,7 @@
 - Repository: <https://github.com/pringled/pi-extensions> (`packages/pi-background`), gitHead `822e576a6e00e9dcae9bb17899c007d2acf7139c`
 - Baseline: npm `0.4.8`, tarball integrity `sha512-K89z3LBYy6wyYX56dwDeyF3iit+O/CEOg9Dr9FJQiJpVsm6P1DWDG1tgLOGQ2UVox9f7ftb13SaAsFhhzaa1hA==`.
 - License: MIT, Copyright (c) 2026 Thomas van Dongen; original notice retained in `LICENSE`.
-- Maintained version: `0.4.8-rotom.2`, a private component of [rotom](https://github.com/bingjiang0611/rotom), not an upstream or npm release.
+- Maintained version: `0.4.8-rotom.5`, a private component of [rotom](https://github.com/bingjiang0611/rotom), not an upstream or npm release.
 
 ## What it does
 
@@ -37,7 +37,11 @@ Everything except the changes below: Pi's own bash definition is wrapped per cal
 
 ### `.rotom.4`
 
-- **The Herdr label reporter is removed.** `extensions/herdr.ts` and its wiring are gone, so Background writes no pane metadata at all. What a pane shows while a job runs is now decided entirely by Herdr's own agent-detection manifests, where a local rule can match the visible `⏵ job85 …` rows. That takes the component out of Herdr's presentation, but Herdr then only sees jobs it can see on screen: a hidden or scrolled-away row no longer shows up, and the sidebar loses the job id, count and elapsed time the label carried.
+- **The Herdr label reporter is removed.** `extensions/herdr.ts` and its wiring are gone, so Background writes no pane metadata at all. What a pane shows while a job runs is now decided entirely by Herdr's own agent-detection manifests, where a local rule can match the visible `⏵ job85 …` rows. That takes the component out of Herdr's presentation, but Herdr then only sees jobs it can see on screen: a hidden or scrolled-away row no longer shows up, and the sidebar loses the job id, count or elapsed time the label carried.
+
+### `.rotom.5`
+
+- **Running jobs named by a task step leave the jobs row.** The component publishes running jobs on `Symbol.for("pi-background.running")` (`list`, `subscribe`, `open`, `nudge`). The task list reads that and, when it is already showing a job under the step that names it, publishes the id on `Symbol.for("pi-tasklist.claimedJobs")`. The jobs row omits claimed ids so the same job is not painted twice. A job the task list is not showing stays on the jobs row.
 
 ## Verification
 

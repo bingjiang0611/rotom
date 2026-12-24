@@ -1,6 +1,29 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type KeyId, truncateToWidth, type TuiMouseEvent, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { duration, elapsed, type Job, MAX_SHOWN_JOBS, SILENT_AFTER_MS, shownCommand } from "./jobs.ts";
+import { duration, type Job, MAX_SHOWN_JOBS, SILENT_AFTER_MS, shownCommand } from "./jobs.ts";
+
+export const CLAIMED_JOBS = Symbol.for("pi-tasklist.claimedJobs");
+
+/** The same parts the task list paints under a step that names this job. */
+export function jobParts(job: Job, jobsLine: string, now = Date.now()) {
+	const silent = now - (job.lastOutput ?? job.started);
+	const detail = silent >= SILENT_AFTER_MS
+		? ` · no output for ${duration(silent)}`
+		: jobsLine === "full" && job.lastLine ? ` · ${job.lastLine}` : "";
+	return {
+		id: job.id,
+		command: shownCommand(job.command),
+		elapsed: duration((job.ended ?? now) - job.started),
+		detail,
+	};
+}
+
+function claimedJobIds(): Set<string> {
+	const read = (globalThis as Record<symbol, unknown>)[CLAIMED_JOBS];
+	if (typeof read !== "function") return new Set();
+	const ids = read();
+	return ids instanceof Set ? ids : new Set();
+}
 
 /** State shared by the jobs line and the job viewer. */
 export interface JobsUi {
@@ -64,15 +87,15 @@ export const jobsWidget = ({ ui, running, jobsLine, moveKey, hinted, showJob }: 
 				rowTargets = [];
 				return [];
 			}
-			const live = running().filter((job) => job !== ui.viewing);
+			const claimed = claimedJobIds();
+			const live = running().filter((job) => job !== ui.viewing && !claimed.has(job.id));
 			const silentFor = (job: Job) => Date.now() - (job.lastOutput ?? job.started);
 			let lines: string[];
 			if (live.length <= MAX_SHOWN_JOBS) {
 				rowTargets = live.map((job) => job.id);
 				lines = live.map((job) => {
-					const silent = silentFor(job);
-					const detail = silent >= SILENT_AFTER_MS ? ` · no output for ${duration(silent)}` : jobsLine() === "full" && job.lastLine ? ` · ${job.lastLine}` : "";
-					const text = theme.fg("accent", "⏵ ") + theme.fg("toolTitle", `${job.id} ${shownCommand(job.command)}`) + theme.fg("dim", ` · ${elapsed(job)}${detail}`);
+					const parts = jobParts(job, jobsLine());
+					const text = theme.fg("accent", "⏵ ") + theme.fg("toolTitle", `${parts.id} ${parts.command}`) + theme.fg("dim", ` · ${parts.elapsed}${parts.detail}`);
 					return truncateToWidth(text, width);
 				});
 			} else {

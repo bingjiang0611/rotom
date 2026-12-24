@@ -2,6 +2,7 @@ import { parseArgs, type ExtensionAPI, type ExtensionContext } from "@earendil-w
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { copy } from "./copy.ts";
+import { attachJobs, CLAIMED_JOBS, readRunningApi, readRunningJobs } from "./link.ts";
 import { applyUpdates, isOpen, MAX_STEPS, MAX_TITLE_LENGTH, parseSteps, parseUpdates, readSteps, statuses, TASKLIST_TOOL, tasklistEnabled, type Step } from "./model.ts";
 import { listWidget, stepLine, taskCard, taskCardMargin } from "./ui.ts";
 
@@ -33,9 +34,30 @@ export default function tasklist(pi: ExtensionAPI): void {
 	let cardOpen = false;
 	let registered = false;
 	let redraw = () => {};
-	const display = { mode: "expanded" as "expanded" | "collapsed" };
+	let claimed = new Set<string>();
+	const claimJobs = (ids: ReadonlySet<string>) => {
+		if (ids.size === claimed.size && [...ids].every(id => claimed.has(id))) return;
+		claimed = new Set(ids);
+		queueMicrotask(() => readRunningApi()?.nudge?.());
+	};
+	(globalThis as Record<symbol, unknown>)[CLAIMED_JOBS] = () => claimed;
+	const display = {
+		mode: "expanded" as "expanded" | "collapsed",
+		claim: claimJobs,
+		openJob: (id: string) => { readRunningApi()?.open?.(id); },
+	};
 	const available = () => pi.getActiveTools().includes(TASKLIST_TOOL);
-	const view = () => ({ steps, paused: !running && steps.some(step => step.status === "in_progress") });
+	const view = () => {
+		const attached = attachJobs(steps, readRunningJobs());
+		const live = new Set<number>();
+		for (const index of attached.keys()) if (steps[index]?.status === "in_progress") live.add(index);
+		return {
+			steps,
+			paused: !running && steps.some((step, index) => step.status === "in_progress" && !live.has(index)),
+			live,
+			attached,
+		};
+	};
 	const refresh = () => redraw();
 	const openCard = async (ctx: ExtensionContext) => {
 		if (ctx.mode !== "tui" || !ctx.hasUI || !available() || cardOpen) return;
@@ -118,8 +140,10 @@ export default function tasklist(pi: ExtensionAPI): void {
 		if (ctx.hasUI && available()) {
 			ctx.ui.setWidget("tasklist", (tui, theme) => {
 				redraw = () => tui.requestRender();
-				return listWidget(theme, () => !cardOpen && available() && steps.length && (showCompleted || steps.some(isOpen)) ? view() : undefined,
+				const stop = readRunningApi()?.subscribe?.(() => redraw()) ?? (() => {});
+				const widget = listWidget(theme, () => !cardOpen && available() && steps.length && (showCompleted || steps.some(isOpen)) ? view() : undefined,
 					() => { void openCard(ctx).catch(() => ctx.ui.notify(copy.cardError, "error")); }, display);
+				return Object.assign(widget, { dispose() { stop(); widget.dispose?.(); } });
 			});
 		}
 		restore(ctx);

@@ -9,7 +9,7 @@ export const VERIFIED_THIRD_PARTY_PACKAGES = {
 	"pi-subagents": { version: "0.52.1-rotom.17", integrity: "sha512-Y05pQVhxPk9aA3fhKBqI8Fp+zABwiArSd4WGMB2eYAxE4TmcAmtlWlBkDfjwiCB4cjbRhnm3RhTU4kL87HDOfA==", archive: "vendor/pi-subagents-0.52.1-rotom.17.tgz" },
 	"@narumitw/pi-goal": { version: "0.54.4-rotom.14", integrity: "sha512-OKNye6z2ZUlwq9gxC4X6nm4jmAvEl/vkqC4GEFqmtyGqKHHkdjKUU58539+mWhejr+zcld3ueUrWWJk9LAsEsA==", archive: "vendor/narumitw-pi-goal-0.54.4-rotom.14.tgz" },
 	"pi-context-view": { version: "0.8.3", integrity: "sha512-gkeblBXXwz0uxhCSWa4RrMU64E3TYHr8vSyM10wcIkOAKaL8zoO6ob4bE9s+KjFfNVZ7WcPClSDnOOo2BjyhUw==" },
-	"pi-background": { version: "0.4.8-rotom.4", integrity: "sha512-OXrBuETp2cf56Dpphe8Zjb/f+bpGWScUFzDkz2iiyhpRCaCQbxQTl1Hd57jg7/AhEqMNRVTrRy+0hBIkly7swg==", archive: "vendor/pi-background-0.4.8-rotom.4.tgz" },
+	"pi-background": { version: "0.4.8-rotom.5", integrity: "sha512-1FjLvFK0WTd5r9aZ/xQCjQUhO2p9Kj5zXn6HK1EXNgvikBBPW/DI+EYIOMjq+YB6s9RQqml5M45xzEBs2Ioz4w==", archive: "vendor/pi-background-0.4.8-rotom.5.tgz" },
 	"sol-pi": { version: "0.1.1-rotom.9", integrity: "sha512-PyJ0zYkExm4B0HuMFUFw9E2mQdDwBopX/1uk689Yk+R5yKqzqy162ROBcV5l4KWIZ79xsKXphQ9L52YVtmSJ3Q==", archive: "vendor/sol-pi-0.1.1-rotom.9.tgz" },
 };
 
