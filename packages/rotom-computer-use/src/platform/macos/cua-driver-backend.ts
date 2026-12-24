@@ -1,262 +1,86 @@
 /**
- * Pluggable macOS backend adapter for an embedded `cua-driver` server.
+ * Pluggable macOS backend adapter for a private `cua-driver` daemon.
  *
- * The existing Swift helper stays the default and the only backend with live
- * L1/L2 evidence on this host. `cua-driver` is an optional, host-detected
- * alternative selected by `PI_COMPUTER_USE_BACKEND=auto|cua-driver|helper`:
+ * The Swift helper stays the default (`PI_COMPUTER_USE_BACKEND=helper`).
+ * `cua-driver` is opt-in via `PI_COMPUTER_USE_BACKEND=cua-driver` or `auto`.
  *
- *   - `helper` (default fallback when the binary is absent) keeps the Swift helper.
- *   - `cua-driver` requires the binary and fails loudly if it is missing.
- *   - `auto` probes PATH/override and falls back to the helper when absent, so
- *     machines without `cua-driver` behave exactly as before.
- *
- * Wire protocol: newline-delimited JSON over stdio against
- * `cua-driver serve --embedded --no-permissions-gate --no-overlay`.
- * Requests are `{ id, method, params }`; responses are `{ id, result }` or
- * `{ id, error: { code?, message } }`.
- *
- * Delivery is two-tier: background first, then one transient foreground fallback
- * with frontmost-app and clipboard snapshot/restore when a non-AX Electron window
- * drops background input. Nothing here claims live macOS verification; the
- * lifecycle, discovery, fallback and restore behavior is covered by L1 tests.
+ * Wire protocol: newline-delimited JSON over a per-client private Unix socket
+ * against `cua-driver serve --no-overlay --no-permissions-gate --socket <path>`.
+ * Requests are `{"method":"call","name":"<tool>","args":{...}}`; responses are
+ * `{"ok":true,"result":{"content":[...],"structuredContent":{...}}}` or
+ * `{"ok":false,"error":"...","exit_code":N}`. Tool-level failures arrive as
+ * `result.isError === true` with `structuredContent.code`.
  */
-import { access, constants as fsConstants } from "node:fs/promises";
-import { CuaDriverEmbeddedClient, type CuaDriverRequestOptions } from "./cua-driver-client.ts";
-import path from "node:path";
-import { toBoolean, toFiniteNumber, toOptionalString } from "../coerce.ts";
+import {
+	CuaDriverClient,
+	CuaDriverRpcError,
+	type CuaDriverRequestOptions,
+} from "./cua-driver-client.ts";
+import { createActPerformer, createToolRunner } from "./cua-driver-actions.ts";
+import {
+	CUA_DRIVER_BINARY_ENV,
+	CUA_DRIVER_EMBEDDED_ENV,
+	CUA_DRIVER_ENV,
+	buildRawOutlineNodes,
+	deliverWithTwoTierFallback,
+	imageFromResult,
+	isRecord,
+	normalizeDeliveryMode,
+	parseApps,
+	parsePidFromRootRef,
+	parseRoots,
+	parseWindowIdFromRootRef,
+	type CuaApp,
+	type CuaWindow,
+	type ForegroundSnapshot,
+	type LookMeta,
+} from "./cua-driver-protocol.ts";
 import { parseLookResponse, type LookResponse } from "../../outline.ts";
+import { toFiniteNumber, toOptionalString } from "../coerce.ts";
 import type {
-	ComputerUsePlatformBackend,
 	HelperActResult,
 	PlatformActRequest,
 	PlatformApp,
+	PlatformAppLaunchResult,
 	PlatformClipboardSnapshot,
+	PlatformFocusWindowResult,
 	PlatformFrontmostResult,
 	PlatformObserveRequest,
 	PlatformRoot,
 	PlatformRootQuery,
+	PlatformTarget,
 } from "../types.ts";
 
 export {
-	CUA_DRIVER_SERVE_ARGS,
+	CUA_DRIVER_SERVE_BASE_ARGS,
+	CuaDriverClient,
 	CuaDriverEmbeddedClient,
 	CuaDriverRpcError,
+	CuaDriverToolError,
+	cuaDriverServeArgs,
 	type CuaDriverChildLike,
 	type CuaDriverClientOptions,
 	type CuaDriverRequestOptions,
+	type CuaDriverSpawnOptions,
+	type CuaDriverToolResult,
 } from "./cua-driver-client.ts";
 
-export const CUA_DRIVER_ENV = "PI_COMPUTER_USE_BACKEND";
-export const CUA_DRIVER_BINARY_ENV = "PI_COMPUTER_USE_CUA_DRIVER";
-
-export type MacosBackendKind = "auto" | "cua-driver" | "helper";
-
-export function requestedMacosBackend(env: NodeJS.ProcessEnv = process.env): MacosBackendKind {
-	const value = (env[CUA_DRIVER_ENV] ?? "helper").trim().toLowerCase();
-	if (value === "cua-driver" || value === "cua_driver" || value === "cuadriver") return "cua-driver";
-	if (value === "auto") return "auto";
-	return "helper";
-}
-
-export type ExecutableProbe = (candidate: string) => Promise<boolean>;
-
-async function defaultExecutableProbe(candidate: string): Promise<boolean> {
-	try {
-		await access(candidate, fsConstants.X_OK);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/** Locate the `cua-driver` binary via explicit override or PATH. Read-only. */
-export async function findCuaDriverBinary(
-	env: NodeJS.ProcessEnv = process.env,
-	isExecutable: ExecutableProbe = defaultExecutableProbe,
-): Promise<string | undefined> {
-	const override = env[CUA_DRIVER_BINARY_ENV]?.trim();
-	if (override) {
-		const resolved = path.resolve(override);
-		return (await isExecutable(resolved)) ? resolved : undefined;
-	}
-	const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
-	for (const dir of dirs) {
-		const candidate = path.join(dir, "cua-driver");
-		if (await isExecutable(candidate)) return candidate;
-	}
-	return undefined;
-}
-
-export interface MacosBackendSelection {
-	kind: "helper" | "cua-driver";
-	binaryPath?: string;
-	reason: "configured_helper" | "configured_cua_driver" | "auto_detected" | "auto_helper_fallback" | "cua_driver_missing";
-}
-
-/**
- * Resolve which macOS backend this process should use.
- *
- * `cua-driver` configured but missing is a clear error from the selector's
- * caller; `auto` falls back to the helper without breaking machines that do not
- * have the binary installed.
- */
-export async function selectMacosBackendKind(
-	env: NodeJS.ProcessEnv = process.env,
-	isExecutable: ExecutableProbe = defaultExecutableProbe,
-): Promise<MacosBackendSelection> {
-	const requested = requestedMacosBackend(env);
-	if (requested === "helper") return { kind: "helper", reason: "configured_helper" };
-	const binaryPath = await findCuaDriverBinary(env, isExecutable);
-	if (requested === "cua-driver") {
-		if (!binaryPath) {
-			throw new Error(
-				"PI_COMPUTER_USE_BACKEND=cua-driver was explicitly requested, but no cua-driver executable was found. Set PI_COMPUTER_USE_CUA_DRIVER or add cua-driver to PATH.",
-			);
-		}
-		return { kind: "cua-driver", binaryPath, reason: "configured_cua_driver" };
-	}
-	if (binaryPath) return { kind: "cua-driver", binaryPath, reason: "auto_detected" };
-	return { kind: "helper", reason: "auto_helper_fallback" };
-}
-
-export interface ForegroundSnapshot {
-	frontmost?: PlatformFrontmostResult;
-	clipboard?: PlatformClipboardSnapshot;
-}
-
-/**
- * Two-tier delivery decision.
- *
- * Only an explicit "background not delivered / foreground required" signal
- * escalates. A legitimate AX refusal or a failed user postcondition must never
- * silently move the user's cursor.
- */
-export function backgroundNeedsForeground(result: HelperActResult | undefined, error: unknown): boolean {
-	if (error) {
-		const code = (error as { code?: unknown })?.code;
-		const message = error instanceof Error ? error.message : String(error);
-		return code === "foreground_required"
-			|| code === "background_ineffective"
-			|| /foreground.required|background.*(dropped|ineffective|not delivered)|event.*not delivered/i.test(message);
-	}
-	if (!result) return false;
-	const code = result.error?.code;
-	if (code === "foreground_required" || code === "background_ineffective") return true;
-	const evidence = result.evidence as Record<string, unknown> | undefined;
-	return evidence?.backgroundDelivery === "dropped"
-		|| evidence?.backgroundIneffective === true
-		|| evidence?.foregroundRequired === true;
-}
-
-export interface TwoTierDeliveryDeps {
-	act: (request: PlatformActRequest) => Promise<HelperActResult>;
-	snapshot?: () => Promise<ForegroundSnapshot>;
-	restore?: (snapshot: ForegroundSnapshot) => Promise<void>;
-}
-
-export interface TwoTierDeliveryResult {
-	result: HelperActResult;
-	escalatedToForeground: boolean;
-	restored?: boolean;
-	restoreError?: string;
-}
-
-export async function deliverWithTwoTierFallback(request: PlatformActRequest, deps: TwoTierDeliveryDeps): Promise<TwoTierDeliveryResult> {
-	const tiered = (mode: "background" | "foreground", extra: Record<string, unknown> = {}): PlatformActRequest => ({
-		...request,
-		params: { ...(request.params as Record<string, unknown>), delivery_mode: mode, ...extra },
-	} as unknown as PlatformActRequest);
-	const canEscalate = request.policy === "default";
-	let first: HelperActResult | undefined;
-	let firstError: unknown;
-	try {
-		first = await deps.act(tiered("background"));
-	} catch (error) {
-		firstError = error;
-	}
-	if (!backgroundNeedsForeground(first, firstError) || !canEscalate) {
-		if (firstError) throw firstError;
-		return { result: first!, escalatedToForeground: false };
-	}
-	let snapshot: ForegroundSnapshot | undefined;
-	try {
-		snapshot = await deps.snapshot?.();
-	} catch {
-		snapshot = undefined;
-	}
-	let foreground: HelperActResult;
-	try {
-		foreground = await deps.act(tiered("foreground", { backgroundAttempt: firstError ? (firstError as Error).message : first?.outcome ?? "unknown" }));
-	} catch (error) {
-		if (snapshot && deps.restore) {
-			try { await deps.restore(snapshot); } catch { /* best effort restore after failure */ }
-		}
-		throw error;
-	}
-	const merged: HelperActResult = {
-		...foreground,
-		performed: { ...foreground.performed, delivery: foreground.performed?.delivery ?? "hid" },
-		evidence: { ...(foreground.evidence ?? {}), twoTier: { backgroundAttempt: firstError ? "error" : first?.outcome ?? "unknown", escalatedToForeground: true } },
-	};
-	let restored: boolean | undefined;
-	let restoreError: string | undefined;
-	if (snapshot && deps.restore) {
-		try {
-			await deps.restore(snapshot);
-			restored = true;
-		} catch (error) {
-			restored = false;
-			restoreError = error instanceof Error ? error.message : String(error);
-		}
-	}
-	return { result: merged, escalatedToForeground: true, restored, restoreError };
-}
-
-function parseApps(result: unknown): PlatformApp[] {
-	const array = Array.isArray(result) ? result : (result as any)?.apps;
-	if (!Array.isArray(array)) return [];
-	return array.map((raw: any) => {
-		const pid = Math.trunc(toFiniteNumber(raw?.pid, NaN));
-		if (!Number.isFinite(pid) || pid <= 0) return undefined;
-		return {
-			appName: toOptionalString(raw?.appName) ?? "Unknown App",
-			bundleId: toOptionalString(raw?.bundleId),
-			pid,
-			isFrontmost: toBoolean(raw?.isFrontmost),
-		} as PlatformApp;
-	}).filter((item): item is PlatformApp => Boolean(item));
-}
-
-function parseRoots(result: unknown): PlatformRoot[] {
-	const array = Array.isArray(result) ? result : (result as any)?.roots;
-	if (!Array.isArray(array)) return [];
-	return array.map((raw: any) => ({
-		kind: ["window", "menu", "sheet", "popover", "dialog"].includes(raw?.kind) ? raw.kind : "window",
-		rootRef: toOptionalString(raw?.rootRef ?? raw?.windowRef),
-		windowRef: toOptionalString(raw?.windowRef ?? raw?.rootRef),
-		windowId: Number.isFinite(raw?.windowId) ? Math.trunc(raw.windowId) : undefined,
-		pid: Number.isFinite(raw?.pid) ? Math.trunc(raw.pid) : undefined,
-		appName: toOptionalString(raw?.appName),
-		bundleId: toOptionalString(raw?.bundleId),
-		title: toOptionalString(raw?.title) ?? "",
-		role: toOptionalString(raw?.role),
-		subrole: toOptionalString(raw?.subrole),
-		framePoints: {
-			x: toFiniteNumber(raw?.framePoints?.x, 0),
-			y: toFiniteNumber(raw?.framePoints?.y, 0),
-			w: Math.max(1, toFiniteNumber(raw?.framePoints?.w, 1)),
-			h: Math.max(1, toFiniteNumber(raw?.framePoints?.h, 1)),
-		},
-		scaleFactor: Math.max(1, toFiniteNumber(raw?.scaleFactor, 1)),
-		zOrder: Math.trunc(toFiniteNumber(raw?.zOrder, 0)),
-		isMinimized: toBoolean(raw?.isMinimized),
-		isOnscreen: toBoolean(raw?.isOnscreen),
-		isMain: toBoolean(raw?.isMain),
-		isFocused: toBoolean(raw?.isFocused),
-		isModal: toBoolean(raw?.isModal),
-		metadata: typeof raw?.metadata === "object" && raw.metadata !== null ? raw.metadata : {},
-	}));
-}
+export {
+	CUA_DRIVER_BINARY_ENV,
+	CUA_DRIVER_EMBEDDED_ENV,
+	CUA_DRIVER_ENV,
+	backgroundNeedsForeground,
+	deliverWithTwoTierFallback,
+	findCuaDriverBinary,
+	requestedMacosBackend,
+	selectMacosBackendKind,
+	type ExecutableProbe,
+	type ForegroundSnapshot,
+	type MacosBackendKind,
+	type MacosBackendSelection,
+	type TwoTierDeliveryDeps,
+	type TwoTierDeliveryResult,
+} from "./cua-driver-protocol.ts";
 
 /** Optional high-level backend surface implemented over a running RPC client. */
 export interface CuaDriverBackend {
@@ -265,102 +89,231 @@ export interface CuaDriverBackend {
 	listApps(signal?: AbortSignal): Promise<PlatformApp[]>;
 	listRoots(query: PlatformRootQuery, signal?: AbortSignal): Promise<PlatformRoot[]>;
 	getFrontmost(signal?: AbortSignal): Promise<PlatformFrontmostResult>;
+	restoreFrontmost(frontmost: PlatformFrontmostResult, signal?: AbortSignal): Promise<void>;
+	focusWindow(target: PlatformTarget, signal?: AbortSignal): Promise<PlatformFocusWindowResult>;
 	observe(request: PlatformObserveRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<LookResponse>;
 	act(request: PlatformActRequest, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<HelperActResult>;
 	actBatch(requests: PlatformActRequest[], options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<HelperActResult>;
+	clipboardSnapshot(signal?: AbortSignal): Promise<PlatformClipboardSnapshot>;
+	clipboardRestore(snapshot: PlatformClipboardSnapshot, signal?: AbortSignal): Promise<void>;
+	launchApp(request: { bundleId?: string; name?: string; urls?: string[]; createsNewApplicationInstance?: boolean }, signal?: AbortSignal): Promise<PlatformAppLaunchResult>;
 }
 
-export function createCuaDriverBackend(client: CuaDriverEmbeddedClient): CuaDriverBackend {
-	const requestDelivery = async (request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> => {
-		const params = request.params as Record<string, unknown>;
-		const deliveryMode = typeof params.delivery_mode === "string"
-			? params.delivery_mode
-			: typeof (request as unknown as { delivery_mode?: unknown }).delivery_mode === "string"
-				? String((request as unknown as { delivery_mode: string }).delivery_mode)
-				: "background";
-		return await client.request<HelperActResult>("act", { ...request, delivery_mode: deliveryMode }, options);
+export function createCuaDriverBackend(client: CuaDriverClient): CuaDriverBackend {
+	const looks = new Map<string, LookMeta>();
+	const clipboardTexts = new WeakMap<PlatformClipboardSnapshot, string>();
+	const rememberLook = (look: LookResponse, pid: number | undefined, windowId: number | undefined): void => {
+		if (!look.parsedOutline) return;
+		looks.delete(look.lookId);
+		looks.set(look.lookId, { pid, windowId, outline: look.parsedOutline });
+		while (looks.size > 16) {
+			const oldest = looks.keys().next().value;
+			if (typeof oldest !== "string") break;
+			looks.delete(oldest);
+		}
+	};
+	const resolveLook = (lookId: string): LookMeta | undefined => looks.get(lookId) ?? [...looks.values()].at(-1);
+	const resolveWireRef = (lookId: string, ref: string): string | undefined => {
+		if (/^s[0-9a-f]{8}:\d+$/.test(ref)) return ref;
+		return resolveLook(lookId)?.outline.refToWireRef.get(ref);
+	};
+	const resolvePidWindow = async (target: PlatformTarget, signal?: AbortSignal): Promise<{ pid?: number; windowId?: number }> => {
+		let pid = target.pid ?? parsePidFromRootRef(target.rootRef);
+		const windowId = target.windowId ?? parseWindowIdFromRootRef(target.rootRef);
+		if (pid === undefined && windowId !== undefined) {
+			const sc = await client.request<{ windows?: CuaWindow[] }>("list_windows", {}, { signal }).catch(() => undefined);
+			const found = sc?.windows?.find((window) => Math.trunc(toFiniteNumber(window.window_id, -1)) === windowId);
+			if (found && Number.isFinite(found.pid)) pid = Math.trunc(found.pid!);
+		}
+		return { pid, windowId };
+	};
+	const clipboardSnapshot = async (signal?: AbortSignal): Promise<PlatformClipboardSnapshot> => {
+		const sc = await client.request<{ text?: string; types?: string[] }>("clipboard_read", { include_text: true }, { signal }).catch((): { text?: string; types?: string[] } => ({}));
+		const text = typeof sc?.text === "string" ? sc.text : undefined;
+		const bytes = text === undefined ? 0 : Buffer.byteLength(text, "utf8");
+		const snapshot: PlatformClipboardSnapshot = {
+			changeCount: 0,
+			totalBytes: bytes,
+			items: text === undefined
+				? []
+				: [{ types: [{ type: "public.utf8-plain-text", dataBase64: Buffer.from(text, "utf8").toString("base64") }] }],
+		};
+		if (text !== undefined) clipboardTexts.set(snapshot, text);
+		return snapshot;
+	};
+	const clipboardRestore = async (snapshot: PlatformClipboardSnapshot, signal?: AbortSignal): Promise<void> => {
+		const text = clipboardTexts.get(snapshot);
+		if (text === undefined) return;
+		await client.request("clipboard_write", { text }, { signal });
+	};
+	const getFrontmost = async (signal?: AbortSignal): Promise<PlatformFrontmostResult> => {
+		const sc = await client.request<{ apps?: CuaApp[] }>("list_apps", {}, { signal });
+		const active = parseApps(sc).find((app) => app.isFrontmost);
+		if (!active) throw new Error("No frontmost app was available for screenshot targeting.");
+		const windowsSc = await client.request<{ windows?: CuaWindow[] }>("list_windows", { pid: active.pid }, { signal }).catch(() => ({ windows: [] }));
+		const window = (windowsSc.windows ?? [])
+			.filter((raw) => toFiniteNumber(raw?.layer, 0) === 0 && raw?.is_on_screen === true)
+			.sort((a, b) => toFiniteNumber(b?.z_index, 0) - toFiniteNumber(a?.z_index, 0))[0];
+		return {
+			appName: active.appName,
+			bundleId: active.bundleId,
+			pid: active.pid,
+			windowTitle: toOptionalString(window?.title),
+			windowId: Number.isFinite(window?.window_id) ? Math.trunc(window!.window_id!) : undefined,
+		};
+	};
+	const restoreFrontmost = async (frontmost: PlatformFrontmostResult, signal?: AbortSignal): Promise<void> => {
+		await client.request("bring_to_front", {
+			pid: frontmost.pid,
+			...(frontmost.windowId !== undefined ? { window_id: frontmost.windowId } : {}),
+		}, { signal });
 	};
 	const snapshot = async (options?: CuaDriverRequestOptions): Promise<ForegroundSnapshot> => {
-		const frontmost = await client.request<PlatformFrontmostResult>("getFrontmost", {}, options).catch(() => undefined);
-		const clipboard = await client.request<PlatformClipboardSnapshot>("clipboardSnapshot", {}, options).catch(() => undefined);
+		const frontmost = await getFrontmost(options?.signal).catch(() => undefined);
+		const clipboard = await clipboardSnapshot(options?.signal).catch(() => undefined);
 		return { frontmost, clipboard };
 	};
 	const restore = async (value: ForegroundSnapshot, options?: CuaDriverRequestOptions): Promise<void> => {
 		const errors: string[] = [];
 		if (value.clipboard) {
 			try {
-				await client.request("clipboardRestore", {
-					items: value.clipboard.items,
-					changeCount: value.clipboard.changeCount,
-				}, options);
+				await clipboardRestore(value.clipboard, options?.signal);
 			} catch (error) {
 				errors.push(`clipboardRestore failed: ${error instanceof Error ? error.message : String(error)}`);
 			}
 		}
 		if (value.frontmost) {
 			try {
-				await client.request("restoreFrontmost", {
-					pid: value.frontmost.pid,
-					...(value.frontmost.bundleId ? { bundleId: value.frontmost.bundleId } : {}),
-				}, options);
+				await restoreFrontmost(value.frontmost, options?.signal);
 			} catch (error) {
 				errors.push(`restoreFrontmost failed: ${error instanceof Error ? error.message : String(error)}`);
 			}
 		}
 		if (errors.length > 0) throw new Error(errors.join("; "));
 	};
+	const runTool = createToolRunner({ client });
+	const performAction = createActPerformer({ client, resolveLook, resolveWireRef, runTool });
+	const withDeliveryMode = (request: PlatformActRequest, mode: "background" | "foreground"): PlatformActRequest => ({
+		...request,
+		params: { ...(request.params as Record<string, unknown>), delivery_mode: mode },
+	}) as unknown as PlatformActRequest;
+	const requestDelivery = async (request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> => {
+		const params = request.params as Record<string, unknown>;
+		const deliveryMode = params.delivery_mode === "foreground" ? "foreground" : "background";
+		return await performAction(withDeliveryMode(request, deliveryMode), options);
+	};
 	const deliver = async (request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> => {
 		if (request.policy === "foreground") {
-			return await client.request<HelperActResult>("act", { ...request, delivery_mode: "foreground" }, options);
+			return await requestDelivery(withDeliveryMode(request, "foreground"), options);
 		}
+		const normalized = withDeliveryMode(request, "background");
 		if (request.policy !== "default") {
 			// ax_only / background / background_text never move focus or escalate.
-			return await requestDelivery(request, options);
+			return await requestDelivery(normalized, options);
 		}
-		const delivered = await deliverWithTwoTierFallback(request, {
+		const delivered = await deliverWithTwoTierFallback(normalized, {
 			act: (tiered) => requestDelivery(tiered, options),
 			snapshot: () => snapshot(options),
 			restore: (value) => restore(value, options),
 		});
 		return delivered.result;
 	};
+
 	return {
 		name: "macos",
 		async shutdown(): Promise<void> {
 			await client.close();
 		},
 		async listApps(signal?: AbortSignal): Promise<PlatformApp[]> {
-			return parseApps(await client.request("listApps", {}, { signal }));
+			return parseApps(await client.request("list_apps", {}, { signal }));
 		},
 		async listRoots(query: PlatformRootQuery, signal?: AbortSignal): Promise<PlatformRoot[]> {
-			return parseRoots(await client.request("listRoots", {
-				...(Number.isFinite(query.pid) ? { pid: Math.trunc(query.pid!) } : {}),
-				...(query.title?.trim() ? { title: query.title.trim() } : {}),
-			}, { signal }));
+			const [windowsSc, appsSc] = await Promise.all([
+				client.request<{ windows?: CuaWindow[] }>("list_windows", {
+					...(Number.isFinite(query.pid) ? { pid: Math.trunc(query.pid!) } : {}),
+				}, { signal }),
+				client.request<{ apps?: CuaApp[] }>("list_apps", {}, { signal }).catch(() => undefined),
+			]);
+			const roots = parseRoots(windowsSc, parseApps(appsSc));
+			const title = query.title?.trim().toLowerCase();
+			if (!title) return roots;
+			return roots.filter((root) => root.title.toLowerCase().includes(title) || (root.appName ?? "").toLowerCase().includes(title));
 		},
 		async getFrontmost(signal?: AbortSignal): Promise<PlatformFrontmostResult> {
-			const result = await client.request<any>("getFrontmost", {}, { signal });
-			const pid = Math.trunc(toFiniteNumber(result?.pid, NaN));
-			if (!Number.isFinite(pid) || pid <= 0) throw new Error("No frontmost app was available for screenshot targeting.");
-			return {
-				appName: toOptionalString(result?.appName) ?? "Unknown App",
-				bundleId: toOptionalString(result?.bundleId),
-				pid,
-				windowTitle: toOptionalString(result?.windowTitle),
-				windowId: Number.isFinite(result?.windowId) ? Math.trunc(result.windowId) : undefined,
-			};
+			return await getFrontmost(signal);
+		},
+		async restoreFrontmost(frontmost: PlatformFrontmostResult, signal?: AbortSignal): Promise<void> {
+			await restoreFrontmost(frontmost, signal);
+		},
+		async focusWindow(target: PlatformTarget, signal?: AbortSignal): Promise<PlatformFocusWindowResult> {
+			const resolved = await resolvePidWindow(target, signal);
+			if (resolved.pid === undefined) return { focused: false, reason: "missing_pid" };
+			const result = await client.request<Record<string, unknown>>("bring_to_front", {
+				pid: resolved.pid,
+				...(resolved.windowId !== undefined ? { window_id: resolved.windowId } : {}),
+			}, { signal });
+			const alreadyFocused = result.already_frontmost === true || result.alreadyFocused === true;
+			return { focused: result.focused === false || result.activated === false ? false : true, ...(alreadyFocused ? { alreadyFocused: true } : {}) };
 		},
 		async observe(request: PlatformObserveRequest, options?: CuaDriverRequestOptions): Promise<LookResponse> {
+			const resolved = await resolvePidWindow(request.target, options?.signal);
+			if (resolved.pid === undefined || resolved.windowId === undefined) {
+				throw new CuaDriverRpcError("observe requires a pid and windowId (or a resolvable rootRef).", "invalid_target");
+			}
 			const includeImage = request.includeImage !== false;
-			return parseLookResponse(await client.request("look", {
-				baseLookId: request.baseLookId,
-				windowId: request.target.windowId,
-				windowRef: request.target.rootRef,
-				maxDimension: request.maxDimension,
-				readText: request.readText,
-				scopeRef: request.scopeRef,
-				includeImage,
-			}, options));
+			const args: Record<string, unknown> = {
+				pid: resolved.pid,
+				window_id: resolved.windowId,
+				include_accessibility_tree: true,
+				include_screenshot: includeImage,
+				tree_format: "elements",
+				...(request.maxDimension !== undefined ? { max_dimension: request.maxDimension } : {}),
+				...(request.baseLookId && /^s[0-9a-f]{8}$/.test(request.baseLookId) ? { since: request.baseLookId } : {}),
+			};
+			const started = Date.now();
+			const result = await client.callTool("get_window_state", args, options);
+			const sc = isRecord(result.structuredContent) ? result.structuredContent : {};
+			const snapshotId = toOptionalString(sc.snapshot_id);
+			const lookId = snapshotId ?? `cua-${Date.now()}`;
+			const bounds = isRecord(sc.window_bounds) ? sc.window_bounds : {};
+			const rawLook: Record<string, unknown> = {
+				lookId,
+				capturedAt: Date.now() / 1000,
+				window: {
+					windowId: resolved.windowId,
+					rootRef: `cua-window-${resolved.pid}-${resolved.windowId}`,
+					kind: "window",
+					framePoints: {
+						x: toFiniteNumber(bounds.x, 0),
+						y: toFiniteNumber(bounds.y, 0),
+						w: Math.max(1, toFiniteNumber(bounds.width, 1)),
+						h: Math.max(1, toFiniteNumber(bounds.height, 1)),
+					},
+					scaleFactor: Math.max(1, toFiniteNumber(sc.screenshot_scale, 1)),
+					isModal: false,
+					metadata: {
+						appName: toOptionalString(sc.app_name),
+						windowTitle: toOptionalString(sc.window_title),
+						...(snapshotId ? { snapshotId } : {}),
+						uiTreeRevision: sc.ui_tree_revision,
+						elementCount: sc.element_count,
+						totalElementCount: sc.total_element_count,
+						truncated: sc.truncated === true,
+						truncationReason: sc.truncation_reason,
+						treeFormat: sc.tree_format,
+						pid: resolved.pid,
+					},
+					role: "AXWindow",
+					subrole: "AXStandardWindow",
+				},
+				image: imageFromResult(result, sc, includeImage),
+				outline: buildRawOutlineNodes(sc),
+				timings: { total: Date.now() - started, ax: toFiniteNumber(sc.timeout_ms, 0) },
+				readText: { requested: request.readText, executed: false },
+			};
+			const look = parseLookResponse(rawLook);
+			rememberLook(look, resolved.pid, resolved.windowId);
+			return look;
 		},
 		async act(request: PlatformActRequest, options?: CuaDriverRequestOptions): Promise<HelperActResult> {
 			return await deliver(request, options);
@@ -373,6 +326,29 @@ export function createCuaDriverBackend(client: CuaDriverEmbeddedClient): CuaDriv
 				outcome: "worked",
 				performed: { transaction: true, actionCount: results.length },
 				steps: results,
+			};
+		},
+		async clipboardSnapshot(signal?: AbortSignal): Promise<PlatformClipboardSnapshot> {
+			return await clipboardSnapshot(signal);
+		},
+		async clipboardRestore(platformSnapshot: PlatformClipboardSnapshot, signal?: AbortSignal): Promise<void> {
+			await clipboardRestore(platformSnapshot, signal);
+		},
+		async launchApp(request, signal?: AbortSignal): Promise<PlatformAppLaunchResult> {
+			const sc = await client.request<Record<string, unknown>>("launch_app", {
+				...(request.bundleId ? { bundle_id: request.bundleId } : {}),
+				...(request.name ? { name: request.name } : {}),
+				...(request.urls && request.urls.length > 0 ? { urls: request.urls } : {}),
+				...(request.createsNewApplicationInstance ? { creates_new_application_instance: true } : {}),
+			}, { signal });
+			const launchState = isRecord(sc.launch_state) ? sc.launch_state : {};
+			const pid = Math.trunc(toFiniteNumber(sc.pid, NaN));
+			return {
+				launched: launchState.requested !== false,
+				alreadyRunning: launchState.already_running === true,
+				pending: launchState.window_ready === false,
+				pid: Number.isFinite(pid) && pid > 0 ? pid : undefined,
+				activated: sc.self_activation_suppressed === false,
 			};
 		},
 	};

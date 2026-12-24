@@ -2,7 +2,8 @@ import { macosBackend } from "./macos/backend.ts";
 import { isBrowserApp, isChromeFamilyApp, isElectronOrChromiumApp, openBrowserLocationWithAppleScript } from "./macos/browser.ts";
 import { ensureMacosReady } from "./macos/permissions.ts";
 import {
-	CuaDriverEmbeddedClient,
+	CUA_DRIVER_EMBEDDED_ENV,
+	CuaDriverClient,
 	createCuaDriverBackend,
 	selectMacosBackendKind,
 	type CuaDriverBackend,
@@ -20,8 +21,9 @@ function activeMacosBackend(): Promise<CuaDriverBackend | undefined> {
 			const selection = await selectMacosBackendKind();
 			if (selection.kind !== "cua-driver" || !selection.binaryPath) return undefined;
 			let backend: CuaDriverBackend | undefined;
-			const client = new CuaDriverEmbeddedClient({
+			const client = new CuaDriverClient({
 				binaryPath: selection.binaryPath,
+				embedded: process.env[CUA_DRIVER_EMBEDDED_ENV] === "1",
 				onFatal: () => {
 					if (backend && activeCuaBackend === backend) {
 						activeCuaBackend = undefined;
@@ -84,7 +86,7 @@ const macosPlatformBackend: ComputerUsePlatformBackend = {
 	},
 	async focusWindow(request, signal, lease) {
 		const cua = await activeMacosBackend();
-		if (cua) throw cuaUnsupported("focusWindow");
+		if (cua) return await cua.focusWindow(request, signal);
 		return await macosBackend.focusWindow(request, signal, lease);
 	},
 	async observe(request, options) {
