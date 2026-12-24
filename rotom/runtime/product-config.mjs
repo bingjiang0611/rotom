@@ -1,10 +1,10 @@
 export const VERIFIED_PI_PACKAGE = "@earendil-works/pi-coding-agent";
 export const DISTRIBUTION_PI_VERSION = "1.10.0-rotom.1";
-export const DISTRIBUTION_PI_BUILD_SHA256 = "f177b2b386460bfea1633d083332988cf6ee189d384bc327c99d8bb35b269297";
+export const DISTRIBUTION_PI_BUILD_SHA256 = "73e7a84c65b2956118a25425450e48b39fd1452b4b5946ba22d16fcc5a3fbd59";
 export const MINIMUM_NODE_VERSION = "24.0.0";
 
 export const VERIFIED_THIRD_PARTY_PACKAGES = {
-	"@injaneity/pi-computer-use": { version: "0.5.1-rotom.21", integrity: "sha512-asfR0yr4KiGq8lxZK3PBMBpUX+xHemBMAULR14pd/kdZmjbybFUsQpA4jw5mzIJfVagHUtgKAFOedJ9jDS2UOA==", archive: "vendor/injaneity-pi-computer-use-0.5.1-rotom.21.tgz" },
+	"@injaneity/pi-computer-use": { version: "0.5.1-rotom.21", integrity: "sha512-4Bsj6ITZFXXrE4Axicyx4r5mYN8l2gzbQSNuvKLgAvuA065Cbop6NKGThOYT69ivT2/QUMx9cCOGds9K4li4Bw==", archive: "vendor/injaneity-pi-computer-use-0.5.1-rotom.21.tgz" },
 	"@juicesharp/rpiv-ask-user-question": { version: "2.15.0", integrity: "sha512-Gm6de5IZF52BaSeh9dnDqJBn821Z5XfJkCmhkCmqTzvNv3SCpSv1mA4Gj5VBcfrSe+xTtWSVQzJwIqJFQHH3Lg==" },
 	"pi-subagents": { version: "0.52.1-rotom.17", integrity: "sha512-Y05pQVhxPk9aA3fhKBqI8Fp+zABwiArSd4WGMB2eYAxE4TmcAmtlWlBkDfjwiCB4cjbRhnm3RhTU4kL87HDOfA==", archive: "vendor/pi-subagents-0.52.1-rotom.17.tgz" },
 	"@narumitw/pi-goal": { version: "0.54.4-rotom.14", integrity: "sha512-OKNye6z2ZUlwq9gxC4X6nm4jmAvEl/vkqC4GEFqmtyGqKHHkdjKUU58539+mWhejr+zcld3ueUrWWJk9LAsEsA==", archive: "vendor/narumitw-pi-goal-0.54.4-rotom.14.tgz" },

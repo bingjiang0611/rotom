@@ -143,7 +143,8 @@ export default function tasklist(pi: ExtensionAPI): void {
 				const stop = readRunningApi()?.subscribe?.(() => redraw()) ?? (() => {});
 				const widget = listWidget(theme, () => !cardOpen && available() && steps.length && (showCompleted || steps.some(isOpen)) ? view() : undefined,
 					() => { void openCard(ctx).catch(() => ctx.ui.notify(copy.cardError, "error")); }, display);
-				return Object.assign(widget, { dispose() { stop(); widget.dispose?.(); } });
+				const dispose = widget.dispose?.bind(widget);
+				return Object.assign(widget, { dispose() { stop(); dispose?.(); } });
 			});
 		}
 		restore(ctx);

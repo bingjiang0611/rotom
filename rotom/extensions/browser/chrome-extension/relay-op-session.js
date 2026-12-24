@@ -110,7 +110,9 @@ export async function handleOpenOperationV1(state, payload, assertOperation, exp
 			assertOperation();
 			if (await closeOwned(state, candidate, assertOperation)) reclaimedTabNames.push(candidate);
 		}
-		assertTabQuotaAllowed(state, origin);
+		// The new tab is already registered; exclude it so the check answers the same
+		// pre-add question as planReclaimedTabsForOpenV1 (counts of surviving tabs).
+		assertTabQuotaAllowed(state, origin, new Set([name]));
 		await placeInSharedAgentGroup(tab, assertOperation);
 		await attach(item, assertOperation);
 		// Console capture stays off until someone reads it: `console` turns on

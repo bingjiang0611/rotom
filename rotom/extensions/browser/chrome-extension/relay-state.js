@@ -105,8 +105,8 @@ export function tabQuotaViolationsV1(state, origin) {
 	return browserTabQuotaViolationsV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
 }
 /** Refuse an over-quota `open`/`claim` before touching Chrome; never queue it. */
-export function assertTabQuotaAllowed(state, origin) {
-	const decision = tabQuotaDecisionV1(state, origin);
+export function assertTabQuotaAllowed(state, origin, excludedNames) {
+	const decision = tabQuotaDecisionV1(state, origin, excludedNames);
 	if (!decision.ok) throw new Error(decision.message);
 }
 
