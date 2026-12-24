@@ -1,5 +1,5 @@
 import { readLocalCredential, createCredentialAccess, QoderError } from './auth.mjs';
-import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, SUPPORTED_MODEL_FORMATS, openQoderStream, abortable, validateReasoningSignature, OPAQUE_MODEL_IDS, VERIFIED_THINKING_LEVELS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, inputCapabilities, imageByteLength } from './transport.mjs';
+import { BASE_URL, SUPPORTED_MODEL_IDS, REASONING_MODEL_IDS, SUPPORTED_MODEL_FORMATS, openQoderStream, abortable, validateReasoningSignature, failOpaqueReasoning, OPAQUE_MODEL_IDS, VERIFIED_THINKING_LEVELS, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW, inputCapabilities, imageByteLength } from './transport.mjs';
 import { buildQoderPayload, isSameModelAssistant } from './messages.mjs';
 import { beforeOutputError, translateQoderStream } from './translate.mjs';
 import { catalogMetadata, fetchCatalog, parseCatalogMetadata, CATALOG_TTL_MS } from './catalog.mjs';
@@ -105,12 +105,12 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
         // text and tool/result pairing. Validate only signatures it can replay;
         // image gates above and post-hook wire validation are never bypassed.
         if (message.role === 'assistant' && !isSameModelAssistant(message, model)) continue;
-        if (block.type === 'toolCall' && block.thoughtSignature) throw new QoderError('opaque_reasoning_replay_unsupported');
+        if (block.type === 'toolCall' && block.thoughtSignature) failOpaqueReasoning('unsupported_tool_signature', onDiagnostic);
         if (block.type !== 'thinking' || !block.thinkingSignature) continue;
-        if (message.role !== 'assistant') throw new QoderError('opaque_reasoning_replay_unsupported');
+        if (message.role !== 'assistant') failOpaqueReasoning('unsupported_role', onDiagnostic);
         if (reasoning && block.thinkingSignature === 'reasoning_content') continue;
-        if (!OPAQUE_MODEL_IDS.includes(model.id)) throw new QoderError('opaque_reasoning_replay_unsupported');
-        validateReasoningSignature(block.thinkingSignature, model.id);
+        if (!OPAQUE_MODEL_IDS.includes(model.id)) failOpaqueReasoning('unsupported_model', onDiagnostic);
+        validateReasoningSignature(block.thinkingSignature, model.id, onDiagnostic);
       }
     }
     let requestCredential, recordMetering;
@@ -141,7 +141,9 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
       clampMaxTokens ??= await nativeOutputBudget();
       maxTokens = clampMaxTokens(nativeModel, context, options.maxTokens);
     }
-    let payload = buildQoderPayload(nativeModel, context, { maxTokens, reasoningMode, onImagesOmitted });
+    let payload = buildQoderPayload(nativeModel, context, { maxTokens, reasoningMode, onImagesOmitted, onForeignReasoningStripped: note => {
+      try { void Promise.resolve(onDiagnostic?.({ code: 'foreign_reasoning_stripped', reasoningBlocks: note.reasoningBlocks, toolSignatures: note.toolSignatures })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
+    } });
     // Preserve Pi's BeforeProviderRequest hook: an extension may rewrite the
     // payload, but openQoderStream re-validates the result against the bound
     // model contract, so a hook cannot smuggle an unsupported modality, a
@@ -156,8 +158,9 @@ export async function createQoderProvider({ piAI, clampMaxTokens, getToken, getC
     const reportDiagnostic = diagnostic => {
       const status = Number.isSafeInteger(diagnostic?.status) && diagnostic.status >= 400 ? diagnostic.status : undefined;
       const result = onDiagnostic?.(diagnostic);
-      if (diagnostic?.code === 'upstream_error_frame' && status !== undefined) {
-        publishTerminalError(new QoderError('upstream_error_frame'), status);
+      const terminalCode = typeof diagnostic?.terminalCode === 'string' && diagnostic.terminalCode.startsWith('upstream_error_frame') ? diagnostic.terminalCode : 'upstream_error_frame';
+      if ((diagnostic?.code === 'upstream_error_frame' || diagnostic?.code === 'legacy_error') && status !== undefined) {
+        publishTerminalError(new QoderError(terminalCode), status);
         terminalMetadataPublished = true;
       }
       return result;

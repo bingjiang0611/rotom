@@ -65,7 +65,7 @@ test("footprint report is deterministic, grouped, and labels token counts as a p
 test("all product tools, including Task List, are classified", () => {
 	const productTools = [
 		"read", "bash", "edit", "write", "codemode", "search_tools",
-		"browser_inspect", "browser_interact", "browser_devtools",
+		"browser_inspect", "browser_interact", "browser_execute", "browser_devtools",
 		"find_roots", "observe_ui", "search_ui", "expand_ui", "inspect_ui", "act_ui", "read_text", "wait_for", "launch_browser", "navigate_browser", "evaluate_browser",
 		"manage_app", "manage_window", "clipboard", "system_surface", "cu_session",
 		"subagent", "subagent_wait", "ask_user_question",

@@ -35,12 +35,30 @@ export interface LeaseClaims {
 	expiresAt: number;
 }
 
-/** `desktop-pid:<pid>` resources identify one process; other resources do not. */
+/** `desktop-pid:<pid>` and window-scoped `desktop-window:<pid>:<window>` resources identify one process. */
 export function leasePidOf(resourceKey: string): number | undefined {
-	const match = /^desktop-pid:(\d+)$/.exec(resourceKey);
-	if (!match) return undefined;
-	const pid = Number.parseInt(match[1], 10);
+	const pidMatch = /^desktop-pid:(\d+)$/.exec(resourceKey);
+	const windowMatch = /^desktop-window:(\d+):.+$/.exec(resourceKey);
+	const raw = pidMatch?.[1] ?? windowMatch?.[1];
+	if (!raw) return undefined;
+	const pid = Number.parseInt(raw, 10);
 	return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+/**
+ * The resource key the native helper understands.
+ *
+ * Window-scoped broker leases (`desktop-window:<pid>:<window>`) stay separate
+ * per window so two windows of one app do not block each other, but the helper's
+ * lease guard checks against `desktop-pid:<pid>`. The token therefore keeps the
+ * process-level key while the broker keeps the finer-grained contention key.
+ */
+export function helperLeaseResourceKey(resourceKey: string): string {
+	if (resourceKey.startsWith("desktop-window:")) {
+		const pid = leasePidOf(resourceKey);
+		if (pid !== undefined) return `desktop-pid:${pid}`;
+	}
+	return resourceKey;
 }
 
 function mac(secret: Buffer, payload: string): string {
@@ -58,7 +76,7 @@ export function toSignedLeaseInfo(secret: Buffer, lease: Lease) {
 		...toLeaseInfo(lease),
 		token: signLeaseToken(secret, {
 			agentId: lease.agentId,
-			resourceKey: lease.resourceKey,
+			resourceKey: helperLeaseResourceKey(lease.resourceKey),
 			pid: leasePidOf(lease.resourceKey),
 			leaseId: lease.leaseId,
 			expiresAt: lease.expiresAt,

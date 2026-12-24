@@ -1,3 +1,5 @@
+import { stat as fsStat } from "node:fs/promises";
+import { resolve as resolvePath } from "node:path";
 import { type Static, Type } from "typebox";
 import { getShellEnv } from "../../utils/shell.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
@@ -26,6 +28,12 @@ const SLOW_COMMAND_ELAPSED_THRESHOLD_SECONDS = 5;
 
 const bashSchema = Type.Object({
 	command: Type.String({ description: "Shell command to execute" }),
+	cwd: Type.Optional(
+		Type.String({
+			description:
+				"Working directory for the command (relative to the session cwd, or absolute). Must exist as a directory. Prefer this over prefixing the command with cd.",
+		}),
+	),
 	timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional, no default timeout)" })),
 	compact: Type.Optional(
 		Type.Boolean({
@@ -147,13 +155,16 @@ export function createShellToolDefinition(
 	options?: BashToolOptions,
 ): ToolDefinition<typeof bashSchema, BashToolDetails | undefined, BashRenderState> {
 	const ops = options?.operations ?? createLocalBashOperations({ shellPath: options?.shellPath });
+	// Only the default local operations can validate `cwd` against this host's filesystem;
+	// custom SSH/container/mock operations may refer to remote paths absent locally.
+	const validateCwdLocally = options?.operations === undefined;
 	const commandPrefix = options?.commandPrefix;
 	const exposeSessionEnvironment = options?.exposeSessionEnvironment ?? true;
 	const spawnHook = options?.spawnHook;
 	return {
 		name: config.name,
 		label: config.label,
-		description: `Run a ${config.shellName} command in the current working directory; returns stdout and stderr. Long output keeps its head and tail within ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is first); CR progress is folded. Full raw output is saved to a temp file if the excerpt differs. compact=true limits to 80 lines / 8KB for all callers. Timeout is optional in seconds.`,
+		description: `Run a ${config.shellName} command in the current working directory, or in an explicit cwd (relative to the session cwd or absolute; validated to exist as a directory before spawn); returns stdout and stderr. Prefer cwd over prefixing commands with cd. Long output keeps its head and tail within ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is first); CR progress is folded. Full raw output is saved to a temp file if the excerpt differs. compact=true limits to 80 lines / 8KB for all callers. Timeout is optional in seconds.`,
 		promptSnippet: config.promptSnippet,
 		promptGuidelines: exposeSessionEnvironment && config.promptGuidelines ? [...config.promptGuidelines] : undefined,
 		parameters: bashSchema,
@@ -161,15 +172,37 @@ export function createShellToolDefinition(
 		constrainedSampling: { type: "json_schema", strict: "prefer" },
 		async execute(
 			_toolCallId,
-			{ command, timeout, compact = false }: BashToolInput,
+			{ command, cwd: requestedCwd, timeout, compact = false }: BashToolInput,
 			signal?: AbortSignal,
 			onUpdate?,
 			ctx?: ExtensionContext,
 		) {
+			const baseCwd = ctx?.cwd || cwd;
+			let executionCwd = baseCwd;
+			if (requestedCwd !== undefined) {
+				executionCwd = resolvePath(baseCwd, requestedCwd);
+				if (validateCwdLocally) {
+					let stats;
+					try {
+						stats = await fsStat(executionCwd);
+					} catch {
+						throw bashError(
+							`Working directory does not exist: ${executionCwd}\nCannot execute ${config.shellName} commands.`,
+							"cwd_missing",
+						);
+					}
+					if (!stats.isDirectory()) {
+						throw bashError(
+							`Working directory is not a directory: ${executionCwd}\nCannot execute ${config.shellName} commands.`,
+							"cwd_missing",
+						);
+					}
+				}
+			}
 			const resolvedCommand = commandPrefix ? `${commandPrefix}\n${command}` : command;
 			const spawnContext = resolveSpawnContext(
 				resolvedCommand,
-				ctx?.cwd || cwd,
+				executionCwd,
 				spawnHook,
 				exposeSessionEnvironment,
 				ctx,

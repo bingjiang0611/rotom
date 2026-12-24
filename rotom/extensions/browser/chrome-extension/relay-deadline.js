@@ -41,6 +41,11 @@ export function relayOperationDeadlineMs(operation, payload) {
 		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 300_000 ? payload.timeoutMs : 30_000;
 		return requested + 500;
 	}
+	if (operation === "wait_for") {
+		// Short poll loop plus cleanup; the caller's own timeout is the bulk of the wait.
+		const requested = Number.isInteger(payload?.timeoutMs) && payload.timeoutMs >= 0 && payload.timeoutMs <= 30_000 ? payload.timeoutMs : 5_000;
+		return requested + 2_000;
+	}
 	return DEFAULT_OPERATION_DEADLINE_MS;
 }
 

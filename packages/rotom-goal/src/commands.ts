@@ -18,12 +18,12 @@ import {
 	goalSummary,
 	isResumableGoalStatus,
 	nextGoalInstance,
-	queueGoalSafetyReset,
 	STATUS_KEY,
 	type StatusContext,
 	stoppedStatusLabel,
 	transitionGoal,
 } from "./runtime.js";
+import { prepareContinuedGoal } from "./safety.js";
 
 // User-command mutations are kept separate from Pi event wiring. Every controller
 // receives exactly one per-factory GoalRuntime, preserving session isolation.
@@ -273,8 +273,9 @@ export class GoalCommandController {
 		this.runtime.clearGoalRecovery();
 		this.runtime.clearBudgetWrapUp();
 		this.runtime.clearStaleGoalToolCallBlock();
-		this.runtime.activeGoal = queueGoalSafetyReset(
+		this.runtime.activeGoal = prepareContinuedGoal(
 			transitionGoal(nextGoalInstance(this.runtime.activeGoal), "active"),
+			stoppedGoal,
 		);
 		this.runtime.persistGoal(this.runtime.activeGoal);
 		if (this.runtime.activeGoal.status !== "active") {
@@ -449,7 +450,7 @@ export class GoalCommandController {
 		);
 		const nextGoal =
 			transitionedGoal.status === "active"
-				? queueGoalSafetyReset(transitionedGoal)
+				? prepareContinuedGoal(transitionedGoal, currentGoal)
 				: transitionedGoal;
 		this.runtime.activeGoal = nextGoal;
 		this.runtime.persistGoal(this.runtime.activeGoal);

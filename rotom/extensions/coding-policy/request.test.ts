@@ -89,7 +89,7 @@ test("the receipt rides the last request message and never enters session histor
 		assert.equal(requests[0].at(-1)?.role, "user");
 		assert.equal(tailText(requests[0]), "run two commands");
 		assert.equal(tailText(requests[1]), undefined, "clean command with no gap emits no tail receipt");
-		assert.equal(tailText(requests[2]), "Evidence receipt for this turn: 2 tool results, 2 commands, 1 failed, 0 outputs unreadable, no file changes. Scope conclusions to it.");
+		assert.equal(tailText(requests[2]), "Evidence receipt for this turn: 2 tool results, 2 commands, 1 failed, 0 outputs unreadable, no edit/write tool changes. Scope conclusions to it.");
 		// The receipt is request-only: it never enters session history, so it cannot
 		// accumulate and everything before it stays byte-identical between requests.
 		assert.equal(harness.session.messages.some((message) => message.role === "custom"), false);

@@ -10,6 +10,7 @@ export const DEFERRED_TOOL_STATE_ENTRY = "dev-agent-deferred-tools-state";
 export const RESIDENT_BROWSER_TOOL_NAMES = [
 	"browser_inspect",
 	"browser_interact",
+	"browser_execute",
 ] as const;
 
 export const DEFERRED_INITIAL_TOOL_NAMES = [
@@ -188,8 +189,8 @@ export function registerDeferredTools(pi: ExtensionAPI, environment: NodeJS.Proc
 	pi.registerTool({
 		name: DEFERRED_TOOL_SEARCH_NAME,
 		label: "Search Tools",
-		description: "Search for and activate deferred tool groups: Computer Use (computer_use), Computer Use administration (computer_use_admin), Subagent (subagent), and Browser Devtools (browser_devtools / browser). Supports English and Chinese queries. Browser relay tools (browser_inspect, browser_interact) are already active. Added tools remain active for the session.",
-		promptSnippet: "Search and activate deferred tools (Computer Use, Computer Use administration, Subagent, Browser Devtools); browser_inspect and browser_interact are already active",
+		description: "Search for and activate deferred tool groups: Computer Use (computer_use), Computer Use administration (computer_use_admin), Subagent (subagent), and Browser Devtools (browser_devtools / browser). Supports English and Chinese queries. Browser relay tools (browser_inspect, browser_interact, browser_execute) are already active. Added tools remain active for the session.",
+		promptSnippet: "Search and activate deferred tools (Computer Use, Computer Use administration, Subagent, Browser Devtools); browser_inspect, browser_interact and browser_execute are already active",
 		promptGuidelines: [...DEFERRED_TOOL_ROUTING_GUIDELINES],
 		executionMode: "sequential",
 		exposure: "model-only",

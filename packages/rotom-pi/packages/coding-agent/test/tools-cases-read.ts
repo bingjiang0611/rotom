@@ -214,6 +214,110 @@ export function registerReadToolCases(): void {
 			expect(stripVTControlCharacters(component.render(120).join("\n"))).toContain(warning);
 		});
 
+		it("propagates imageUnsupportedByModel and structuredContent for batch image reads", async () => {
+			const png1x1Base64 =
+				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==";
+			const first = join(testDir, "batch-one.png");
+			const second = join(testDir, "batch-two.png");
+			writeFileSync(first, Buffer.from(png1x1Base64, "base64"));
+			writeFileSync(second, Buffer.from(png1x1Base64, "base64"));
+			const ctx = { cwd: testDir, model: { id: "text-only", input: ["text"] } } as unknown as ExtensionToolContext;
+			const tool = createReadToolDefinition(testDir);
+
+			const result = await tool.execute("batch-image", { files: [{ path: first }] }, undefined, undefined, ctx);
+			expect(result.details).toEqual({ imageUnsupportedByModel: "text-only" });
+			expect(result.structuredContent).toMatchObject({ type: "image", mimeType: "image/png" });
+
+			await expect(
+				tool.execute("batch-two-images", { files: [{ path: first }, { path: second }] }, undefined, undefined, ctx),
+			).rejects.toThrow(/at most one image/u);
+		});
+
+		it("batch reads multiple file slices with headers in one call", async () => {
+			const fileA = join(testDir, "batch-a.txt");
+			const fileB = join(testDir, "batch-b.txt");
+			writeFileSync(fileA, Array.from({ length: 20 }, (_, i) => `A${i + 1}`).join("\n"));
+			writeFileSync(fileB, Array.from({ length: 20 }, (_, i) => `B${i + 1}`).join("\n"));
+
+			const result = await readTool.execute("batch-read-1", {
+				files: [
+					{ path: fileA, offset: 2, limit: 3 },
+					{ path: fileB, offset: 10, limit: 2 },
+				],
+			});
+			const output = getTextOutput(result);
+			expect(output).toContain(`## ${fileA} (offset=2, limit=3)`);
+			expect(output).toContain("A2\nA3\nA4");
+			expect(output).not.toContain("A5");
+			expect(output).toContain(`## ${fileB} (offset=10, limit=2)`);
+			expect(output).toContain("B10\nB11");
+			expect(output).not.toContain("B12");
+			expect(result.structuredContent).toBe(output);
+		});
+
+		it("batch reads keep the combined output bounded and report per-file errors", async () => {
+			const files = Array.from({ length: 5 }, (_, i) => {
+				const path = join(testDir, `bound-${i}.txt`);
+				writeFileSync(path, Array.from({ length: 1500 }, (_, line) => `${i}:${line}:${"x".repeat(40)}`).join("\n"));
+				return { path };
+			});
+			const missing = join(testDir, "missing-batch.txt");
+			const result = await readTool.execute("batch-read-2", {
+				files: [...files, { path: missing }],
+			});
+			const output = getTextOutput(result);
+			expect(Buffer.byteLength(output, "utf8")).toBeLessThanOrEqual(50 * 1024);
+			expect(output).toContain("## ");
+			expect(output).toMatch(/Batch output budget reached/);
+			expect(output).not.toContain("## " + missing);
+		});
+
+		it("batch reads report a missing file inline without dropping valid slices", async () => {
+			const valid = join(testDir, "valid-batch.txt");
+			writeFileSync(valid, "valid content\n");
+			const missing = join(testDir, "missing-slice.txt");
+			const result = await readTool.execute("batch-read-3", {
+				files: [{ path: valid }, { path: missing }],
+			});
+			const output = getTextOutput(result);
+			expect(output).toContain("valid content");
+			expect(output).toContain(`## ${missing}`);
+			expect(output).toContain("[Error reading file:");
+			expect(output).toMatch(/ENOENT|not found/i);
+		});
+
+		it("rejects files combined with path and enforces the batch size limits", async () => {
+			const fileA = join(testDir, "limit-a.txt");
+			writeFileSync(fileA, "A");
+			await expect(
+				readTool.execute("batch-read-4", { path: fileA, files: [{ path: fileA }] }),
+			).rejects.toThrow(/either path or files/);
+			await expect(readTool.execute("batch-read-5", { files: [] })).rejects.toThrow(/1-8 entries/);
+			await expect(
+				readTool.execute("batch-read-6", {
+					files: Array.from({ length: 9 }, () => ({ path: fileA })),
+				}),
+			).rejects.toThrow(/1-8 entries/);
+			for (const limit of [0, -1, 1.5]) {
+				await expect(
+					readTool.execute(`batch-read-invalid-limit-${limit}`, { files: [{ path: fileA, limit }] }),
+				).rejects.toThrow(/positive integer/);
+			}
+		});
+
+		it("batch reads charge omitted/truncated notices against the strict byte budget", async () => {
+			const files = Array.from({ length: 4 }, (_, i) => {
+				const path = join(testDir, `strict-bound-${i}.txt`);
+				writeFileSync(path, `${i}:${Array.from({ length: 700 }, (_, line) => `${line}:${"y".repeat(90)}`).join("\n")}`);
+				return { path };
+			});
+			const result = await readTool.execute("batch-read-strict", { files });
+			const output = getTextOutput(result);
+			expect(Buffer.byteLength(output, "utf8")).toBeLessThanOrEqual(50 * 1024);
+			expect(output.split("\n").length).toBeLessThanOrEqual(2000);
+			expect(output).toMatch(/Batch output budget reached/);
+		});
+
 		it("should read BMP files from disk as PNG image attachments", async () => {
 			const testFile = join(testDir, "image.bmp");
 			writeFileSync(testFile, createTinyBmp1x1Red24bpp());

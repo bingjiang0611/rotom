@@ -95,8 +95,8 @@ try {
 	assert.deepEqual(loader.getPrompts().prompts, [], "加载第三方扩展不得隐式恢复已移除的模板命令");
 	// browser_inspect is the one reviewed exception: its read operations are
 	// serialized per tab by the relay instead of per session, so two tabs of one
-	// agent can be inspected at the same time. Every other product tool stays
-	// sequential.
+	// agent can be inspected at the same time. Every other product tool, including
+	// browser_execute and browser_interact, stays sequential.
 	for (const extension of loaded.extensions.filter((candidate) => !candidate.path.endsWith("/third-party"))) {
 		for (const { definition } of extension.tools.values()) {
 			const expectedMode = definition.name === "browser_inspect" ? "parallel" : "sequential";
@@ -155,6 +155,7 @@ try {
 	assert.equal(browser?.commands.has("browser"), true, "内置 browser 扩展必须提供用户显式触发的 /browser 命令");
 	assert.equal(browser?.tools.get("browser_inspect")?.definition.executionMode, "parallel", "只读 inspect 与另一个 tab 的操作可以并发，写操作仍 sequential");
 	assert.equal(browser?.tools.get("browser_interact")?.definition.executionMode, "sequential");
+	assert.equal(browser?.tools.get("browser_execute")?.definition.executionMode, "sequential");
 	assert.ok(browser?.tools.get("browser_interact")?.definition.parameters.properties.action.enum.includes("keypress"));
 	const keyEnum = browser?.tools.get("browser_interact")?.definition.parameters.properties.key.enum ?? [];
 	assert.equal(keyEnum.length, 62, "keypress 白名单固定为 62 个键");

@@ -13,6 +13,11 @@
 // cannot pass it.
 
 /** Actions that dispatch at a point (or at the resolved target) and must be hit-tested. */
+import { operationChrome } from "./operation-chrome.js";
+import { valueWithinRelayDeadline } from "./relay-deadline.js";
+import { CLICK_TARGET_WAIT_MS } from "./relay-limits.js";
+import { delay } from "./relay-shared.js";
+
 export const HIT_TEST_ACTIONS_V1 = Object.freeze(["click", "dblclick", "right_click", "hover", "type"]);
 
 /** Bounded retries for a transient overlay such as a toast that is fading out. */
@@ -54,6 +59,9 @@ export function hitTestNodeFactsV1(node) {
 		// Only labels the page itself published: no textContent, no value, no input data.
 		label: boundedString(values.get("aria-label") ?? values.get("title") ?? values.get("name"), MAX_LABEL_CHARS),
 		id: boundedString(values.get("id"), MAX_ID_CHARS),
+		...(values.get("aria-modal") === "true" || values.get("aria-modal") === "1" ? { ariaModal: true } : {}),
+		...(values.get("role") === "dialog" || values.get("role") === "alertdialog" ? { modal: true } : {}),
+		...(typeof localName === "string" && localName.toLowerCase() === "dialog" ? { modal: true } : {}),
 	};
 }
 
@@ -81,6 +89,8 @@ export function occlusionVerdictV1({ targetBackendNodeId, targetChain, hit }) {
 			role: boundedString(hit.role, MAX_NODE_NAME_CHARS),
 			label: boundedString(hit.label, MAX_LABEL_CHARS),
 			id: boundedString(hit.id, MAX_ID_CHARS),
+			...(hit.ariaModal === true ? { ariaModal: true } : {}),
+			...(hit.modal === true ? { modal: true } : {}),
 		},
 	};
 }
@@ -95,6 +105,12 @@ export function occlusionRefusalV1(occluder, point) {
 	else if (occluder?.id) identity.push(`#${occluder.id}`);
 	const coordinates = Number.isFinite(point?.x) && Number.isFinite(point?.y) ? ` at (${Math.round(point.x)}, ${Math.round(point.y)})` : "";
 	return `interaction target is occluded${coordinates} by ${identity.join(" ")}; nothing was dispatched after ${HIT_TEST_MAX_ATTEMPTS_V1} attempts. Pass force: true to dispatch anyway.`;
+}
+
+/** A modal/dialog occluder is never bypassed by probing another interior point. */
+export function modalOccluderV1(occluder) {
+	if (!occluder) return false;
+	return occluder.ariaModal === true || occluder.modal === true || occluder.nodeName === "dialog" || occluder.role === "dialog" || occluder.role === "alertdialog";
 }
 
 /** Target states that cannot receive the write at all; a disabled control ignores dispatch. */
@@ -124,4 +140,33 @@ export function domRelationToHitV1(hit) {
 	if (containsCrossShadow(this, hit)) return "descendant";
 	if (containsCrossShadow(hit, this)) return "ancestor";
 	return "unrelated";
+}
+
+/** Secondary interior points of the target box, for a transparent backdrop that only covers the center. */
+export async function targetInteriorPointsV1(debuggee, backendNodeId, center, assertOperation) {
+	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	const model = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.getBoxModel", { backendNodeId }), CLICK_TARGET_WAIT_MS).catch(() => undefined);
+	const quad = model?.ok ? (model.value?.model?.border ?? model.value?.model?.content) : undefined;
+	if (!Array.isArray(quad) || quad.length < 8 || quad.some((value) => typeof value !== "number" || !Number.isFinite(value))) return [];
+	const xs = [quad[0], quad[2], quad[4], quad[6]];
+	const ys = [quad[1], quad[3], quad[5], quad[7]];
+	const bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+	const metrics = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Page.getLayoutMetrics"), CLICK_TARGET_WAIT_MS).catch(() => undefined);
+	const viewport = metrics?.ok ? (metrics.value?.cssVisualViewport ?? metrics.value?.visualViewport) : undefined;
+	const width = Number(viewport?.clientWidth);
+	const height = Number(viewport?.clientHeight);
+	if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 2 || height <= 2) return [];
+	const left = Math.max(1, bounds.left);
+	const right = Math.min(width - 1, bounds.right);
+	const top = Math.max(1, bounds.top);
+	const bottom = Math.min(height - 1, bounds.bottom);
+	if (right - left < 4 || bottom - top < 4) return [];
+	const points = [];
+	for (const [xRatio, yRatio] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75], [0.5, 0.25], [0.5, 0.75]]) {
+		const candidate = { x: Math.round(left + (right - left) * xRatio), y: Math.round(top + (bottom - top) * yRatio) };
+		if (Math.abs(candidate.x - center.x) < 3 && Math.abs(candidate.y - center.y) < 3) continue;
+		if (!points.some((point) => Math.abs(point.x - candidate.x) < 1 && Math.abs(point.y - candidate.y) < 1)) points.push(candidate);
+	}
+	assertOperation();
+	return points;
 }

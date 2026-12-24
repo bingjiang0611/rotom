@@ -1,4 +1,4 @@
-import { record, safeDisplayUrl } from "./tool-results.ts";
+import { record, safeDisplayUrl, RESULT_FENCE_OVERHEAD_BYTES } from "./tool-results.ts";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1 } from "./browser-relay.ts";
@@ -102,7 +102,7 @@ export function validateBrowserNetworkV1(value: unknown, requestedLimit: number)
 	let kept = entries;
 	for (let count = entries.length; count >= 1; count -= 1) {
 		const candidate = { ...base, entries: entries.slice(0, count) };
-		if (Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_RESULT_BYTES - 1024)
+		if (Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_RESULT_BYTES - RESULT_FENCE_OVERHEAD_BYTES - 512)
 			continue;
 		kept = candidate.entries as typeof entries;
 		base.nextCursor = `n${entries[count - 1].seq}`;
@@ -152,7 +152,7 @@ export function validateBrowserConsoleV1(value: unknown, requestedLimit: number)
 		for (let count = entries.length; count >= 1; count -= 1) {
 			const candidate = { ...base, entries: entries.slice(0, count) };
 			// Leave room for the synthesized nextCursor and for the tool-result envelope.
-			if (Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_RESULT_BYTES - 1024)
+			if (Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_RESULT_BYTES - RESULT_FENCE_OVERHEAD_BYTES - 512)
 				continue;
 			kept = candidate.entries;
 			break;

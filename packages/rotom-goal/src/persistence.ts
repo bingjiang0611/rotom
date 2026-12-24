@@ -14,7 +14,7 @@ const GOAL_STATE_ENTRY_TYPE = "goal-state";
 const LEGACY_GOALS_STATE_ENTRY_TYPE = "goals-state";
 const STATE_FILE = join(getAgentDir(), "pi-goal-state.json");
 
-export type SafetyPauseCause = "continuation_limit" | "no_progress";
+export type SafetyPauseCause = "continuation_limit" | "no_progress" | "checkpoint";
 
 /** Stable metadata only: never authorization to replay a request or tool. */
 export const GOAL_STOP_REASONS = {
@@ -31,6 +31,8 @@ export const GOAL_STOP_REASONS = {
 	empty_responses: "Three automatic continuations completed without performing any operation",
 	review_exhausted: "Automatic completion-review allowance exhausted; manual acceptance is required",
 	session_restored: "Session restored; use /goal resume to continue without replaying old work",
+	checkpoint: "Soft checkpoint reached; review progress before continuing",
+	provider_terminal: "Provider authentication or circuit-breaker failure; inspect the provider before resuming",
 } as const;
 export type GoalStopReason = keyof typeof GOAL_STOP_REASONS;
 export type GoalRecoveryKind = "provider_retry" | "compaction_retry";
@@ -67,6 +69,10 @@ export interface ActiveGoal {
 	waiting?: GoalWait;
 	/** Review attempts survive resume/edit; an interrupted request is not replayable. */
 	review?: ReviewRecord;
+	/** Automatic turns counted in the current soft-checkpoint window. */
+	checkpointWindowTurns?: number;
+	/** Cumulative token usage when the current soft-checkpoint window started. */
+	checkpointTokenBaseline?: number;
 }
 
 export interface GoalStateEntryData {
@@ -231,6 +237,8 @@ export function normalizeLoadedGoal(goal: ActiveGoal): ActiveGoal {
 		safetyResetPending: goal.safetyResetPending === true ? true : undefined,
 		waiting,
 		review,
+		checkpointWindowTurns: normalizeSafetyCounter(goal.checkpointWindowTurns),
+		checkpointTokenBaseline: nonNegativeFiniteNumber(goal.checkpointTokenBaseline),
 	};
 }
 
@@ -243,7 +251,96 @@ function normalizeOutputFingerprint(value: unknown) {
 }
 
 function normalizeSafetyPauseCause(value: unknown): SafetyPauseCause | undefined {
-	return value === "continuation_limit" || value === "no_progress" ? value : undefined;
+	return value === "continuation_limit" || value === "no_progress" || value === "checkpoint"
+		? value
+		: undefined;
+}
+
+export const GOAL_STATE_CHECKPOINT_INTERVAL_TURNS = 10;
+export const GOAL_STATE_CHECKPOINT_INTERVAL_MS = 60_000;
+
+export interface GoalStatePersistenceCursor {
+	goalId: string;
+	structuralSignature: string;
+	counterSignature: string;
+	persistedAt: number;
+	iteration: number;
+	automaticModelTurns: number;
+	checkpointWindowTurns: number;
+}
+
+/** State changes that must be written immediately for accurate resume/review. */
+export function goalStructuralSignature(goal: ActiveGoal): string {
+	return JSON.stringify({
+		id: goal.id,
+		text: goal.text,
+		status: goal.status,
+		startedAt: goal.startedAt,
+		tokenBudget: goal.tokenBudget,
+		baselineTokens: goal.baselineTokens,
+		usageAccountingVersion: goal.usageAccountingVersion,
+		safetyPauseCause: goal.safetyPauseCause,
+		stopReason: goal.stopReason,
+		waiting: goal.waiting,
+		review: goal.review,
+		recovery: goal.recovery,
+		lastContinuationAction: goal.lastContinuationAction,
+		safetyResetPending: goal.safetyResetPending,
+		noProgressWarningIssued: goal.noProgressWarningIssued,
+		emptyResponseCount: goal.emptyResponseCount,
+		toolFreeRepeatCount: goal.toolFreeRepeatCount,
+		lastToolFreeOutputFingerprint: goal.lastToolFreeOutputFingerprint,
+		providerRecoveryWaitAttempts: goal.providerRecoveryWaitAttempts,
+	});
+}
+
+/** Volatile counters that only need periodic checkpoint persistence. */
+export function goalCounterSignature(goal: ActiveGoal): string {
+	return JSON.stringify({
+		tokensUsed: goal.tokensUsed,
+		timeUsedSeconds: goal.timeUsedSeconds,
+		iteration: goal.iteration,
+		automaticModelTurns: goal.automaticModelTurns,
+		checkpointWindowTurns: goal.checkpointWindowTurns,
+		checkpointTokenBaseline: goal.checkpointTokenBaseline,
+	});
+}
+
+export function createGoalStatePersistenceCursor(
+	goal: ActiveGoal,
+	now = Date.now(),
+): GoalStatePersistenceCursor {
+	return {
+		goalId: goal.id,
+		structuralSignature: goalStructuralSignature(goal),
+		counterSignature: goalCounterSignature(goal),
+		persistedAt: now,
+		iteration: goal.iteration,
+		automaticModelTurns: goal.automaticModelTurns,
+		checkpointWindowTurns: goal.checkpointWindowTurns ?? 0,
+	};
+}
+
+export function shouldPersistGoalState(
+	goal: ActiveGoal,
+	cursor: GoalStatePersistenceCursor | undefined,
+	now = Date.now(),
+): boolean {
+	if (!cursor || cursor.goalId !== goal.id) return true;
+	if (goalStructuralSignature(goal) !== cursor.structuralSignature) return true;
+	if (goalCounterSignature(goal) === cursor.counterSignature) return false;
+	if (now - cursor.persistedAt >= GOAL_STATE_CHECKPOINT_INTERVAL_MS) return true;
+	if (goal.iteration - cursor.iteration >= GOAL_STATE_CHECKPOINT_INTERVAL_TURNS) return true;
+	if (
+		goal.automaticModelTurns - cursor.automaticModelTurns >=
+		GOAL_STATE_CHECKPOINT_INTERVAL_TURNS
+	) {
+		return true;
+	}
+	return (
+		(goal.checkpointWindowTurns ?? 0) - cursor.checkpointWindowTurns >=
+		GOAL_STATE_CHECKPOINT_INTERVAL_TURNS
+	);
 }
 
 export function clearLegacyPersistedGoal(cwd: string) {

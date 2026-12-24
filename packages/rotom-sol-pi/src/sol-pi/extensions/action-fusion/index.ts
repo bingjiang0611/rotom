@@ -31,7 +31,7 @@ import {
 import { Type } from "typebox";
 import { resolveToolPath } from "./file-queue.ts";
 import { isNestedToolCallId, renderSolPiTool, showSolPiSavings } from "../../tui.ts";
-import { createThenRunSchema, runFusedMutation, type ThenRunInput, type ThenRunStatus } from "./then-run.ts";
+import { createThenRunSchema, normalizeThenRun, runFusedMutation, type ThenRunInput, type ThenRunStatus } from "./then-run.ts";
 
 const EDIT_THEN_RUN_DESCRIPTION =
 	"Synchronous foreground command to run next on this file after the edit succeeds — e.g. quick build, test, or check; optional hard timeout in seconds (no default timeout; does not auto-background—use bash or job_start for long-running commands or servers). Skipped if the edit fails; a non-zero exit or timeout is reported as failed but keeps the edit.";
@@ -59,6 +59,23 @@ function memoizeByCwd<T>(create: (cwd: string) => T): (cwd: string) => T {
 		const created = create(cwd);
 		cache.set(cwd, created);
 		return created;
+	};
+}
+
+/**
+ * Keep the advertised schema a strict single object, while accepting models that
+ * still emit the shorthand plain string. Normalization runs before schema validation.
+ */
+function normalizeThenRunArguments<T>(prepare: ((input: unknown) => T) | undefined): (input: unknown) => T {
+	return (input: unknown) => {
+		const prepared = (prepare ? prepare(input) : input) as T;
+		if (prepared !== null && typeof prepared === "object" && !Array.isArray(prepared)) {
+			const record = prepared as Record<string, unknown>;
+			if (typeof record.then_run === "string") {
+				return { ...record, then_run: { command: record.then_run } } as T;
+			}
+		}
+		return prepared;
 	};
 }
 
@@ -102,12 +119,15 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 		pi.registerTool<typeof editParameters, EditToolDetails | undefined>({
 			...editTemplate,
 			parameters: editParameters,
+			prepareArguments: normalizeThenRunArguments(editTemplate.prepareArguments),
 			async execute(toolCallId, input, signal, onUpdate, ctx) {
-				const { then_run, ...editInput } = input as typeof input & { then_run?: ThenRunInput };
+				const { then_run, ...editInput } = input as typeof input & { then_run?: ThenRunInput | string };
+				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
+				if (then_run !== undefined && thenRun === undefined) throw new Error("Invalid then_run: expected a command string or { command, timeout? }.");
 				const { result, status } = await runFusedMutation({
 					toolCallId,
 					absolutePath: resolveToolPath(ctx.cwd, input.path),
-					thenRun: then_run,
+					thenRun,
 					bashOptions: options.bashOptions,
 					signal,
 					ctx,
@@ -133,12 +153,15 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 		pi.registerTool<typeof writeParameters, undefined>({
 			...writeTemplate,
 			parameters: writeParameters,
+			prepareArguments: normalizeThenRunArguments(writeTemplate.prepareArguments),
 			async execute(toolCallId, input, signal, onUpdate, ctx) {
-				const { then_run, ...writeInput } = input as typeof input & { then_run?: ThenRunInput };
+				const { then_run, ...writeInput } = input as typeof input & { then_run?: ThenRunInput | string };
+				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
+				if (then_run !== undefined && thenRun === undefined) throw new Error("Invalid then_run: expected a command string or { command, timeout? }.");
 				const { result, status } = await runFusedMutation({
 					toolCallId,
 					absolutePath: resolveToolPath(ctx.cwd, input.path),
-					thenRun: then_run,
+					thenRun,
 					bashOptions: options.bashOptions,
 					signal,
 					ctx,
@@ -164,6 +187,7 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 }
 
 export type { ThenRunInput } from "./then-run.ts";
+export { normalizeThenRun } from "./then-run.ts";
 export {
 	assertUnchangedBeforeCommand,
 	executeMutationThenRun,

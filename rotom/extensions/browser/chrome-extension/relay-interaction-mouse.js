@@ -1,23 +1,28 @@
 // // Mouse-shaped dispatch: click, the hover/dblclick/right_click family and drag.
 // // Each action returns the effect record the coordinator reports; none of them retries.
 import { hitTestRequiredV1 } from "./hit-test.js";
+import { clearDispatchPointV1, hitTestPointV1, hitTestRecordV1 } from "./relay-capture.js";
 import { dragSequenceV1, pointerSequenceV1 } from "./pointer-events.js";
 import { HUMAN_MOVE_DELAY_MS_V1, humanInputRequestedV1, humanLandingPointV1, humanPathV1, pressHoldMsV1 } from "./human-input.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { dragInterceptionByTabId } from "./relay-capture.js";
-import { clearDispatchPointV1, coordinateHitTarget, dispatchPoint, hitTestRecordV1, interactionTargetObjectId, withBackgroundActivationGuard, withFocusEmulation } from "./relay-dispatch.js";
+import { coordinateHitTarget, dispatchPoint, interactionTargetObjectId, withBackgroundActivationGuard, withFocusEmulation } from "./relay-dispatch.js";
 import { CLICK_TARGET_WAIT_MS, TARGET_STATE_WAIT_MS } from "./relay-limits.js";
 import { delay } from "./relay-shared.js";
 
 export async function dispatchClickActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation, force }) {
 
-			const point = target.coordinate ? target.point : await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
+			let point = target.coordinate ? target.point : await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
 			assertOperation();
 			// A coordinate click is bound to the screenshot epoch and re-hit-tested below; a
 			// ref-bound click must prove its own point is not covered by an overlay.
-			const hitTest = target.coordinate || !hitTestRequiredV1(target.action, force)
-				? (target.coordinate ? "coordinate" : "skipped")
-				: hitTestRecordV1(await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation));
+			let hitTest;
+			if (target.coordinate || !hitTestRequiredV1(target.action, force)) hitTest = target.coordinate ? "coordinate" : "skipped";
+			else {
+				const cleared = await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation);
+				if (cleared?.point) point = cleared.point;
+				hitTest = hitTestRecordV1(cleared);
+			}
 			assertOperation();
 			// Opt-in human input. A coordinate click keeps its exact point: the caller bound it to
 			// a screenshot epoch, so the motion is added but the landing is not moved.
@@ -26,7 +31,7 @@ export async function dispatchClickActionV1({ target, item, payload, stateObject
 			if (humanInput && target.coordinate !== true) {
 				const nudged = humanLandingPointV1(point);
 				const verified = nudged.x === point.x && nudged.y === point.y ? { relation: "self", occluded: false }
-					: await clearDispatchPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
+					: await hitTestPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
 				const relation = hitTestRecordV1(verified);
 				landing = relation === "self" || relation === "descendant" || relation === "ancestor" ? nudged : point;
 			}
@@ -57,9 +62,14 @@ export async function dispatchClickActionV1({ target, item, payload, stateObject
 
 export async function dispatchPointerActionV1({ target, item, payload, stateObjectId, chrome, assertOwned, assertOperation, force }) {
 
-			const point = await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
+			let point = await dispatchPoint(target.debuggee, target.parsed.backendNodeId, CLICK_TARGET_WAIT_MS, true, true, assertOperation);
 			assertOperation();
-			const hitTest = hitTestRequiredV1(target.action, force) ? hitTestRecordV1(await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation)) : "skipped";
+			let hitTest = "skipped";
+			if (hitTestRequiredV1(target.action, force)) {
+				const cleared = await clearDispatchPointV1(target.debuggee, point, target.parsed.backendNodeId, assertOperation);
+				if (cleared?.point) point = cleared.point;
+				hitTest = hitTestRecordV1(cleared);
+			}
 			assertOperation();
 			// Opt-in human input: a curved approach and a real press dwell. The landing point is
 			// re-hit-tested at its own coordinates, because a nudge that lands on a neighbour is
@@ -74,7 +84,7 @@ export async function dispatchPointerActionV1({ target, item, payload, stateObje
 				// descendant or an ancestor of it. Anything else (a neighbour, an overlay, an
 				// unreadable hit test) keeps the exact point the caller authorized.
 				const verified = nudged.x === point.x && nudged.y === point.y ? { relation: "self", occluded: false }
-					: await clearDispatchPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
+					: await hitTestPointV1(target.debuggee, nudged, target.parsed.backendNodeId, assertOperation).catch(() => undefined);
 				const relation = hitTestRecordV1(verified);
 				landing = relation === "self" || relation === "descendant" || relation === "ancestor" ? nudged : point;
 				// The browser's real pointer position is not observable from the relay, so the

@@ -14,14 +14,14 @@ import {
 // cannot debug by hand — these two surfaces exist to make it one command.
 type Client = ReturnType<typeof createHelperClient>;
 
+const CHECK_FLAG = "--check";
+
 interface SetupDependencies {
 	client?: Client;
 	/** How long the interactive command waits for the user to flip the toggles. */
 	timeoutMs?: number;
 	platform?: NodeJS.Platform;
 }
-
-const CHECK_FLAG = "--check";
 
 export function registerComputerSetupCommand(pi: ExtensionAPI, dependencies: SetupDependencies = {}): void {
 	pi.registerCommand("computer-setup", {
@@ -43,7 +43,10 @@ export function registerComputerSetupCommand(pi: ExtensionAPI, dependencies: Set
 					ctx.ui.notify(helperPermissionCopy.unreachable(client.socketPath), "warning");
 					return;
 				}
-				ctx.ui.notify(`Computer Use 权限：${permissionSummary(current.status)}`, current.missing.length === 0 ? "info" : "warning");
+				ctx.ui.notify(
+					`Computer Use 权限：${permissionSummary(current.status)}`,
+					current.missing.length === 0 ? "info" : "warning",
+				);
 				return;
 			}
 			if (!ctx.hasUI) throw new Error("computer-setup 需要交互界面；在终端里运行 rotom helper setup 完成同一件事。");

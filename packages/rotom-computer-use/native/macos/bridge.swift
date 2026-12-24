@@ -1697,7 +1697,7 @@ final class Bridge {
 		let requestedRole = requestedRoot.flatMap { stringAttribute($0, attribute: kAXRoleAttribute as CFString) } ?? ""
 		let isMenuRoot = requestedRole == "AXMenu" || (windowRef?.hasPrefix("cgmenu:") == true)
 		let captureStart = Date()
-		let shouldCapture = !isMenuRoot && (includeImage || readText == "always")
+		let shouldCapture = LookCapturePolicy.shouldCapture(isMenuRoot: isMenuRoot, includeImage: includeImage, readText: readText)
 		let capture = try shouldCapture ? windowId.map { try captureWindow(windowId: $0) } : nil
 		let captureMs = capture.map { _ in elapsedMs(captureStart) } ?? 0
 
@@ -1865,40 +1865,46 @@ final class Bridge {
 		return CGRect(x: x1, y: y1, width: max(0, x2 - x1), height: max(0, y2 - y1))
 	}
 
+	private static let lookWalkNodeLimit = 2000
+	// A sluggish Electron/Chromium/JBR renderer can leave one attribute query stuck;
+	// the per-element messaging timeout plus this walk budget keep `look` bounded well
+	// below the client's 33 s abort and return a truncated outline instead.
+	private static let lookWalkDeadlineSeconds: TimeInterval = 6.0
+
 	private func buildLookOutline(root: AXUIElement, transform: @escaping (CGRect) -> CGRect) -> LookNode {
-		let rootNode = lookNode(element: root, transform: transform, offscreen: false)
-		let nodeLimit = 2000
-		// Apps with slow AX servers (e.g. Outlook) can take >30s to describe; the
-		// client aborts at 33s, so stop walking well before that and return a
-		// truncated outline instead.
-		let deadline = Date().addingTimeInterval(20.0)
+		let rootBatch = AXBatchReader.read(root)
+		let rootNode = lookNode(element: root, batch: rootBatch, transform: transform, offscreen: false)
+		let deadline = Date().addingTimeInterval(Self.lookWalkDeadlineSeconds)
 		var walked = 1
 		var seen = Set<ObjectIdentifier>([ObjectIdentifier(root)])
-		var queue: [(AXUIElement, LookNode)] = [(root, rootNode)]
+		var queue: [(AXUIElement, LookNode, AXBatchSnapshot)] = [(root, rootNode, rootBatch)]
 		var index = 0
 		while index < queue.count {
-			let (element, node) = queue[index]
+			let (_, node, batch) = queue[index]
 			index += 1
-			let children = axElementArray(element, attribute: kAXChildrenAttribute as CFString)
+			let children = batch.children
 			if children.isEmpty { continue }
-			if walked >= nodeLimit || Date() >= deadline {
+			if walked >= Self.lookWalkNodeLimit || Date() >= deadline {
 				node.truncated = true
 				continue
 			}
-			let visibleByKind = visibleChildrenByKind(element)
+			let visibleByKind = visibleChildrenByKind(from: batch)
 			for child in children {
-				if walked >= nodeLimit || Date() >= deadline {
+				if walked >= Self.lookWalkNodeLimit || Date() >= deadline {
 					node.truncated = true
 					break
 				}
 				let identity = ObjectIdentifier(child)
 				if seen.contains(identity) { continue }
 				seen.insert(identity)
-				let role = stringAttribute(child, attribute: kAXRoleAttribute as CFString) ?? ""
+				let childBatch = AXBatchReader.read(child)
+				let role = childBatch.role
 				let offscreen = childOffscreen(child, role: role, visibleByKind: visibleByKind)
-				let childNode = lookNode(element: child, transform: transform, offscreen: offscreen)
+				let childNode = lookNode(element: child, batch: childBatch, transform: transform, offscreen: offscreen)
 				node.children.append(childNode)
-				queue.append((child, childNode))
+				if LookWalkPolicy.shouldEnqueueChildren(offscreen: offscreen, focused: childBatch.focused, role: role) {
+					queue.append((child, childNode, childBatch))
+				}
 				walked += 1
 			}
 		}
@@ -1906,29 +1912,36 @@ final class Bridge {
 	}
 
 	private func lookNode(element: AXUIElement, transform: (CGRect) -> CGRect, offscreen: Bool) -> LookNode {
-		let role = stringAttribute(element, attribute: kAXRoleAttribute as CFString) ?? ""
-		let subrole = stringAttribute(element, attribute: kAXSubroleAttribute as CFString) ?? ""
-		let actions = actionNames(element)
+		lookNode(element: element, batch: AXBatchReader.read(element), transform: transform, offscreen: offscreen)
+	}
+
+	private func lookNode(element: AXUIElement, batch: AXBatchSnapshot, transform: (CGRect) -> CGRect, offscreen: Bool) -> LookNode {
+		let role = batch.role
+		let subrole = batch.subrole
+		let actions = batch.actionsDecoded ? batch.actions : actionNames(element)
 		var valueSettable = DarwinBoolean(false)
 		let valueStatus = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable)
 		var focusedSettable = DarwinBoolean(false)
 		let focusedStatus = AXUIElementIsAttributeSettable(element, kAXFocusedAttribute as CFString, &focusedSettable)
-		let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXTextView", "AXSearchField", "AXComboBox", "AXEditableText", "AXSecureTextField"]
-		let title = stringAttribute(element, attribute: kAXTitleAttribute as CFString) ?? ""
-		let description = stringAttribute(element, attribute: kAXDescriptionAttribute as CFString) ?? ""
-		let value = displayValue(element, role: role, subrole: subrole)
-		let screenRect = frameForElement(element) ?? .zero
+		let textRoles = LookWalkPolicy.textInputRoles
+		let title = batch.title
+		let description = batch.description
+		let value = isSecureTextElement(role: role, subrole: subrole) ? "" : (batch.value ?? "")
+		let screenRect = batch.frame ?? .zero
+		let identifier = batch.identifier
+		let scrollActions: Set<String> = [axScrollDownAction as String, axScrollUpAction as String, axScrollLeftAction as String, axScrollRightAction as String]
+		let canScroll = !scrollActions.isDisjoint(with: Set(actions))
 		let node = LookNode(
 			element: element,
 			ref: refStore.storeElement(element, snapshot: AXRefStore.Snapshot(
 				role: role,
-				identifier: stringAttribute(element, attribute: "AXIdentifier" as CFString) ?? "",
+				identifier: identifier,
 				label: normalizedLabel([title, description, value].joined(separator: " ")),
 				rect: screenRect
 			)),
 			role: role,
 			subrole: subrole,
-			identifier: stringAttribute(element, attribute: "AXIdentifier" as CFString) ?? "",
+			identifier: identifier,
 			title: title,
 			description: description,
 			value: value,
@@ -1936,33 +1949,32 @@ final class Bridge {
 			canPress: actions.contains(kAXPressAction as String),
 			canFocus: focusedStatus == .success && focusedSettable.boolValue,
 			canSetValue: valueStatus == .success && valueSettable.boolValue,
-			canScroll: supportsAnyScrollAction(element),
+			canScroll: canScroll,
 			canIncrement: actions.contains(kAXIncrementAction as String),
 			canDecrement: actions.contains(kAXDecrementAction as String),
 			isTextInput: textRoles.contains(role),
 			rect: transform(screenRect),
-			focused: boolAttribute(element, attribute: kAXFocusedAttribute as CFString) == true,
+			focused: batch.focused,
 			offscreen: offscreen
 		)
 		if role == "AXSecureTextField" {
 			node.secure = true
 		}
 		if node.canScroll {
-			let rows = axElementArray(element, attribute: kAXRowsAttribute as CFString)
-			let visibleRows = axElementArrayIfPresent(element, attribute: kAXVisibleRowsAttribute as CFString)
-			if !rows.isEmpty, let visibleRows {
+			let rows = batch.rows
+			if !rows.isEmpty, let visibleRows = batch.visibleRows {
 				node.scrollExtent = ["seen": visibleRows.count, "total": rows.count]
 			}
 		}
 		return node
 	}
 
-	private func visibleChildrenByKind(_ element: AXUIElement) -> [String: [AXUIElement]?] {
+	private func visibleChildrenByKind(from batch: AXBatchSnapshot) -> [String: [AXUIElement]?] {
 		[
-			"AXRow": axElementArrayIfPresent(element, attribute: kAXVisibleRowsAttribute as CFString),
-			"AXColumn": axElementArrayIfPresent(element, attribute: kAXVisibleColumnsAttribute as CFString),
-			"AXCell": axElementArrayIfPresent(element, attribute: kAXVisibleCellsAttribute as CFString),
-			"*": axElementArrayIfPresent(element, attribute: kAXVisibleChildrenAttribute as CFString),
+			"AXRow": batch.visibleRows,
+			"AXColumn": batch.visibleColumns,
+			"AXCell": batch.visibleCells,
+			"*": batch.visibleChildren,
 		]
 	}
 
@@ -2259,10 +2271,104 @@ final class Bridge {
 		return describeOpenTarget(element).json
 	}
 
+	/// Tiered `act` entry point.
+	///
+	/// Only `policy == "default"` may escalate from the background tier to a transient
+	/// foreground dispatch; `ax_only`, `background` and `background_text` stay strictly
+	/// background. The foreground dispatch snapshots frontmost app + pasteboard and
+	/// restores both in a `defer`.
 	private func act(_ request: [String: Any]) throws -> [String: Any] {
 		let previousAgent = Thread.current.threadDictionary["rotom-request-agent"]
 		if let agent = try leaseGuard.check(request, command: "act") { Thread.current.threadDictionary["rotom-request-agent"] = agent }
 		defer { Thread.current.threadDictionary["rotom-request-agent"] = previousAgent }
+		let policy = optionalStringArg(request, "policy") ?? "default"
+		let params = request["params"] as? [String: Any] ?? [:]
+		let requestedDelivery = params["delivery"] as? String
+		let pid = Int32(try intArg(request, "pid"))
+		let tierOneDelivery = BackgroundDeliveryPolicy.tierOneDelivery(policy: policy, requestedDelivery: requestedDelivery)
+		guard policy == "default" else {
+			return try actOnce(request, deliveryOverride: tierOneDelivery)
+		}
+		let targetIsNonAX = nonAXTarget(pid: pid, request: request)
+		do {
+			let result = try actOnce(request, deliveryOverride: tierOneDelivery)
+			let outcome = result["outcome"] as? String
+			let decision = BackgroundDeliveryPolicy.decideTwoTierDelivery(policy: policy, backgroundOutcome: outcome, errorCode: nil, targetIsNonAX: targetIsNonAX)
+			guard decision.escalateToForeground else { return result }
+			return try runTransientForeground(request, pid: pid, backgroundAttempt: outcome ?? "unknown", decision: decision)
+		} catch let failure as BridgeFailure {
+			if failure.code == "l2_unavailable", tierOneDelivery == "l2" {
+				// Repeat the same background action over pid posting before escalating.
+				do {
+					let result = try actOnce(request, deliveryOverride: "pid")
+					let outcome = result["outcome"] as? String
+					let decision = BackgroundDeliveryPolicy.decideTwoTierDelivery(policy: policy, backgroundOutcome: outcome, errorCode: nil, targetIsNonAX: targetIsNonAX)
+					guard decision.escalateToForeground else { return result }
+					return try runTransientForeground(request, pid: pid, backgroundAttempt: outcome ?? "unknown", decision: decision)
+				} catch let pidFailure as BridgeFailure {
+					let decision = BackgroundDeliveryPolicy.decideTwoTierDelivery(policy: policy, backgroundOutcome: nil, errorCode: pidFailure.code, targetIsNonAX: targetIsNonAX)
+					guard decision.escalateToForeground else { throw pidFailure }
+					return try runTransientForeground(request, pid: pid, backgroundAttempt: pidFailure.code, decision: decision)
+				}
+			}
+			let decision = BackgroundDeliveryPolicy.decideTwoTierDelivery(policy: policy, backgroundOutcome: nil, errorCode: failure.code, targetIsNonAX: targetIsNonAX)
+			guard decision.escalateToForeground else { throw failure }
+			return try runTransientForeground(request, pid: pid, backgroundAttempt: failure.code, decision: decision)
+		}
+	}
+
+	private func nonAXTarget(pid: Int32, request: [String: Any]) -> Bool {
+		let bundleId = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+		let target = request["target"] as? [String: Any] ?? [:]
+		var role = ""
+		var hasWebArea = false
+		if let ref = target["ref"] as? String, let element = refStore.element(for: ref) {
+			role = stringAttribute(element, attribute: kAXRoleAttribute as CFString) ?? ""
+			hasWebArea = role == "AXWebArea" || hasAncestorRole(element, role: "AXWebArea")
+		}
+		return BackgroundDeliveryPolicy.isNonAXTarget(bundleId: bundleId, hasWebAreaAncestor: hasWebArea, role: role)
+	}
+
+	private func runTransientForeground(_ request: [String: Any], pid: Int32, backgroundAttempt: String, decision: TwoTierDecision) throws -> [String: Any] {
+		var foregroundResult: [String: Any]?
+		var foregroundError: Error?
+		var restoreOutcome: TransientForegroundSession.RestoreOutcome?
+		do {
+			let session = TransientForegroundSession()
+			defer {
+				restoreOutcome = session.restore(
+					targetPid: pid,
+					activate: { guardedActivate($0) },
+					userActive: { userActivityMonitor.userActive(within: 2.0) || !TakeoverState.quiet(userActivityMonitor.snapshot()) }
+				)
+			}
+			do {
+				foregroundResult = try actOnce(request, deliveryOverride: "hid")
+			} catch {
+				foregroundError = error
+			}
+		}
+		if let foregroundError { throw foregroundError }
+		guard var merged = foregroundResult else {
+			throw BridgeFailure(message: "Foreground escalation returned no result", code: "foreground_failed")
+		}
+		var evidence = (merged["evidence"] as? [String: Any]) ?? [:]
+		var twoTier: [String: Any] = [
+			"backgroundAttempt": backgroundAttempt,
+			"escalatedToForeground": true,
+			"reason": decision.reason,
+		]
+		if let restoreOutcome {
+			twoTier["restored"] = restoreOutcome.restored
+			twoTier["frontmostRestored"] = restoreOutcome.frontmostRestored
+			twoTier["pasteboardRestored"] = restoreOutcome.pasteboardRestored
+		}
+		evidence["twoTier"] = twoTier
+		merged["evidence"] = evidence
+		return merged
+	}
+
+	private func actOnce(_ request: [String: Any], deliveryOverride: String? = nil) throws -> [String: Any] {
 		let lookId = try stringArg(request, "lookId")
 		guard let record = lookRecord(for: lookId) else {
 			throw BridgeFailure(message: "Look id '\(lookId)' is no longer available", code: "stale_look")
@@ -2286,19 +2392,18 @@ final class Bridge {
 		// missing. Measured 2026-11-06: the check asked for `l2` under `background` and
 		// got `pid`, so the directed-delivery signature had never actually run.
 		let delivery: String
-		if requestedDelivery == "l2" {
-			delivery = "l2"
-		} else if policy == "background" || policy == "background_text" {
-			delivery = "pid"
-		} else if requestedDelivery == "pid" {
-			delivery = "pid"
+		if let deliveryOverride {
+			delivery = deliveryOverride
 		} else {
-			delivery = "hid"
+			delivery = BackgroundDeliveryPolicy.tierOneDelivery(policy: policy, requestedDelivery: requestedDelivery)
 		}
 		// `ax_only` promises no physical input, exactly like the Windows and Linux
 		// bridges where the coordinate fallback is blocked. Falling back to HID here
 		// would move the user's cursor or type into their frontmost window.
 		if policy == "ax_only" {
+			if BackgroundDeliveryPolicy.rejectsPhysicalDelivery(policy: policy, delivery: delivery) {
+				throw BridgeFailure(message: "ax_only cannot post physical input for \(action); use background_text, background or foreground", code: "foreground_required")
+			}
 			let physicalOnly: Set<String> = ["typeText", "keypress", "scroll", "drag", "moveMouse", "hover"]
 			if physicalOnly.contains(action) {
 				throw BridgeFailure(message: "ax_only cannot deliver \(action); use background_text, background or foreground", code: "foreground_required")
@@ -3690,15 +3795,7 @@ final class Bridge {
 
 			let task = Task {
 				defer { semaphore.signal() }
-				do {
-					if Task.isCancelled {
-						return
-					}
-					let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-					guard let window = shareable.windows.first(where: { $0.windowID == windowId }) else {
-						throw BridgeFailure(message: "Window \(windowId) is not available for capture", code: "window_not_found")
-					}
-
+				func capture(_ window: SCWindow) async throws -> CGImage {
 					let filter = SCContentFilter(desktopIndependentWindow: window)
 					let config = SCStreamConfiguration()
 					// Avoid ScreenCaptureKit's default 1920x1080 canvas for window captures.
@@ -3707,9 +3804,39 @@ final class Bridge {
 					config.height = max(1, Int((window.frame.height * scale).rounded()))
 					config.showsCursor = false
 					config.ignoreShadowsSingleWindow = true
-
-					let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-					capturedImage.value = image
+					return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+				}
+				do {
+					if Task.isCancelled {
+						return
+					}
+					if let cached = ShareableContentCache.shared.take(windowId: windowId) {
+						let liveBounds = self.windowInfo(windowId: windowId)?.bounds
+						if CachedFramePolicy.isStale(cached: cached.frame, live: liveBounds) {
+							ShareableContentCache.shared.invalidate(windowId)
+						} else {
+							do {
+								capturedImage.value = try await capture(cached)
+								ShareableContentCache.shared.put(cached)
+								return
+							} catch {
+								// Stale or unusable entry: bypass the cache for this attempt.
+								ShareableContentCache.shared.invalidate(windowId)
+							}
+						}
+					}
+					let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+					ShareableContentCache.shared.store(shareable.windows)
+					guard let window = shareable.windows.first(where: { $0.windowID == windowId }) else {
+						ShareableContentCache.shared.invalidateAll()
+						throw BridgeFailure(message: "Window \(windowId) is not available for capture", code: "window_not_found")
+					}
+					do {
+						capturedImage.value = try await capture(window)
+					} catch {
+						ShareableContentCache.shared.invalidate(windowId)
+						throw error
+					}
 				} catch {
 					capturedError.value = error
 				}
@@ -3719,6 +3846,7 @@ final class Bridge {
 				// The fetch did not answer inside a short budget. Open the session circuit so
 				// no later capture waits on it again, then use the same fallback path.
 				ScreenCaptureProbe.shared.recordTimeout()
+				ShareableContentCache.shared.invalidate(windowId)
 				task.cancel()
 				if let payload = try cgWindowScreenshotFallback(windowId: windowId) {
 					return payload
@@ -3729,6 +3857,7 @@ final class Bridge {
 			ScreenCaptureProbe.shared.recordAnswer(listed: capturedImage.value != nil)
 
 			if let error = capturedError.value {
+				ShareableContentCache.shared.invalidate(windowId)
 				if let payload = try cgWindowScreenshotFallback(windowId: windowId) {
 					return payload
 				}
@@ -3739,6 +3868,7 @@ final class Bridge {
 			}
 
 			guard let image = capturedImage.value else {
+				ShareableContentCache.shared.invalidate(windowId)
 				if let payload = try cgWindowScreenshotFallback(windowId: windowId) {
 					return payload
 				}
@@ -3845,6 +3975,13 @@ final class Bridge {
 
 	@available(macOS 14.0, *)
 	private func currentWindowBoundsViaScreenCaptureKit(windowId: UInt32) -> CGRect? {
+		if let cached = ShareableContentCache.shared.window(for: windowId) {
+			let liveBounds = windowInfo(windowId: windowId)?.bounds
+			if !CachedFramePolicy.isStale(cached: cached.frame, live: liveBounds) {
+				return cached.frame
+			}
+			ShareableContentCache.shared.invalidate(windowId)
+		}
 		let semaphore = DispatchSemaphore(value: 0)
 		let output = Box<CGRect?>(nil)
 
@@ -3855,16 +3992,21 @@ final class Bridge {
 					return
 				}
 				let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+				ShareableContentCache.shared.store(shareable.windows)
 				if let window = shareable.windows.first(where: { $0.windowID == windowId }) {
 					output.value = window.frame
+				} else {
+					ShareableContentCache.shared.invalidateAll()
 				}
 			} catch {
+				ShareableContentCache.shared.invalidate(windowId)
 				output.value = nil
 			}
 		}
 
 		if semaphore.wait(timeout: .now() + .seconds(2)) == .timedOut {
 			task.cancel()
+			ShareableContentCache.shared.invalidate(windowId)
 			ScreenCaptureProbe.shared.recordTimeout()
 			return nil
 		}
@@ -4634,6 +4776,8 @@ struct PiComputerUseHelper {
 		if CommandLine.arguments.contains("--input-source-self-test") { exit(Int32(InputSourcePolicy.selfTest())) }
 		if CommandLine.arguments.contains("--takeover-state-self-test") { exit(Int32(TakeoverStateSelfTest.run())) }
 		if CommandLine.arguments.contains("--background-policy-self-test") { exit(Int32(BackgroundPolicySelfTest.run())) }
+		if CommandLine.arguments.contains("--ax-batch-self-test") { exit(Int32(AXBatchSelfTest.run())) }
+		if CommandLine.arguments.contains("--background-delivery-self-test") { exit(Int32(BackgroundDeliverySelfTest.run())) }
 		if CommandLine.arguments.contains("--permission-guide-self-test") { exit(Int32(PermissionGuideSelfTest.run())) }
 		if CommandLine.arguments.contains("--mouse-target-self-test") {
 			exit(Int32(MouseEventTargetSelfTest.run()))

@@ -1,7 +1,7 @@
 import { QoderError } from './auth.mjs';
 import { creditFields } from './credits.mjs';
-import { QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT, reasoningItem } from './capabilities.mjs';
-import { usageOnly, emptyContextManagement, legacyTiming, parseFrame } from './stream-frames.mjs';
+import { QODER_REASONING_FORMAT, SONUS_REASONING_FORMAT, ULTIMATE_COSY_REASONING_FORMAT, reasoningItem, failOpaqueReasoning as failOpaque } from './capabilities.mjs';
+import { usageOnly, emptyContextManagement, legacyTiming, parseFrame, classifyErrorFrame } from './stream-frames.mjs';
 
 const encoder = new TextEncoder();
 const fail = (code) => { throw new QoderError(code); };
@@ -67,8 +67,10 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       try { envelope = JSON.parse(data); } catch { fail('invalid_sse_json'); }
       if (!record(envelope) || envelope.statusCodeValue !== 200) {
         const bodyText = typeof envelope?.body === 'string' ? envelope.body.toLowerCase() : '';
-        try { void Promise.resolve(onDiagnostic?.({ code: 'legacy_error', status: Number.isSafeInteger(envelope?.statusCodeValue) ? envelope.statusCodeValue : null, categories: ['tool', 'content', 'null', 'reasoning', 'model', 'parameter', 'quota', 'permission', 'invalid'].filter(k => bodyText.includes(k)) })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
-        fail('upstream_error_frame');
+        const status = Number.isSafeInteger(envelope?.statusCodeValue) ? envelope.statusCodeValue : null;
+        const classified = classifyErrorFrame(status, bodyText);
+        try { void Promise.resolve(onDiagnostic?.({ code: 'legacy_error', status, categories: ['tool', 'content', 'null', 'reasoning', 'model', 'parameter', 'quota', 'permission', 'invalid'].filter(k => bodyText.includes(k)), terminalCode: classified.code })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
+        fail(classified.code);
       }
       if (typeof envelope.body !== 'string') fail('invalid_legacy_envelope');
       data = envelope.body;
@@ -93,8 +95,13 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       fail('invalid_sse_json');
     }
     if (!record(chunk) || chunk.error || (chunk.code !== undefined && chunk.code !== 0 && chunk.code !== 200)) {
-      try { void Promise.resolve(onDiagnostic?.({ code: 'upstream_error_frame', status: Number.isSafeInteger(chunk?.code) ? chunk.code : null, hasError: Boolean(chunk?.error) })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
-      fail('upstream_error_frame');
+      const status = Number.isSafeInteger(chunk?.code) ? chunk.code : Number.isSafeInteger(chunk?.status) ? chunk.status : null;
+      const detail = typeof chunk?.error === 'boolean'
+        ? chunk?.error_code ?? chunk?.message ?? chunk?.msg
+        : chunk?.error ?? chunk?.error_code ?? chunk?.message ?? chunk?.msg;
+      const classified = classifyErrorFrame(status, detail);
+      try { void Promise.resolve(onDiagnostic?.({ code: 'upstream_error_frame', status, hasError: Boolean(chunk?.error), terminalCode: classified.code })).catch(() => {}); } catch { /* Allowlisted metadata only. */ }
+      fail(classified.code);
     }
     // Ultimate COSY emits this empty metadata frame between text and finish.
     // It carries no content or applied edits and is NOT terminal evidence.
@@ -117,11 +124,11 @@ export async function* qoderChunks(body, { signal, toolNames = [], onDiagnostic,
       const delta = choice.delta === undefined && allowOpaqueReasoning && opaqueModelId === 'ultimate' && ['stop', 'tool_calls'].includes(choice.finish_reason) && !('message' in choice) ? {} : choice.delta;
       if (!record(delta)) fail('invalid_delta');
       // Preserve only supported model content, never raw_usage/account metadata.
-      if (delta.reasoning_details || delta.reasoning_content_signature) fail('opaque_reasoning_replay_unsupported');
+      if (delta.reasoning_details || delta.reasoning_content_signature) failOpaque('unsupported_field', onDiagnostic);
       let opaque;
       if (delta.reasoning_item != null) {
-        if (!allowReasoning || !allowOpaqueReasoning || opaqueSeen || finished) fail('opaque_reasoning_replay_unsupported');
-        opaque = reasoningItem(delta.reasoning_item, opaqueModelId, allowLegacyEnvelope && opaqueModelId === 'ultimate' && Object.hasOwn(delta.reasoning_item, 'target_hash')); opaqueSeen = true;
+        if (!allowReasoning || !allowOpaqueReasoning || opaqueSeen || finished) failOpaque(!allowReasoning ? 'reasoning_not_enabled' : !allowOpaqueReasoning ? 'opaque_not_enabled' : opaqueSeen ? 'duplicate_item' : 'item_after_finish', onDiagnostic);
+        opaque = reasoningItem(delta.reasoning_item, opaqueModelId, allowLegacyEnvelope && opaqueModelId === 'ultimate' && Object.hasOwn(delta.reasoning_item, 'target_hash'), onDiagnostic); opaqueSeen = true;
       }
       if (delta.reasoning || delta.reasoning_text) fail('unsupported_reasoning_field');
       if (delta.reasoning_content && !allowReasoning) fail('reasoning_not_validated');

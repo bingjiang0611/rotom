@@ -35,6 +35,7 @@ export function createThenRunSchema(description: string) {
 		Type.Object(
 			{
 				command: Type.String({
+					minLength: 1,
 					description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
 				}),
 				timeout: Type.Optional(
@@ -44,9 +45,21 @@ export function createThenRunSchema(description: string) {
 					}),
 				),
 			},
-			{ description },
+			{ additionalProperties: false, description },
 		),
 	);
+}
+
+/** Accept both `"cmd"` (models' most common shape) and `{ command, timeout? }`. */
+export function normalizeThenRun(value: unknown): ThenRunInput | undefined {
+	if (typeof value === "string") {
+		return value.length > 0 ? { command: value } : undefined;
+	}
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const record = value as { command?: unknown; timeout?: unknown };
+	if (typeof record.command !== "string" || record.command.length === 0) return undefined;
+	if (record.timeout !== undefined && typeof record.timeout !== "number") return undefined;
+	return record.timeout === undefined ? { command: record.command } : { command: record.command, timeout: record.timeout };
 }
 
 function errorText(error: unknown): string {

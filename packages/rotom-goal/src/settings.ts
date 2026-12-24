@@ -22,6 +22,15 @@ export interface GoalSettings {
 		automaticTurns: ContinuationLimit;
 		noProgressTurns: ContinuationLimit;
 	};
+	/**
+	 * Soft review checkpoints for otherwise unbounded goals. A crossed threshold
+	 * pauses the Goal with a progress summary so the user can continue, adjust, or
+	 * stop. Explicit per-Goal token budgets replace the token checkpoint.
+	 */
+	checkpoints: {
+		automaticTurns: ContinuationLimit;
+		tokens: ContinuationLimit;
+	};
 }
 
 export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
@@ -29,6 +38,7 @@ export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
 	resumeOnRestore: true,
 	rpc: { enabled: false },
 	continuationLimits: { automaticTurns: null, noProgressTurns: 3 },
+	checkpoints: { automaticTurns: 60, tokens: 30_000_000 },
 };
 
 export type GoalSettingsLoadResult =
@@ -94,11 +104,37 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
 		: DEFAULT_GOAL_SETTINGS.continuationLimits.noProgressTurns;
 	if (automaticTurns === undefined || noProgressTurns === undefined) return undefined;
 
+	const checkpointsValue = Object.hasOwn(value, "checkpoints")
+		? Reflect.get(value, "checkpoints")
+		: undefined;
+	if (
+		checkpointsValue !== undefined &&
+		(typeof checkpointsValue !== "object" ||
+			checkpointsValue === null ||
+			Array.isArray(checkpointsValue))
+	) {
+		return undefined;
+	}
+	const checkpointTurns = checkpointsValue
+		? normalizeContinuationLimit(
+				Reflect.get(checkpointsValue, "automaticTurns"),
+				DEFAULT_GOAL_SETTINGS.checkpoints.automaticTurns,
+			)
+		: DEFAULT_GOAL_SETTINGS.checkpoints.automaticTurns;
+	const checkpointTokens = checkpointsValue
+		? normalizeContinuationLimit(
+				Reflect.get(checkpointsValue, "tokens"),
+				DEFAULT_GOAL_SETTINGS.checkpoints.tokens,
+			)
+		: DEFAULT_GOAL_SETTINGS.checkpoints.tokens;
+	if (checkpointTurns === undefined || checkpointTokens === undefined) return undefined;
+
 	return {
 		completionReview,
 		resumeOnRestore,
 		rpc: { enabled: rpcEnabled },
 		continuationLimits: { automaticTurns, noProgressTurns },
+		checkpoints: { automaticTurns: checkpointTurns, tokens: checkpointTokens },
 	};
 }
 
@@ -135,6 +171,7 @@ export function saveGoalSettings(
 
 	const rpc = ownRecord(raw.rpc) ?? {};
 	const continuationLimits = ownRecord(raw.continuationLimits) ?? {};
+	const checkpoints = ownRecord(raw.checkpoints) ?? {};
 	const document = `${JSON.stringify(
 		{
 			...raw,
@@ -145,6 +182,11 @@ export function saveGoalSettings(
 				...continuationLimits,
 				automaticTurns: normalized.continuationLimits.automaticTurns,
 				noProgressTurns: normalized.continuationLimits.noProgressTurns,
+			},
+			checkpoints: {
+				...checkpoints,
+				automaticTurns: normalized.checkpoints.automaticTurns,
+				tokens: normalized.checkpoints.tokens,
 			},
 		},
 		null,

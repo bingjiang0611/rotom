@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { access } from "node:fs/promises";
 import net from "node:net";
@@ -7,10 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult, AgentToolUpdateCallback, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { canRetryInForeground, outcomeAfterCheck, outcomeAfterObservedValues, prepareAction, prepareActionBatch, type ActionEnvironment, type ActionState, type PreparedAction } from "./actions.ts";
-import { cdpClickForContext, cdpDragForContext, cdpEvaluateForContext, cdpKeypressForContext, cdpMouseForContext, cdpNavigateContext, cdpScrollForContext, cdpSnapshotForContext, cdpTabForWindow, cdpTypeFocusedForContext, cdpTypeForContext, disconnectCdp, listCdpPageContexts, type CdpConsoleEntry, type CdpPageSnapshot } from "./cdp.ts";
+import { cdpClickForContext, cdpSnapshotForWindow, cdpTabForWindow, cdpDragForContext, cdpEvaluateForContext, cdpKeypressForContext, cdpMouseForContext, cdpNavigateContext, cdpScrollForContext, cdpSnapshotForContext, cdpSnapshotForTab, cdpTypeFocusedForContext, cdpTypeForContext, disconnectCdp, listCdpPageContexts, type CdpConsoleEntry, type CdpPageSnapshot } from "./cdp.ts";
 import { getComputerUseConfig, isBrowserUseEnabled, isHeadlessMode, loadComputerUseConfig } from "./config.ts";
 import { noteAfterAct, noteFromLook, noteRegionKeyForRef, renderNote, type WindowNote } from "./note.ts";
 import { foldToBudget, graftScopedOutline, nodeByRef, outlineHasSecureField, outlineNodeLabel, outlineNodePath, rankedTextMatch, restoreOutline, searchOutline, searchOutlineRanked, serializeOutline, serializeOutlineNodeShallow, serializeOutlineSearchMatch, type LookResponse, type Outline, type OutlineChange, type OutlineNode, type OutlineSearchMatch, type SerializedOutline, type SerializedOutlineNode, type SerializedOutlineSearchMatch } from "./outline.ts";
+import { clearArtifactCache, externalizeImage, externalizeOutline, resolveOutlineArtifact, setArtifactSession, type ImageArtifactRef, type OutlineArtifactRef } from "./artifacts.ts";
 import { applyOutputEnvelope, boundToolError, clearStoredOutputs, readStoredOutput, UI_TEXT_PAGE_CHARS } from "./output.ts";
 import { AGENT_TOOL_NAMES, type ActParams, type EvaluateBrowserParams, type ExpandUiParams, type ImageMode, type InspectUiParams, type LaunchBrowserParams, type FindParams, type NavigateBrowserParams, type ObserveParams, type ObserveTargetParams, type ReadTextParams, type RootSelector, type SearchUiParams, type UiAction, type WaitForParams } from "./contract.ts";
 import { toFiniteNumber } from "./platform/coerce.ts";
@@ -32,6 +33,7 @@ import { isExternalOpen, type OpenTarget } from "./open-target.ts";
 import { createBrokerApprovalHandler } from "./broker/approval-ui.ts";
 import { processAncestry } from "./broker/identity.ts";
 import { leaseConflictResult } from "./broker/lease-result.ts";
+import { helperLeaseResourceKey } from "./broker/lease-token.ts";
 import { excludeHostRoots, excludeInternalRoots, hostTargetRefusal, resolveHostApp, type HostAppInfo } from "./policy/host-exclusion.ts";
 import { TakeoverController, type TakeoverBackend } from "./takeover.ts";
 import { backgroundDelivery } from "./policy/l2-compat.ts";
@@ -42,7 +44,8 @@ import { attemptWithDeliveryFallback } from "./tools/act-delivery.ts";
 import { appIntent, clipboardIntent, windowIntent } from "./tools/intents.ts";
 import { scoreWindow, shouldPreferForegroundModalWindow } from "./root-selection.ts";
 import { SavedStates, type CurrentCapture, type CurrentTarget, type OperationState } from "./state.ts";
-import { changesBetween, renderChanges, stabilizeRefs } from "./view.ts";
+import { shouldUseCdpFastLane } from "./cdp-tab-pick.ts";
+import { changesBetween, outlineFingerprint, renderChanges, stabilizeRefs } from "./view.ts";
 import { redactParams, TraceRecorder, type TraceEntry } from "./trace/recorder.ts";
 import { exportTraceMarkdown } from "./trace/report.ts";
 export type { ActParams, EvaluateBrowserParams, ExpandUiParams, ImageMode, InspectUiParams, LaunchBrowserParams, FindParams, MouseButtonName, NavigateBrowserParams, ObserveParams, ObserveTargetParams, ReadTextParams, RootSelector, SearchUiParams, StateTargetParams, UiAction, WaitForParams } from "./contract.ts";
@@ -90,12 +93,16 @@ interface ExecutionTrace {
 	/** The user stopped this agent through the broker or the helper menu. */
 	stoppedByUser?: boolean;
 	verification?: {
-		status: "verified" | "preexisting" | "failed" | "unproven";
+		status: "verified" | "preexisting" | "failed" | "unproven" | "observed_change" | "no_observed_change";
+		/** Where the evidence came from: explicit expect, computed outline/screenshot diff, or target close. */
+		source?: "expect" | "observed_diff" | "target_closed";
 		text?: string;
 		role?: string;
 		value?: string;
 		gone?: boolean;
-		timeoutMs: number;
+		timeoutMs?: number;
+		changedNodeCount?: number;
+		screenshotChanged?: boolean;
 	};
 }
 
@@ -124,7 +131,10 @@ interface ComputerUseDetails {
 	changes?: OutlineChange[];
 	viewReason?: "root_replaced" | "change_budget_exceeded" | "identity_confidence_low";
 	renderedOutline?: string;
+	/** Legacy inline outline; new results persist only the artifact pointer below. */
 	outline?: SerializedOutline;
+	outlineArtifact?: OutlineArtifactRef;
+	imageArtifact?: ImageArtifactRef;
 	note?: WindowNote;
 	activation: ActivationFlags;
 	execution: ExecutionTrace;
@@ -177,7 +187,7 @@ interface BrowserObservationDetails {
 	view: "full" | "diff";
 	changes?: OutlineChange[];
 	root: { ref: string; kind: "browser_page"; title: string; url: string };
-	outline: SerializedOutline;
+	outlineArtifact: OutlineArtifactRef;
 	renderedOutline: string;
 	/** False when the accessibility scan failed, so missing nodes are not missing elements. */
 	scanComplete?: boolean;
@@ -189,7 +199,7 @@ interface EvaluateBrowserDetails {
 	stateId: string;
 	view: "full" | "diff";
 	changes?: OutlineChange[];
-	outline: SerializedOutline;
+	outlineArtifact: OutlineArtifactRef;
 	renderedOutline: string;
 }
 
@@ -225,7 +235,7 @@ interface WaitForDetails {
 	role?: string;
 	value?: string;
 	scopeRef?: string;
-	outline: SerializedOutline;
+	outlineArtifact: OutlineArtifactRef;
 	renderedOutline: string;
 }
 
@@ -233,7 +243,7 @@ interface OutlineToolDetails {
 	tool: "search_ui" | "expand_ui" | "inspect_ui";
 	stateId?: string;
 	lookId?: string;
-	outline?: SerializedOutline;
+	outlineArtifact?: OutlineArtifactRef;
 	renderedOutline?: string;
 	totalMatches?: number;
 	returned?: number;
@@ -321,7 +331,10 @@ function operationState(): OperationState {
 	return savedStates.current();
 }
 
-function desktopResourceKey(target: Pick<CurrentTarget, "pid">): string {
+export function desktopResourceKey(target: Pick<CurrentTarget, "pid" | "windowRef" | "windowId">): string {
+	// OS-stable pid scope: cross-process broker arbitration, cu_session transfer and
+	// the helper's LeaseGuard all key on desktop-pid:<pid>. Session-local @rN refs
+	// are not stable across processes and must never define a lease identity.
 	return `desktop-pid:${target.pid}`;
 }
 
@@ -361,6 +374,7 @@ export async function shutdownComputerUseSession(): Promise<void> {
 	runtimeState.previousCdpPort = undefined;
 
 	savedStates.clear();
+	clearArtifactCache();
 	clearStoredOutputs();
 	runtimeState.windowRefs.clear();
 	runtimeState.windowRefByIdentity.clear();
@@ -386,9 +400,11 @@ function currentDeliveryPolicy(): DeliveryPolicy {
 function nativeInputDelivery(policy = currentDeliveryPolicy(), target?: Pick<ResolvedTarget, "bundleId" | "appName">): NativeInputDelivery {
 	if (policy === "foreground") return "hid";
 	// Whitelisted apps get the window-targeted channel; everything else keeps
-	// pid-targeted posting. L2 fails with `l2_unavailable` when the platform build lacks
-	// the delivery symbol, which the act path answers by repeating over pid posting.
-	if (policy === "background" && target) return backgroundDelivery(target.bundleId, target.appName);
+	// pid-targeted posting. `default` is background-first too, so it uses the same
+	// tier-1 transport and lets the helper escalate transiently only on failure. L2
+	// fails with `l2_unavailable` when the platform build lacks the delivery symbol,
+	// which the act path answers by repeating over pid posting.
+	if ((policy === "background" || policy === "default") && target) return backgroundDelivery(target.bundleId, target.appName);
 	return "pid";
 }
 
@@ -466,7 +482,7 @@ function leaseApp(target: ResolvedTarget | CurrentTarget) {
  * prove; with one, the helper refuses a write that carries no valid token.
  */
 function helperLeaseOf(resourceKey: string, grant: { token?: string }): HelperLease | undefined {
-	return grant.token ? { token: grant.token, resourceKey } : undefined;
+	return grant.token ? { token: grant.token, resourceKey: helperLeaseResourceKey(resourceKey) } : undefined;
 }
 
 async function withWindowWriteLock<T>(target: ResolvedTarget | CurrentTarget, work: (lease: HelperLease | undefined) => Promise<T>, lease?: LeaseContext): Promise<T> {
@@ -1236,7 +1252,10 @@ async function buildToolResult(
 		changes: useDiff ? transition?.changes : undefined,
 		viewReason: transition?.useFullView ? transition.reason : undefined,
 		renderedOutline: folded.text,
-		outline: serializeOutline(result.outline),
+		outlineArtifact: externalizeOutline(serializeOutline(result.outline)),
+		...(fallbackReason && result.look.image?.jpegBase64
+			? { imageArtifact: externalizeImage(result.look.image.jpegBase64, { mimeType: result.look.image.mimeType ?? "image/jpeg", width: result.look.image.width, height: result.look.image.height }) }
+			: {}),
 		note: state.currentNote,
 		activation: result.activation,
 		execution,
@@ -1250,7 +1269,7 @@ async function buildToolResult(
 	// window, surface console output collected since the last tool result.
 	let consoleText = "";
 	if (currentPlatformBackend.isChromeFamilyApp(result.target.appName, result.target.bundleId)) {
-		const tab = await cdpTabForWindow(result.target.windowTitle, result.target.framePoints);
+		const tab = await cdpTabForWindow(result.target.windowTitle, result.target.framePoints, result.target.pid);
 		const entries = tab?.drainConsole() ?? [];
 		if (entries.length > 0) {
 			details.console = entries;
@@ -1333,6 +1352,21 @@ function deliveryLevelOf(performed: HelperActPerformed | undefined, policy: Deli
 	return policy === "foreground" ? "L4" : undefined;
 }
 
+function helperTwoTierTrace(result: HelperActResult): Partial<ExecutionTrace> {
+	const twoTier = result.evidence?.twoTier as { backgroundAttempt?: unknown; escalatedToForeground?: unknown; reason?: unknown } | undefined;
+	if (!twoTier || twoTier.escalatedToForeground !== true) return {};
+	const attempt = typeof twoTier.backgroundAttempt === "string" ? twoTier.backgroundAttempt : "didnt";
+	return {
+		backgroundFirst: true,
+		escalatedToForeground: true,
+		escalationReason: typeof twoTier.reason === "string" ? twoTier.reason : attempt,
+		backgroundAttempt: {
+			outcome: attempt === "foreground_required" ? "foreground_required" : "didnt",
+			reason: `Background attempt '${attempt}' escalated with a transient foreground dispatch and restore.`,
+		},
+	};
+}
+
 function executionTraceFromAct(result: HelperActResult, policy = currentDeliveryPolicy()): ExecutionTrace {
 	const rootDelta = result.rootDelta?.map((delta) => ({ ...delta, ref: modelRefForRootDelta(delta) }));
 	return executionTrace("act", result.performed?.delivery === "ax" ? "stealth" : "default", {
@@ -1347,6 +1381,7 @@ function executionTraceFromAct(result: HelperActResult, policy = currentDelivery
 		deliveryLevel: deliveryLevelOf(result.performed, policy),
 		interferedWithUser: result.performed?.interferedWithUser === true ? true : undefined,
 		stoppedByUser: computerUseStopRequested() ? true : undefined,
+		...helperTwoTierTrace(result),
 	});
 }
 
@@ -1371,8 +1406,8 @@ async function helperAct(
 		trace.backgroundFirst = false;
 		return trace;
 	}
+	const initialPolicy = currentDeliveryPolicy();
 	try {
-		const initialPolicy = headless ? currentDeliveryPolicy() : "background";
 		const attempt = await attemptWithDeliveryFallback({
 			mayFallBack: !headless,
 			request: (deliveryOverride) => helperActRequest(target, action, initialPolicy, lease, deliveryOverride),
@@ -1388,13 +1423,13 @@ async function helperAct(
 			trace.backgroundAttempt = { outcome: "didnt", reason: "Background input produced no observable value change; a foreground retry was safe." };
 			return trace;
 		}
-		const trace = executionTraceFromAct(result, "background");
+		const trace = executionTraceFromAct(result, initialPolicy);
 		trace.backgroundFirst = true;
 		if (attempt.pidFallback) trace.deliveryFallback = attempt.pidFallback;
 		return trace;
 	} catch (error) {
 		const code = (error as Error & { code?: string })?.code;
-		if (code !== "foreground_required" || headless) throw error;
+		if (code !== "foreground_required" || headless || initialPolicy !== "default") throw error;
 		const foreground = checked(await currentPlatformBackend.act(helperActRequest(target, action, "foreground", lease), { signal, timeoutMs }));
 		const trace = executionTraceFromAct(foreground, "foreground");
 		trace.backgroundFirst = true;
@@ -1592,7 +1627,7 @@ function browserObservationResult(browser: CdpPageSnapshot, resourceKey: string,
 	const useDiff = Boolean(transition && !transition.useFullView);
 	const folded = foldToBudget(currentOutline);
 	const root = { ref: storeBrowserRootRef(browser.contextId), kind: "browser_page" as const, title: browser.title, url: browser.url };
-	const details: BrowserObservationDetails = { tool, kind: "browser_page", stateId: browser.snapshotId, baseStateId: base?.stateId, view: useDiff ? "diff" : "full", changes: useDiff ? transition?.changes : undefined, root, outline: browser.outline, renderedOutline: folded.text, scanComplete: browser.scanComplete };
+	const details: BrowserObservationDetails = { tool, kind: "browser_page", stateId: browser.snapshotId, baseStateId: base?.stateId, view: useDiff ? "diff" : "full", changes: useDiff ? transition?.changes : undefined, root, outlineArtifact: externalizeOutline(browser.outline), renderedOutline: folded.text, scanComplete: browser.scanComplete };
 	const viewText = useDiff
 		? `Changes (${transition!.changedNodeCount}, ${base!.stateId} → ${browser.snapshotId}):\n${renderChanges(transition!.changes) || "(no element changes)"}\nUse stateId ${browser.snapshotId} for subsequent actions and queries.`
 		: folded.text;
@@ -1725,7 +1760,7 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 			const useDiff = !transition.useFullView;
 			const renderedOutline = foldToBudget(successorOutline).text;
 			const scanIncomplete = !found && lastSnapshot.scanComplete !== true;
-			const details: WaitForDetails = { tool: "wait_for", stateId: lastSnapshot.snapshotId, baseStateId: baseSnapshot.snapshotId, view: useDiff ? "diff" : "full", changes: useDiff ? transition.changes : undefined, found, gone: found && gone || undefined, timedOut, ...(scanIncomplete ? { scanIncomplete: true as const } : {}), nodeCount: lastSnapshot.targets.length, text, role, value, scopeRef, outline: lastSnapshot.outline, renderedOutline };
+			const details: WaitForDetails = { tool: "wait_for", stateId: lastSnapshot.snapshotId, baseStateId: baseSnapshot.snapshotId, view: useDiff ? "diff" : "full", changes: useDiff ? transition.changes : undefined, found, gone: found && gone || undefined, timedOut, ...(scanIncomplete ? { scanIncomplete: true as const } : {}), nodeCount: lastSnapshot.targets.length, text, role, value, scopeRef, outlineArtifact: externalizeOutline(lastSnapshot.outline), renderedOutline };
 			const message = found
 				? (gone ? "Condition disappeared." : "Condition appeared.")
 				: scanIncomplete
@@ -1798,7 +1833,7 @@ async function performWaitFor(params: WaitForParams, signal?: AbortSignal): Prom
 		role,
 		value,
 		scopeRef,
-		outline: serializeOutline(refreshed.outline),
+		outlineArtifact: externalizeOutline(serializeOutline(refreshed.outline)),
 		renderedOutline: foldToBudget(refreshed.outline).text,
 	};
 	const message = details.found
@@ -1841,6 +1876,29 @@ async function performObserve(params: ObserveParams, signal?: AbortSignal): Prom
 		? await resolveTargetByWindowSelector(params.root!, signal)
 		: await resolveTargetForObserve(signal);
 	const imageMode = normalizeImageMode(image);
+	// Electron/Chromium fast lane: when a loopback CDP endpoint matches this window,
+	// observe it over CDP (<100ms, no focus steal) before falling back to AX capture.
+	// Visual mode needs a screenshot/OCR, which CDP snapshots do not carry.
+	const browserUseAllowed = isBrowserUseEnabled()
+		|| !currentPlatformBackend.isBrowserApp(requestedTarget.appName, requestedTarget.bundleId);
+	const cdpFastEligible = shouldUseCdpFastLane({
+		isMinimized: requestedTarget.isMinimized,
+		imageMode,
+		readText,
+		browserUseAllowed,
+		isChromeFamily: currentPlatformBackend.isChromeFamilyApp(requestedTarget.appName, requestedTarget.bundleId),
+		isElectronOrChromium: currentPlatformBackend.isElectronOrChromiumApp?.(requestedTarget.appName, requestedTarget.bundleId) === true,
+	});
+	if (cdpFastEligible) {
+		const fastTab = await cdpTabForWindow(requestedTarget.windowTitle, requestedTarget.framePoints, requestedTarget.pid).catch(() => undefined);
+		if (fastTab) {
+			const fastResourceKey = `cdp:${fastTab.targetId}`;
+			const scheduledFast = await resourceScheduler.read(fastResourceKey, async () => await cdpSnapshotForTab(fastTab)).catch(() => undefined);
+			if (scheduledFast?.value) {
+				return browserObservationResult(scheduledFast.value, fastResourceKey, await resourceScheduler.syncEpoch(fastResourceKey), "observe_ui");
+			}
+		}
+	}
 	const resourceKey = desktopResourceKey(requestedTarget);
 	const scheduled = await resourceScheduler.read(resourceKey, async (epoch) => {
 		state.resourceKey = resourceKey;
@@ -2110,6 +2168,7 @@ async function terminalDesktopActionResult(
 		const verificationStatus = condition.gone ? "verified" : "failed";
 		execution.verification = {
 			status: verificationStatus,
+			source: "target_closed",
 			text: condition.text,
 			role: condition.role,
 			value: condition.value,
@@ -2123,7 +2182,12 @@ async function terminalDesktopActionResult(
 				message: "The source root closed before the requested presence or value postcondition could be verified.",
 			};
 		}
+	} else if (targetClosed) {
+		// Closing is observable change, not proof that this action caused it or that
+		// the business goal succeeded. Never promote a failure/unknown to "worked".
+		execution.verification = { status: "observed_change", source: "target_closed", gone: true };
 	}
+	const verifiedClose = execution.verification?.status === "verified";
 	const status = targetClosed ? "target_closed" : "post_action_observation_failed";
 	const code = targetClosed ? "target_closed" : "post_action_observation_failed";
 	const message = error instanceof Error ? error.message : String(error);
@@ -2142,10 +2206,23 @@ async function terminalDesktopActionResult(
 			nativeWindowRef: target.nativeWindowRef,
 		},
 		execution,
-		error: { code, message },
+		error: {
+			code,
+			message: targetClosed
+				? verifiedClose
+					? "The target window closed as a verified result of the action."
+					: execution.verification?.status === "failed"
+						? message
+						: "The target window closed after the action; the business effect remains unproven."
+				: message,
+		},
 	};
 	const result = targetClosed
-		? `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed before a successor observation could be captured.`
+		? execution.verification?.status === "failed"
+			? `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed before the requested postcondition could be verified.`
+			: verifiedClose
+				? `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed as a verified window-close outcome.`
+				: `The action was delivered, and its source root ${target.appName} — ${target.windowTitle} closed, but the business effect remains unproven.`
 		: `The action was delivered, but its source root ${target.appName} — ${target.windowTitle} could not be observed afterward: ${message}`;
 	return {
 		content: [{ type: "text", text: `${result}\nNo successor state was created. Call find_roots, then observe_ui to continue.` }],
@@ -2157,6 +2234,17 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
 	const state = operationState();
 	state.currentImageMode = "auto";
 	validateStateId(params.stateId);
+	if (state.epoch === undefined && state.currentOutline && state.currentTarget) {
+		// State restored from a branch has no live epoch. Rebase it semantically: if the
+		// fresh observation is structurally identical, preserved @e refs remain valid and
+		// the broker epoch is adopted; otherwise the stale restore must not dispatch.
+		const restoredFingerprint = outlineFingerprint(state.currentOutline);
+		const rebaseKey = state.resourceKey ?? desktopResourceKey(state.currentTarget);
+		const refreshed = (await resourceScheduler.read(rebaseKey, async () => await captureCurrentTarget(signal, "auto", AUTO_IMAGE_MAX_DIMENSION))).value;
+		if (outlineFingerprint(refreshed.outline) !== restoredFingerprint) {
+			throw new Error("State is stale for a restored observation: the target UI structure changed while the session was restored. Call observe_ui again and use its fresh stateId/@e refs.");
+		}
+	}
 	const look = currentLookOrThrow();
 	const baseView = { stateId: state.currentCapture!.stateId, outline: state.currentOutline! };
 	const condition = params.expect ? validateCondition(params.expect) : undefined;
@@ -2230,6 +2318,24 @@ async function performDesktopTransaction(params: ActParams, actions: UiAction[],
 				}
 			}
 			execution.outcome = outcomeAfterObservedValues(execution.outcome ?? "unknown", executedActions, (ref) => nodeByRef(capture.outline, ref)?.value);
+			if (condition && execution.verification) execution.verification.source ??= "expect";
+			if (!condition) {
+				// Promote the already-computed outline/screenshot diff into structured
+				// verification evidence instead of reporting `not_reported`.
+				const transition = changesBetween(baseView.outline, capture.outline);
+				const beforeImage = look.image?.jpegBase64;
+				const afterImage = capture.look.image?.jpegBase64;
+				const screenshotChanged = Boolean(
+					beforeImage && afterImage && createHash("sha256").update(beforeImage).digest("hex") !== createHash("sha256").update(afterImage).digest("hex"),
+				);
+				const observedChange = transition.changedNodeCount > 0 || screenshotChanged || transition.useFullView;
+				execution.verification = {
+					status: observedChange ? "observed_change" : "no_observed_change",
+					source: "observed_diff",
+					changedNodeCount: transition.changedNodeCount,
+					...(beforeImage && afterImage ? { screenshotChanged } : {}),
+				};
+			}
 			for (const action of executedActions) {
 				state.currentNote = noteAfterAct(state.currentNote ?? noteBefore, action.ref, capture.outline, { window: noteWindowForTarget(capture.target, capture.look), rootDelta: execution.rootDelta });
 			}
@@ -2527,7 +2633,7 @@ async function performEvaluateBrowser(params: EvaluateBrowserParams): Promise<Ag
 			stateId: successor.details.stateId,
 			view: successor.details.view,
 			changes: successor.details.changes,
-			outline: successor.details.outline,
+			outlineArtifact: successor.details.outlineArtifact,
 			renderedOutline: successor.details.renderedOutline,
 		};
 		return { content: [...successor.content, { type: "text", text: `Evaluation value: ${JSON.stringify(result.value)}` }], details };
@@ -2578,7 +2684,7 @@ function recordToolTrace(
 	// Only the helper's native marker decides that now (review Q3): the role-based
 	// guess is gone, so a node that merely names itself `AXSecureTextField` cannot
 	// suppress a screenshot and a real secure field cannot be missed.
-	const secure = outlineHasSecureField(details?.outline ?? details?.capture?.outline);
+	const secure = outlineHasSecureField(details?.outline ?? details?.capture?.outline) || details?.outlineArtifact?.secure === true;
 	if (getComputerUseConfig().trace_screenshots && !secure) {
 		for (const item of result?.content ?? []) {
 			if (item.type !== "image" || !item.data) continue;
@@ -2742,6 +2848,8 @@ export const executeSystemSurface = makeToolExecutor<{ surface: "notifications" 
 export const executeCuSession = makeToolExecutor<{ action: "status" | "release" | "transfer" | "trace_export" | "takeover" | "release_takeover"; toAgentId?: string; resourceKey?: string; pid?: number }, Record<string, unknown>>("cu_session", createCuSessionTool(desktopDeps));
 
 export function reconstructStateFromBranch(ctx: ExtensionContext): void {
+	const sessionId = typeof ctx.sessionManager?.getSessionId === "function" ? ctx.sessionManager.getSessionId() : undefined;
+	setArtifactSession(sessionId);
 	savedStates.clear();
 	clearStoredOutputs();
 	runtimeState.windowRefs.clear();
@@ -2815,20 +2923,26 @@ export function reconstructStateFromBranch(ctx: ExtensionContext): void {
 			scaleFactor: Math.max(1, toFiniteNumber(details.capture.scaleFactor, 1)),
 			timestamp: Number.isFinite(details.capture.timestamp) ? details.capture.timestamp : Date.now(),
 		};
-		if (details.outline?.root && typeof details.outline.lookId === "string") {
-			const epoch = 0;
-			resourceScheduler.restoreEpoch(resourceKey, epoch);
+		const restoredOutline = details.outline?.root && typeof details.outline.lookId === "string"
+			? details.outline
+			: details.outlineArtifact?.kind === "outline"
+				? resolveOutlineArtifact(details.outlineArtifact.ref)
+				: undefined;
+		if (restoredOutline?.root && typeof restoredOutline.lookId === "string") {
+			// Restored state has no live epoch: it must stay undefined until synced from
+			// the broker on the next observation/write. Hard-coding 0 made the first
+			// write fail with "expected epoch 0, current epoch 1".
 			savedStates.set({
 				stateId: capture.stateId,
 				resourceKey,
-				epoch,
+				epoch: undefined,
 				value: {
 					kind: "desktop",
 					target,
 					capture,
-					outline: details.outline,
+					outline: restoredOutline,
 					look: {
-				lookId: details.outline.lookId,
+				lookId: restoredOutline.lookId,
 				capturedAt: details.capture.timestamp / 1000,
 				window: {
 					windowId: Math.trunc(details.target.windowId),

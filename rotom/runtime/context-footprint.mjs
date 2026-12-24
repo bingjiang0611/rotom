@@ -6,7 +6,7 @@ export const TOOL_FOOTPRINT_GROUPS_V1 = {
 	core: ["read", "bash", "edit", "write"],
 	Codemode: ["codemode"],
 	"Deferred Tool Loader": ["search_tools"],
-	Browser: ["browser_inspect", "browser_interact"],
+	Browser: ["browser_inspect", "browser_interact", "browser_execute"],
 	"Browser Devtools": ["browser_devtools"],
 	"Computer Use": [
 		"find_roots",

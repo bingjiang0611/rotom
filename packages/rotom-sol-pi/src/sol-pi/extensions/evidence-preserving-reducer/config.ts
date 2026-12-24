@@ -23,7 +23,7 @@ export const DEFAULT_REDUCER_PROVIDER = ["openai", "codex"].join("-");
 export const DEFAULT_REDUCER_MODEL = ["gpt-5.6", "luna"].join("-");
 
 export const DIAGNOSTIC_COMMAND =
-	/(?:^|[;&|()\s])(?:lake\s+build|lake\s+env\s+lean|lean|coq|cargo(?:\s+(?:build|test|check))?|zig\s+build|pytest|python(?:3)?\s+-m\s+(?:pytest|unittest|py_compile)|ctest|cmake\s+--build|ninja|make|npm\s+test|pnpm\s+test|yarn\s+test|go\s+test|bazel\s+test)(?:\s|$)/i;
+	/(?:^|[;&|()\s])(?:lake\s+build|lake\s+env\s+lean|lean|coq|cargo(?:\s+(?:build|test|check|clippy))?|zig\s+build|pytest|python(?:3)?\s+-m\s+(?:pytest|unittest|py_compile)|vitest(?:\s+run)?|jest|tsc(?=\s|$)|node\s+--test|xcodebuild|swift\s+(?:test|build)|ctest|cmake\s+--build|ninja|make|npm\s+(?:test|run\s+(?:check|test|build|typecheck|type-check|lint))|pnpm\s+(?:test|run\s+(?:check|test|build|typecheck|type-check|lint))|yarn\s+(?:test|run\s+(?:check|test|build|typecheck|type-check|lint))|bun\s+test|biome(?:\s+(?:check|ci|lint))?|eslint(?=\s|$)|go\s+(?:test|build|vet)|(?:\.\/)?mvnw?\s+test|(?:\.\/)?gradlew?\s+test|bazel\s+test)(?:\s|$)/i;
 
 export const FAILURE_SIGNAL = /error|failed|failure|fatal|exception|panic|timeout|unsolved|type mismatch|assert/i;
 export const LIKELY_SECRET = /(?:api[_-]?key|authorization|bearer|access[_-]?token|secret)[^\n]{0,32}[=:][^\n]+/i;

@@ -3,13 +3,22 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { copy } from "./copy.ts";
 import { attachJobs, CLAIMED_JOBS, readRunningApi, readRunningJobs } from "./link.ts";
-import { isOpen, readSteps, statuses, TASKLIST_TOOL, tasklistEnabled, type Step } from "./model.ts";
+import { applyUpdates, isOpen, MAX_STEPS, MAX_TITLE_LENGTH, parseSteps, parseUpdates, readSteps, statuses, TASKLIST_TOOL, tasklistEnabled, type Step } from "./model.ts";
 import { listWidget, stepLine, taskCard, taskCardMargin } from "./ui.ts";
 
-const parameters = Type.Object({ steps: Type.Array(Type.Object({
-	title: Type.String({ minLength: 1, maxLength: 64 }),
+const stepSchema = Type.Object({
+	title: Type.String({ minLength: 1, maxLength: MAX_TITLE_LENGTH }),
 	status: Type.Unsafe<Step["status"]>({ type: "string", enum: [...statuses] }),
-}, { additionalProperties: false }), { maxItems: 12 }) }, { additionalProperties: false });
+}, { additionalProperties: false });
+const updateSchema = Type.Object({
+	index: Type.Integer({ minimum: 1, maximum: MAX_STEPS, description: "1-based step number to update" }),
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_TITLE_LENGTH, description: "Replacement step title" })),
+	status: Type.Optional(Type.Unsafe<Step["status"]>({ type: "string", enum: [...statuses], description: "Replacement status" })),
+}, { additionalProperties: false });
+const parameters = Type.Object({
+	steps: Type.Optional(Type.Array(stepSchema, { maxItems: MAX_STEPS, description: "Full replacement task list. Use [] to clear." })),
+	updates: Type.Optional(Type.Array(updateSchema, { minItems: 1, maxItems: MAX_STEPS, description: "Incremental updates to existing steps by 1-based index. Send only changed fields; do not resend the full list." })),
+}, { additionalProperties: false });
 const empty = { render: () => [], invalidate() {} };
 
 export default function tasklist(pi: ExtensionAPI): void {
@@ -77,6 +86,7 @@ export default function tasklist(pi: ExtensionAPI): void {
 			const saved = readSteps(message.details);
 			if (!saved) continue;
 			steps = saved;
+			showCompleted = saved.length > 0;
 			break;
 		}
 		refresh();
@@ -90,6 +100,7 @@ export default function tasklist(pi: ExtensionAPI): void {
 				name: TASKLIST_TOOL,
 				label: copy.title,
 				description: copy.description,
+				promptGuidelines: [copy.guideline],
 				parameters,
 				exposure: "model-only",
 				// On reload Pi restores previously active late tools from its pending loadout.
@@ -105,10 +116,19 @@ export default function tasklist(pi: ExtensionAPI): void {
 				async execute(_id, args, signal, _update, toolCtx) {
 					signal?.throwIfAborted();
 					if (toolCtx.mode !== "tui" || !available()) throw new Error(copy.unavailable);
-					const next = readSteps(args);
+					const hasSteps = (args as { steps?: unknown }).steps !== undefined;
+					const hasUpdates = (args as { updates?: unknown }).updates !== undefined;
+					if (hasSteps === hasUpdates) throw new Error(copy.invalid);
+					let next: Step[] | undefined;
+					if (hasSteps) {
+						next = parseSteps((args as { steps: unknown }).steps);
+					} else {
+						const updates = parseUpdates((args as { updates: unknown }).updates);
+						next = updates ? applyUpdates(steps, updates) : undefined;
+					}
 					if (!next) throw new Error(copy.invalid);
 					steps = next;
-					showCompleted = true;
+					showCompleted = next.length > 0;
 					stalePrompts = 0;
 					refresh();
 					const text = next.length ? copy.updated(next.filter(step => step.status === "done").length, next.length) : copy.cleared;
@@ -123,17 +143,19 @@ export default function tasklist(pi: ExtensionAPI): void {
 				const stop = readRunningApi()?.subscribe?.(() => redraw()) ?? (() => {});
 				const widget = listWidget(theme, () => !cardOpen && available() && steps.length && (showCompleted || steps.some(isOpen)) ? view() : undefined,
 					() => { void openCard(ctx).catch(() => ctx.ui.notify(copy.cardError, "error")); }, display);
-				return Object.assign(widget, { dispose() { stop(); widget.dispose?.(); } });
+				const dispose = widget.dispose?.bind(widget);
+				return Object.assign(widget, { dispose() { stop(); dispose?.(); } });
 			});
 		}
 		restore(ctx);
 	});
 	pi.on("session_tree", (_event, ctx) => { if (ctx.mode === "tui") restore(ctx); });
 	pi.on("agent_start", (_event, ctx) => { if (ctx.mode === "tui") { running = true; refresh(); } });
-	pi.on("agent_end", (_event, ctx) => { if (ctx.mode === "tui") { running = false; showCompleted = false; refresh(); } });
+	pi.on("agent_end", (_event, ctx) => { if (ctx.mode === "tui") { running = false; showCompleted = steps.length > 0; refresh(); } });
 	pi.on("message_start", (event, ctx) => {
 		if (ctx.mode !== "tui" || event.message.role !== "user" || !steps.length) return;
-		if (++stalePrompts >= 2) { steps = []; refresh(); }
+		stalePrompts++;
+		if (!steps.some(isOpen) || stalePrompts >= 2) { steps = []; showCompleted = false; refresh(); }
 	});
 	pi.registerCommand("tasks", { description: copy.command, handler: async (_args, ctx) => openCard(ctx) });
 	pi.registerShortcut("alt+t", { description: copy.command, handler: openCard });

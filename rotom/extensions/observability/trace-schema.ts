@@ -1,5 +1,13 @@
 export const LOCAL_TRACE_SCHEMA_V1 = "rotom-local-trace/v1";
 export const PROVIDER_METADATA_EVENT = "rotom:provider:metadata:v1";
+export const OBSERVABILITY_UNAVAILABLE_ENTRY = "rotom-observability-unavailable-v1";
+export const OBSERVABILITY_UNAVAILABLE_SCHEMA = "rotom-observability-unavailable/v1";
+
+export type ObservabilityUnavailableData = {
+	schema: typeof OBSERVABILITY_UNAVAILABLE_SCHEMA;
+	reason: string;
+	timestamp: string;
+};
 
 export type TraceStatus = "ok" | "error" | "aborted" | "unknown";
 type TraceAttribute = string | number | boolean | string[] | number[] | boolean[];

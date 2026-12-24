@@ -9,8 +9,9 @@ import { attach } from "./relay-attach.js";
 import { consoleCapture, enableConsoleCapture, enableNetworkCapture, networkCapture } from "./relay-capture.js";
 import { fullObservation } from "./relay-full-read.js";
 import { MAX_SCREENSHOT_BYTES } from "./relay-limits.js";
+import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { observation } from "./relay-observation.js";
-import { record } from "./relay-shared.js";
+import { record, safeString } from "./relay-shared.js";
 import { owned, sessionStates } from "./relay-state.js";
 import { assertOwnedWithin } from "./relay-tabs.js";
 

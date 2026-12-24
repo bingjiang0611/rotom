@@ -178,8 +178,10 @@ export function computerUseEvidenceResult<T extends { content: Array<{ type: str
 	} else if (toolName === "act_ui") {
 		const execution = record(details.execution) ?? {};
 		const outcome = ["worked", "didnt", "unknown"].includes(String(execution.outcome)) ? execution.outcome : "unknown";
-		const verification = record(execution.verification)?.status;
-		const check = ["verified", "failed", "preexisting", "unproven"].includes(String(verification)) ? verification : "not_reported";
+		const verificationRecord = record(execution.verification);
+		const verification = verificationRecord?.status;
+		const check = ["verified", "failed", "preexisting", "unproven", "observed_change", "no_observed_change"].includes(String(verification)) ? verification : "not_reported";
+		const verificationSource = verificationRecord?.source;
 		const codes = [...new Set(executionErrors(details).map((error) => error.code)
 			.filter((code): code is string => typeof code === "string" && /^[a-z_]{1,64}$/u.test(code)))].slice(0, 8);
 		summary = `act_ui evidence: outcome=${outcome}; verification=${check}${codes.length ? `; errors=${codes.join(",")}` : ""}.`;
@@ -198,7 +200,16 @@ export function computerUseEvidenceResult<T extends { content: Array<{ type: str
 		if (check === "preexisting") summary += " The condition was already present before dispatch; it does not prove this action worked.";
 		if (check === "failed") summary += " Check a changed target indicator using exact node text or value; do not concatenate labels split across AX nodes.";
 		if (check === "unproven") summary += " The absence check could not complete: the accessibility walk was truncated, so a node it never reached is unknown, not gone.";
-		if (outcome !== "worked" || check === "failed" || check === "preexisting" || check === "unproven" || resultNeedsObservation(result)) {
+		const changedNodeCount = verificationRecord?.changedNodeCount;
+		if (check === "observed_change") summary += ` An observable UI change followed dispatch${Number.isInteger(changedNodeCount) ? ` (${Number(changedNodeCount)} changed node(s))` : ""}; this is tool-level evidence, not proof of the business effect.`;
+		if (check === "no_observed_change") summary += " No observable UI change followed dispatch; the action may have had no effect or a side effect outside the observed outline. Do not replay a write just because no change was observed; check a read-only application side effect.";
+		if (verificationSource === "target_closed" && check === "verified") {
+			summary += " The target window closed as a verified outcome of the action; a fresh observation is required to continue.";
+		}
+		if (verificationSource === "target_closed" && check === "observed_change") {
+			summary += " The target window closed after dispatch; closure alone does not prove this action caused it or fulfilled the task.";
+		}
+		if (outcome !== "worked" || check === "failed" || check === "preexisting" || check === "unproven" || check === "no_observed_change" || (verificationSource === "target_closed" && check === "observed_change") || (resultNeedsObservation(result) && !(verificationSource === "target_closed" && check === "verified"))) {
 			summary += " Business effect remains unproven; a failed postcondition is not proof of no effect. Check the successor state or a read-only application side effect before any further write. Do not retry or switch to open/press/click/Enter merely because verification failed; do not activate the app as a workaround.";
 		} else {
 			summary += " This is tool-level evidence, not proof of the full business task.";

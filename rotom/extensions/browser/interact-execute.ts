@@ -16,7 +16,7 @@ import type { BrowserRuntimeV1 } from "./browser-runtime.ts";
 export async function executeBrowserInteractionV1(pi: ExtensionAPI, runtime: BrowserRuntimeV1, toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, ctx: any) {
 	const { bindSession, client, readTabs, publishLeaseScope, leaseDenial, policyDenial, confirmSensitive, leaseAllowsDownload, policyAuthorizedOrigins, makeSnapshotPage, textBaselines } = runtime;
 	runtime.browserRouteActive = true;
-	const operation = safeString(params.operation, "operation", 64);
+	const operation = params.operation === undefined ? "execute" : safeString(params.operation, "operation", 64);
 	if (!BROWSER_INTERACT_OPERATIONS_V1.includes(operation as any))
 		throw new Error("browser_interact operation 无效");
 	const action = interactionAction(params.action);
@@ -228,7 +228,7 @@ export async function executeBrowserInteractionV1(pi: ExtensionAPI, runtime: Bro
 		assertOwner();
 		pi.appendEntry(BROWSER_INTERACTION_AUDIT_ENTRY, { schemaVersion: 1, kind: "rotom-browser-interaction-terminal", actionId, status: "ok", actionAcknowledged: true, businessOutcome: "unverified", ...(confirmation === undefined ? {} : { confirmation }), ...(expectationOutcome ? { expectationOutcome } : {}), ...(typeof targetChanged === "boolean" || targetChanged === null ? { targetChanged } : {}), readbackDigest: result.readback.digest, timestamp: new Date().toISOString() });
 		const readback = makeSnapshotPage(sanitizeBrowserObservationV1(compactInteractionReadback(result.readback, textBaselines.get(result.readback.tabId))), Number.MAX_SAFE_INTEGER);
-		const output = browserResult({ kind: "browser-interaction-result", actionId, acknowledged: true, businessOutcome: "unverified", ...(result.effect ? { effect: result.effect } : {}), ...(result.aftermath ? { aftermath: result.aftermath } : {}), readback });
+		const output = browserResult({ kind: "browser-interaction-result", actionId, acknowledged: true, businessOutcome: "unverified", ...(result.effect ? { effect: result.effect } : {}), ...(result.aftermath ? { aftermath: result.aftermath } : {}), ...(result.diff ? { diff: result.diff } : {}), ...(result.reanchored === true ? { reanchored: true } : {}), readback });
 		// Cache only text already delivered in a single result, after all
 		// ownership/size checks. Never persist page content or cache deltas.
 		textBaselines.delete(result.readback.tabId);

@@ -84,6 +84,40 @@ describe("loop harvest detectors", () => {
 		expect(summary.userTurns).toBe(3);
 	});
 
+	it("does not flag schema validation errors or a repair-hint retry that recovers on the first try", () => {
+		const schemaError = analyze(chain([
+			user("改一下 a.ts"),
+			call("c1", "edit", { path: "a.ts", then_run: { command: "npm test" } }),
+			result("c1", "edit", true, 'Validation failed for tool "edit":\n  - /then_run: Expected object or string, got number\n\nReceived arguments:\n{"path":"a.ts"}'),
+			call("c2", "edit", { path: "a.ts" }),
+			result("c2", "edit", false),
+			reply("done"),
+		]));
+		expect(schemaError.incidents.map((incident) => incident.kind)).toEqual([]);
+
+		const hintRecovery = analyze(chain([
+			user("改一下 a.ts"),
+			call("c1", "edit", { path: "a.ts" }),
+			result("c1", "edit", true, "No edits were written by this call: oldText not found\n\nRepair hint: current lines 10-12: const value = 1;"),
+			call("c2", "edit", { path: "a.ts" }),
+			result("c2", "edit", false),
+			reply("done"),
+		]));
+		expect(hintRecovery.incidents.map((incident) => incident.kind)).toEqual([]);
+
+		const repeatedAfterHint = analyze(chain([
+			user("改一下 a.ts"),
+			call("c1", "edit", { path: "a.ts" }),
+			result("c1", "edit", true, "oldText not found\n\nRepair hint: current lines 10-12: const value = 1;"),
+			call("c2", "edit", { path: "a.ts" }),
+			result("c2", "edit", true, "oldText not found\n\nRepair hint: current lines 10-12: const value = 1;"),
+			call("c3", "edit", { path: "a.ts" }),
+			result("c3", "edit", false),
+			reply("done"),
+		]));
+		expect(repeatedAfterHint.incidents.filter((incident) => incident.kind === "edit_retry_without_read")).toHaveLength(1);
+	});
+
 	it("does not read a fused follow-up command failure as an edit failure", () => {
 		// Action Fusion returns the applied mutation plus `[then_run:failed]` when the command
 		// after the edit failed. The file did change, so retrying it without a read is expected.
@@ -106,6 +140,36 @@ describe("loop harvest detectors", () => {
 			reply("done"),
 		]));
 		expect(skipped.incidents.map((incident) => incident.kind)).toEqual(["edit_retry_without_read"]);
+	});
+
+	it("restores the failed-edit state when a repair retry fails with a schema error", () => {
+		const restored = analyze(chain([
+			user("改一下 a.ts"),
+			call("c1", "edit", { path: "a.ts" }),
+			result("c1", "edit", true, "oldText not found\n\nRepair hint: current lines 10-12: const value = 1;"),
+			call("c2", "edit", { path: "a.ts" }),
+			result("c2", "edit", true, 'Validation failed for tool "edit":\n  - /path: Expected string, got number'),
+			call("c3", "edit", { path: "a.ts" }),
+			result("c3", "edit", true, "oldText not found\n\nRepair hint: current lines 10-12: const value = 1;"),
+			call("c4", "edit", { path: "a.ts" }),
+			result("c4", "edit", false),
+			reply("done"),
+		]));
+		expect(restored.incidents.filter((incident) => incident.kind === "edit_retry_without_read")).toHaveLength(1);
+	});
+
+	it("clears failed-edit state for every file in a batch read", () => {
+		const cleared = analyze(chain([
+			user("改一下 a.ts"),
+			call("c1", "edit", { path: "a.ts" }),
+			result("c1", "edit", true, "oldText not found"),
+			call("c2", "read", { files: [{ path: "a.ts" }, { path: "b.ts" }] }),
+			result("c2", "read", false),
+			call("c3", "edit", { path: "a.ts" }),
+			result("c3", "edit", false),
+			reply("done"),
+		]));
+		expect(cleared.incidents.map((incident) => incident.kind)).toEqual([]);
 	});
 
 	it("counts a tool error streak only when the same action fails again", () => {

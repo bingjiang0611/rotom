@@ -1,5 +1,6 @@
 import { type Static, type TSchemaOptions, Type } from "typebox";
 import { ModelThinkingLevelSchema } from "./pi-ai-schemas.ts";
+import { ProviderRetrySettingsSchema, RetrySettingsSchema } from "./settings-retry-schema.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 
 function nonNegativeSafeInteger(options: { default?: number } = {}) {
@@ -39,36 +40,6 @@ const BranchSummarySettingsSchema = Type.Object({
 		Type.Boolean({
 			description: 'When true, skips the "Summarize branch?" prompt and defaults to no summary.',
 			default: SETTINGS_DEFAULTS.branchSummary.skipPrompt,
-		}),
-	),
-});
-
-const ProviderRetrySettingsSchema = Type.Object({
-	timeoutMs: Type.Optional(Type.Number({ description: "SDK or provider request timeout in milliseconds." })),
-	maxRetries: Type.Optional(Type.Number({ description: "SDK or provider retry attempts." })),
-	maxRetryDelayMs: Type.Optional(
-		Type.Number({
-			description: "Maximum server-requested delay before failing.",
-			default: SETTINGS_DEFAULTS.retry.provider.maxRetryDelayMs,
-		}),
-	),
-});
-
-const RetrySettingsSchema = Type.Object({
-	enabled: Type.Optional(Type.Boolean({ default: SETTINGS_DEFAULTS.retry.enabled })),
-	maxRetries: Type.Optional(Type.Number({ default: SETTINGS_DEFAULTS.retry.maxRetries })),
-	baseDelayMs: Type.Optional(
-		Type.Number({
-			description: "Exponential backoff base delay in milliseconds: 2s, 4s, 8s.",
-			default: SETTINGS_DEFAULTS.retry.baseDelayMs,
-		}),
-	),
-	maxAgentDelayMs: Type.Optional(Type.Number({ default: SETTINGS_DEFAULTS.retry.maxAgentDelayMs })),
-	provider: Type.Optional(ProviderRetrySettingsSchema),
-	maxDelayMs: Type.Optional(
-		Type.Number({
-			description: "Legacy retry delay setting. Use provider.maxRetryDelayMs instead.",
-			deprecated: true,
 		}),
 	),
 });

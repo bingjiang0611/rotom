@@ -1,4 +1,5 @@
-import { serializeOutlineNode, type Outline, type OutlineChange, type OutlineDiff, type OutlineNode, type SerializedOutlineNode } from "./outline.ts";
+import { createHash } from "node:crypto";
+import { serializeOutlineNode, type Outline, type OutlineChange, type OutlineDiff, type OutlineNode, type SerializedOutline, type SerializedOutlineNode } from "./outline.ts";
 
 function numericRef(ref: string): number {
 	const match = /^@e(\d+)$/.exec(ref);
@@ -144,4 +145,41 @@ export function renderChanges(changes: OutlineChange[]): string {
 		].filter(Boolean).join(", ");
 		return `~ ${change.ref} (${change.path.join(" > ")}) ${[fields, supplemental].filter(Boolean).join(", ") || "changed"}`;
 	}).join("\n");
+}
+
+/**
+ * Outline fingerprint.
+ *
+ * Ignores only volatile presentation/identity fields (refs, wire refs, focus)
+ * and hashes the tree shape, role/identity/label/capability fields, visible
+ * value/text, visibility/truncation flags and element geometry. A restored state
+ * may rebase its broker epoch only when the fresh observation has the same
+ * fingerprint, so changed dialog text, toggled state or moved windows fail safe.
+ */
+export function outlineFingerprint(outline: Outline | SerializedOutline): string {
+	const parts: string[] = [];
+	const walk = (node: SerializedOutlineNode | OutlineNode, depth: number): void => {
+		const rect = node.rect;
+		parts.push([
+			depth,
+			node.role ?? "",
+			node.subrole ?? "",
+			node.identifier ?? "",
+			node.title ?? "",
+			node.description ?? "",
+			node.value ?? "",
+			(Array.isArray(node.text) ? node.text : []).map((item) => item.string).join("\u0003"),
+			rect ? `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)}` : "",
+			(Array.isArray(node.actions) ? node.actions : []).join(","),
+			node.isTextInput ? "text" : "",
+			node.secure ? "secure" : "",
+			node.pictureOnly ? "picture" : "",
+			node.offscreen ? "offscreen" : "",
+			node.truncated ? "truncated" : "",
+		].join("\u0001"));
+		for (const child of node.children ?? []) walk(child, depth + 1);
+		parts.push(`/[${depth}]`);
+	};
+	walk(outline.root, 0);
+	return createHash("sha256").update(parts.join("\u0002")).digest("hex").slice(0, 24);
 }

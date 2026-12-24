@@ -2,8 +2,13 @@
 export const macosSourceFiles = Object.freeze([
 	"agent_cursor.swift",
 	"agent_cursor_motion.swift",
+	"ax_batch.swift",
+	"ax_batch_test.swift",
+	"background_delivery.swift",
+	"background_delivery_test.swift",
 	"background_policy.swift",
 	"background_text.swift",
+	"capture_cache.swift",
 	"input_source.swift",
 	"bridge.swift",
 	"permission_guide.swift",

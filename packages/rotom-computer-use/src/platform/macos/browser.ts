@@ -49,6 +49,47 @@ const CHROME_FAMILY_APP_NAMES = new Set([
 	"helium",
 ]);
 
+/**
+ * Electron / Chromium desktop apps that can expose a loopback CDP endpoint.
+ *
+ * This is a fast-lane hint only: a debug port is discovered read-only from
+ * loopback process arguments or configured ports, so an app not listed here
+ * still uses CDP when its loopback endpoint is reachable. Being listed only
+ * means "worth probing" during observation.
+ */
+const ELECTRON_OR_CHROMIUM_BUNDLE_IDS = new Set([
+	"com.microsoft.VSCode",
+	"com.microsoft.VSCodeInsiders",
+	"com.todesktop.230313mzl4w4u92", // Cursor
+	"com.exafunction.windsurf",
+	"com.tinyspeck.slackmacgap",
+	"com.hnc.Discord",
+	"md.obsidian",
+	"notion.id",
+	"com.linear",
+	"com.spotify.client",
+	"com.figma.Desktop",
+	"com.github.GitHubClient",
+	"com.electron.app",
+	"com.scry.app",
+]);
+const ELECTRON_OR_CHROMIUM_APP_NAMES = new Set([
+	"visual studio code",
+	"code",
+	"cursor",
+	"windsurf",
+	"slack",
+	"discord",
+	"obsidian",
+	"notion",
+	"linear",
+	"spotify",
+	"figma",
+	"github desktop",
+	"electron",
+	"scry",
+]);
+
 function normalizeText(value: string): string {
 	return value.trim().toLowerCase();
 }
@@ -76,6 +117,12 @@ export function isBrowserApp(appName: string, bundleId?: string): boolean {
 
 export function isChromeFamilyApp(appName: string, bundleId?: string): boolean {
 	return CHROME_FAMILY_BUNDLE_IDS.has(bundleId ?? "") || CHROME_FAMILY_APP_NAMES.has(normalizeText(appName));
+}
+
+export function isElectronOrChromiumApp(appName: string, bundleId?: string): boolean {
+	return isChromeFamilyApp(appName, bundleId)
+		|| ELECTRON_OR_CHROMIUM_BUNDLE_IDS.has(bundleId ?? "")
+		|| ELECTRON_OR_CHROMIUM_APP_NAMES.has(normalizeText(appName));
 }
 
 function scriptForBrowserOpenLocation(target: { appName: string; bundleId?: string }, url: string): string[] | undefined {

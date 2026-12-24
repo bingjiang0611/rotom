@@ -1,31 +1,21 @@
-// // Accessibility/rendered-text observation and the bounded interaction readback.
+// AX/rendered-text observation and bounded interaction readback.
 import { invalidateCoordinateObservation } from "./coordinate-click.js";
-import { layoutRectsFromSnapshotV1, rankObservationCandidatesV1, viewportFromLayoutMetricsV1 } from "./observation-ranking.js";
+import { layoutRectsFromSnapshotV1, pruneStructuralWrappersV1, rankObservationCandidatesV1, viewportFromLayoutMetricsV1 } from "./observation-ranking.js";
 import { OBSERVATION_CONTEXT_MAX_V1, OBSERVATION_SCOPES_V1, OBSERVATION_SCOPE_SELECTOR_V1, contextWindowV1, mainScopePlanV1, observationDiffV1, scopedObservationCoverageV1 } from "./observation-scope.js";
 import { operationChrome } from "./operation-chrome.js";
 import { MAX_PAGE_ALERTS, collectPageAlerts, pageAlertNodes } from "./page-alerts.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
 import { collectRenderedText, utf8TextChunks } from "./rendered-text.js";
+import { rememberObservationRefsV1 } from "./interaction-observation.js";
 import { formatScopedAxRef } from "./scoped-ax-ref.js";
 import { reportableRelayUrl } from "./tab-list-status.js";
 import { attach, childSessionEntries } from "./relay-attach.js";
 import { INTERACTION_READBACK_WAIT_MS, MAX_AX_NODES, MAX_INTERACTION_TEXT_NODES, MAX_QUERY_AX_NODES, MAX_TEXT_NODES, PAGE_ALERT_WAIT_MS, TEXT_NODE_BYTES } from "./relay-limits.js";
-import { boundedText, delay, record } from "./relay-shared.js";
-import { owned } from "./relay-state.js";
+import { axStates, axValue, boundedText, delay, record } from "./relay-shared.js";
+import { owned, touchItem } from "./relay-state.js";
 
-export function axValue(node, field) {
-	const value = node?.[field]?.value;
-	return typeof value === "string" ? boundedText(value) : "";
-}
-export function axStates(node) {
-	const result = [];
-	for (const property of Array.isArray(node.properties) ? node.properties : []) {
-		if (!["checked", "disabled", "expanded", "focused", "invalid", "pressed", "readonly", "required", "selected"].includes(property?.name)) continue;
-		const value = property?.value?.value;
-		if (typeof value === "boolean" || typeof value === "string" || typeof value === "number") result.push(`${property.name}=${String(value).slice(0, 32)}`);
-	}
-	return result;
-}
+export { axValue, axStates } from "./relay-shared.js";
+
 export function observationValue(name, item, tab, nodes, truncated, coverage = {}, visibilityState, ranking, diff) {
 	const observationEpoch = invalidateCoordinateObservation(item);
 	return {
@@ -105,6 +95,7 @@ export function renderedTextNodes(item, sources, maxNodes) {
 	return { nodes, truncated };
 }
 export async function observation(name, item, assertOperation, payload = {}) {
+	touchItem(item);
 	const query = {};
 	for (const [key, max] of [["text", 256], ["role", 128]]) {
 		if (payload[key] === undefined) continue;
@@ -141,9 +132,7 @@ export async function observation(name, item, assertOperation, payload = {}) {
 	// A narrowed read decides its region from the AX tree (the `main` role, not a CSS guess),
 	// and the text half uses the same selector so both halves cover one region.
 	const scopePlanPromise = scope === "auto" ? rootTreePromise.then((tree) => (tree.ok && Array.isArray(tree.value?.nodes) ? mainScopePlanV1(tree.value.nodes) : { applied: "none", reason: "unreadable-tree", omittedRegions: [] })) : undefined;
-	// Geometry overlaps the AX/text reads instead of following them: on a page big enough to hit
-	// the node budget, one extra round trip would otherwise be paid in full. It is speculative —
-	// the result is discarded when nothing is dropped — and every read stays bounded.
+	// Geometry overlaps AX/text reads; discarded when nothing is dropped, always bounded.
 	const geometryPromise = filtered ? undefined : observationGeometry(item, assertOperation).catch(() => undefined);
 	const [rootTree, childTrees, textSources, visibilityState] = await Promise.all([rootTreePromise, childTreesPromise,
 		includeText ? (scopePlanPromise === undefined ? renderedTextSources(item, assertOperation)
@@ -174,9 +163,11 @@ export async function observation(name, item, assertOperation, payload = {}) {
 		seenBackendNodeIds.add(scopedBackendNodeId);
 		accepted.push({ node, scopeId, role, name: nameValue });
 	}
+	// Empty structural wrappers must not burn the AX budget or context neighbours.
+	const prunedAccepted = accepted.filter((record) => pruneStructuralWrappersV1([{ role: record.role, name: record.name, states: axStates(record.node) }]).length === 1);
 	// Narrowing drops nodes before ranking, so a busy header cannot push the main content out
 	// of the budget. Only the root document declares the region; child frames stay unscoped.
-	const inScope = scopePlan?.applied === "main" ? accepted.filter((record) => record.scopeId !== "r" || scopePlan.subtree.has(record.node.nodeId)) : accepted;
+	const inScope = scopePlan?.applied === "main" ? prunedAccepted.filter((record) => record.scopeId !== "r" || scopePlan.subtree.has(record.node.nodeId)) : prunedAccepted;
 	let ranking;
 	if (selection) {
 		const matchIndexes = [];
@@ -217,17 +208,19 @@ export async function observation(name, item, assertOperation, payload = {}) {
 	}
 	const text = renderedTextNodes(item, textSources.sources, MAX_TEXT_NODES);
 	nodes.push(...(filtered ? text.nodes.filter((node) => matches(node.role, node.name)) : text.nodes));
-	item.lastObservationNodes = nodes;
-	const diff = observationDelta(item, nodes, payload);
+	const compactNodes = pruneStructuralWrappersV1(nodes);
+	item.lastObservationNodes = compactNodes;
+	rememberObservationRefsV1(item, compactNodes);
+	const diff = observationDelta(item, compactNodes, payload);
 	if (selection) {
 		selection.sourceNodes += text.nodes.length;
 		selection.scanTruncated ||= text.truncated || textSources.incomplete;
 		if (scopePlan?.applied === "main") selection.scope = { requested: "auto", applied: "main", omittedRegions: scopePlan.omittedRegions };
 		else if (scope === "auto") selection.scope = { requested: "auto", applied: "none", reason: scopePlan?.reason ?? "unreadable-tree" };
-		return { ...observationValue(name, item, tab, nodes, selection.scanTruncated || selection.matchesTruncated, {}, undefined, ranking, diff), selection };
+		return { ...observationValue(name, item, tab, compactNodes, selection.scanTruncated || selection.matchesTruncated, {}, undefined, ranking, diff), selection };
 	}
 	const coverage = scopePlan === undefined ? {} : scopedObservationCoverageV1(scopePlan, {});
-	const observation = observationValue(name, item, tab, nodes, (rawNodes.length > MAX_AX_NODES) || text.truncated || !rootTree.ok, coverage, visibilityState, ranking, diff);
+	const observation = observationValue(name, item, tab, compactNodes, (rawNodes.length > MAX_AX_NODES) || text.truncated || !rootTree.ok, coverage, visibilityState, ranking, diff);
 	if (scopePlan !== undefined) {
 		const applied = scopePlan.applied === "main" ? { requested: "auto", applied: "main", omittedRegions: scopePlan.omittedRegions } : { requested: "auto", applied: "none", reason: scopePlan.reason ?? "unreadable-tree" };
 		return { ...observation, scope: applied };
@@ -255,6 +248,7 @@ function observationDelta(item, nodes, payload) {
 	return diff;
 }
 export async function interactionReadback(name, item, assertOperation) {
+	touchItem(item);
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
 	const tab = await chrome.tabs.get(item.tabId);
 	const [textSources, alertSources] = await Promise.all([renderedTextSources(item, assertOperation), pageAlertSources(item, assertOperation)]);

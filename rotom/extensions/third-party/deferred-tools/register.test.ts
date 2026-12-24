@@ -93,7 +93,7 @@ test("native defaultActive is scoped to the authorized product default", () => {
 		assert.equal(isDeferredByDefault(name, {}), false, "SDK and explicit CLI selections retain native defaults");
 		assert.equal(isDeferredByDefault(name, { ...DEFAULT_DEFERRED_ENV, ROTOM_DEFERRED_TOOLS: "0" }), false);
 	}
-	for (const resident of ["browser_inspect", "browser_interact", "user_extension"]) {
+	for (const resident of ["browser_inspect", "browser_interact", "browser_execute", "user_extension"]) {
 		assert.equal(isDeferredByDefault(resident, DEFAULT_DEFERRED_ENV), false, resident);
 	}
 });
@@ -160,7 +160,7 @@ test("默认全工具面在 session_start 保留 core + Ask + Browser relay + Go
 	registerDeferredTools(runtime.api, {});
 	await runtime.start();
 	assert.deepEqual(new Set(runtime.active()), new Set([...RESIDENT_PRODUCT_TOOLS, DEFERRED_TOOL_SEARCH_NAME]));
-	assert.deepEqual([...RESIDENT_BROWSER_TOOL_NAMES], ["browser_inspect", "browser_interact"]);
+	assert.deepEqual([...RESIDENT_BROWSER_TOOL_NAMES], ["browser_inspect", "browser_interact", "browser_execute"]);
 	for (const tool of RESIDENT_BROWSER_TOOL_NAMES) assert.ok(runtime.active().includes(tool), `Browser relay 常驻工具缺失：${tool}`);
 	for (const deferred of ["find_roots", "observe_ui", "act_ui", "launch_browser", "manage_app", "subagent", "browser_devtools"]) {
 		assert.equal(runtime.active().includes(deferred), false, `deferred 工具默认不得激活：${deferred}`);

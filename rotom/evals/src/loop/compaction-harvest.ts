@@ -4,7 +4,8 @@
  * summary listed, users having to step in again, Goal pauses, and recall use. Counts only,
  * never message text, so the output is safe to aggregate.
  */
-import { INTERVENTION_KINDS, type Incident, type SessionSummary } from "./harvest.ts";
+import type { Incident, SessionSummary } from "./harvest.ts";
+import { countsAsIntervention } from "./harvest-north-star.ts";
 import { isRecord } from "./harvest-text.ts";
 import { type Entry, messageOf, parseLines, paths } from "./harvest-tree.ts";
 
@@ -64,7 +65,7 @@ export function analyzeCompactions(lines: readonly string[], incidents: readonly
 	const { header, entries } = parseLines(lines);
 	if (!header || typeof header.id !== "string") return [];
 	const sessionId = header.id;
-	const interventionAt = new Set(incidents.filter((incident) => (INTERVENTION_KINDS as readonly string[]).includes(incident.kind)).map((incident) => incident.entryId));
+	const interventionAt = new Set(incidents.filter((incident) => countsAsIntervention(incident)).map((incident) => incident.entryId));
 	const goalPauseAt = new Set(incidents.filter((incident) => incident.kind === "goal_pause").map((incident) => incident.entryId));
 	const observations: CompactionObservation[] = [];
 	for (const path of paths(entries)) {

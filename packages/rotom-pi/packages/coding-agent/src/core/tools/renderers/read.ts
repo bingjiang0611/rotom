@@ -24,13 +24,30 @@ interface CompactReadClassification {
 	label: string;
 }
 const COMPACT_RESOURCE_FILE_NAMES = new Set(["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]);
-type ReadRenderArgs = { path?: string; file_path?: string; offset?: unknown; limit?: unknown };
+type ReadRenderArgs = { path?: string; file_path?: string; files?: unknown; offset?: unknown; limit?: unknown };
 function styledReadLineRange(args: ReadRenderArgs | undefined, theme: Theme): string {
 	const range = formatReadLineRange(args?.offset, args?.limit);
 	return range ? theme.fg("warning", range) : "";
 }
+function batchReadLabels(args: ReadRenderArgs | undefined): string[] {
+	if (!Array.isArray(args?.files)) return [];
+	return args.files
+		.map((entry) => {
+			if (entry === null || typeof entry !== "object") return "";
+			const record = entry as { path?: unknown; file_path?: unknown };
+			return str(record.file_path ?? record.path) ?? "";
+		})
+		.filter((label) => label.length > 0);
+}
 function formatReadCall(args: ReadRenderArgs | undefined, theme: Theme, cwd: string): string {
-	const pathDisplay = renderToolPath(str(args?.file_path ?? args?.path), theme, cwd);
+	const path = str(args?.file_path ?? args?.path);
+	if (!path && Array.isArray(args?.files)) {
+		const labels = batchReadLabels(args);
+		const count = args.files.length;
+		const preview = labels.length <= 2 ? labels.join(", ") : `${labels[0]}, +${labels.length - 1} more`;
+		return `${theme.fg("toolTitle", theme.bold("read"))} ${theme.fg("muted", `${count} files`)}${preview ? ` ${renderToolPath(preview, theme, cwd)}` : ""}`;
+	}
+	const pathDisplay = renderToolPath(path, theme, cwd);
 	return `${theme.fg("toolTitle", theme.bold("read"))} ${pathDisplay}${styledReadLineRange(args, theme)}`;
 }
 function trimTrailingEmptyLines(lines: string[]): string[] {

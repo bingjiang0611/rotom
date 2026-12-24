@@ -100,6 +100,7 @@ describe("SoL-Pi entrypoint", () => {
 
 		expect(loader).toHaveBeenCalledOnce();
 		expect(pi.registeredTools.map((tool) => tool.name)).toEqual(["obs_recall"]);
+		// Compaction offload defaults off with Observation Pack alone.
 		expect([...pi.handlers.keys()].sort()).toEqual(["context", "session_start"]);
 	});
 

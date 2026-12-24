@@ -22,6 +22,7 @@ export function registerGoalSessionLifecycle(
 ) {
 	pi.on("session_start", async (event, ctx) => {
 		runtime.bindWorkflowSession(ctx.sessionManager);
+		runtime.resetGoalPersistenceTracking();
 		runtime.replaceMenuSession();
 		runtime.clearCompletionStatusTimer();
 		runtime.clearContinuationTracking();
@@ -156,7 +157,7 @@ export function registerGoalSessionLifecycle(
 			if (runtime.activeGoal.status === "active") {
 				runtime.recordGoalUsage(runtime.activeGoal, ctx, false);
 			}
-			runtime.persistGoal(runtime.activeGoal);
+			runtime.persistGoal(runtime.activeGoal, true);
 		}
 		runtime.clearContinuationTracking();
 		runtime.clearPendingGoalPrompts();
@@ -184,14 +185,21 @@ export function registerGoalSessionLifecycle(
 		if (runtime.activeGoal?.status !== "active" || !runtime.ownsWorkflow(runtime.activeGoal)) {
 			return;
 		}
-		if (!runtime.recordGoalUsage(runtime.activeGoal, ctx)) return;
+		const usageRecorded = runtime.recordGoalUsage(runtime.activeGoal, ctx);
+		runtime.persistGoal(runtime.activeGoal, true);
+		if (!usageRecorded) return;
 		runtime.cancelContinuationWork();
-		runtime.persistGoal(runtime.activeGoal);
 		runtime.updateStatus(ctx, runtime.activeGoal);
 		if (runtime.limitActiveGoalForBudget(ctx, false)) return { cancel: true as const };
 	});
 
+	pi.on("session_tree", (_event, ctx) => {
+		runtime.resetGoalPersistenceTracking();
+		if (runtime.activeGoal) runtime.updateStatus(ctx, runtime.activeGoal);
+	});
+
 	pi.on("session_compact", async (_event, ctx) => {
+		runtime.resetGoalPersistenceTracking();
 		if (runtime.activeGoal?.status !== "active" || !runtime.ownsWorkflow(runtime.activeGoal)) {
 			runtime.clearGoalRecovery();
 			return;
@@ -211,7 +219,7 @@ export function registerGoalSessionLifecycle(
 		}
 		const usageRecorded = runtime.recordGoalUsage(runtime.activeGoal, ctx);
 		if (usageRecorded) {
-			runtime.persistGoal(runtime.activeGoal);
+			runtime.persistGoal(runtime.activeGoal, true);
 			runtime.updateStatus(ctx, runtime.activeGoal);
 		}
 		if (runtime.limitActiveGoalForBudget(ctx, false)) return;

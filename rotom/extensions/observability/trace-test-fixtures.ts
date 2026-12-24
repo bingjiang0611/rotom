@@ -8,6 +8,7 @@ export function extensionHarness(toolApi: Record<string, unknown> = {}) {
 	const eventHandlers = new Map<string, Array<(data: unknown) => void>>();
 	const commands = new Map<string, any>();
 	const tools = new Map<string, any>();
+	const entries: Array<{ customType: string; data: unknown }> = [];
 	const pi = {
 		events: {
 			emit(channel: string, data: unknown) { for (const handler of eventHandlers.get(channel) ?? []) handler(data); },
@@ -23,6 +24,7 @@ export function extensionHarness(toolApi: Record<string, unknown> = {}) {
 		},
 		registerCommand(name: string, command: any) { commands.set(name, command); },
 		registerTool(definition: any) { tools.set(definition.name, definition); },
+		appendEntry(customType: string, data: unknown) { entries.push({ customType, data }); },
 		...toolApi,
 	} as any;
 	createObservabilityExtensionV1()(pi);
@@ -30,6 +32,7 @@ export function extensionHarness(toolApi: Record<string, unknown> = {}) {
 		handlers,
 		commands,
 		tools,
+		entries,
 		emitDiagnostic(value: unknown) { pi.events.emit(PROVIDER_METADATA_EVENT, { provider: "qoder", attributes: qoderDiagnosticAttributes(value) }); },
 		emitMetadata(value: unknown, provider = "qoder") { pi.events.emit(PROVIDER_METADATA_EVENT, { provider, attributes: value }); },
 		async emit(event: string, value: any, ctx: any) {

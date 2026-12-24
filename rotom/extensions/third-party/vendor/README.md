@@ -28,12 +28,13 @@ The `.rotom.5` baseline also included the terminal-projection fix: projection fa
 
 ## Locked Computer Use distribution
 
-The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.20`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
+The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.21`**, independently maintained in `packages/rotom-computer-use/`. This is a Computer Use fork, not a Pi fork.
 
-- Archive: `injaneity-pi-computer-use-0.5.1-rotom.20.tgz` (earlier archives are retained unchanged).
-- SHA256: `4f2935a13138ca681d7eb0e54e394d4577fcd159249bf05b8ad39a90b82ffeb4`
-- SHA512 SRI: `sha512-C4WAdqpeFKFoEHXxzFaWWOV9RIT8YmR7iQ4FRQZIjUZ5xjcoyz8Ut1GC7O1B9F1WJTGAlI90GDyv0Qk/rmg+PQ==`
+- Archive: `injaneity-pi-computer-use-0.5.1-rotom.21.tgz` (earlier archives are retained unchanged).
+- SHA256: `3f647ef13965696840dccf4946b83ee184e5df5d2e7c132f6e5182b97a5b702b`
+- SHA512 SRI: `sha512-4Bsj6ITZFXXrE4Axicyx4r5mYN8l2gzbQSNuvKLgAvuA065Cbop6NKGThOYT69ivT2/QUMx9cCOGds9K4li4Bw==`
 
+- `.rotom.21`: bounded session artifact store for outlines/images, lazy trace sessions, restored-epoch and structural outline fingerprint fixes, per-window desktop leases, computed diff verification evidence, loopback Chromium/Electron CDP fast lane, and the upgraded built-in Swift helper (batched AX attribute retrieval with a bounded per-node messaging timeout and 6 s walk deadline, 2.5 s `SCShareableContent` window cache, and takeover-guarded two-tier `default`-policy delivery with transient foreground escalation that restores frontmost app and pasteboard). Helper protocol stays 11; no separate `cua-driver` adapter is shipped.
 - `.rotom.20`: the permission guide names the helper as System Settings lists it (`pi-computer-use`) and registers one permission kind at a time, so the Screen Recording prompt does not hijack the Accessibility step. `registerPermissions` accepts an optional `kind`; omitted keeps the old both-at-once behavior. macOS helpers rebuilt from this source tree; Windows and Linux stay byte-for-byte from `.rotom.19`.
 - `.rotom.19` adds the helper `permissionGuide` step panel, the display name "Rotom Computer Use" and placeholder icon (`assets/macos/AppIcon.icns`) in both bundle builders; the first-use permission menu drives the panel when the helper can draw it. The macOS arm64, x64 and universal helpers are rebuilt from this source tree (universal app carries `Contents/Resources/AppIcon.icns`, `CFBundleDisplayName` and `CFBundleIconFile`, ad-hoc signed); Windows and Linux artifacts remain byte-for-byte from upstream 0.5.1. Bundle id, `.app` name and `CFBundleName` are unchanged, and helper protocol stays 11. System Settings still lists the bundle filename (`pi-computer-use`), so the permission copy names that exact entry.
 - `.rotom.18` restores the `.rotom.16` macOS Swift background fixes and rebuilt universal binary onto `main` (8 prebuilt files byte-identical to `.rotom.16`); `.rotom.17` kept TS fixes with `.rotom.15` binaries.
@@ -60,13 +61,13 @@ The default source product selects **`@injaneity/pi-computer-use@0.5.1-rotom.20`
 
 `.rotom.12` gates the 4 `goal_*` tools to `defaultActive: false` (activated on `/goal`, resume, or active restore, deactivated on complete/clear/stop while preserving explicit `--tools`/`--exclude-tools`), fixes stale default completion-review copy, raises `REVIEW_LIMITS` (`outputTokens: 8192` clamped to `model.maxTokens`, `reportedTokens: 64_000`) with `streamSimple` low reasoning when supported, and renders elapsed wall-clock time in dynamic continuation/resume prompts. `.rotom.11` made the bounded completion reviewer opt-in (`"completionReview": true`).
 
-`.rotom.13` excludes presentation-only `update_steps` calls from the empty-response and repeated-progress guards; terminal Goal controls must still run alone.
+`.rotom.14` hardens Goal persistence, checkpoints, and terminal provider-error handling. `.rotom.13` excludes presentation-only `update_steps` calls from the empty-response and repeated-progress guards; terminal Goal controls must still run alone.
 
-The default product selects **`@narumitw/pi-goal@0.54.4-rotom.13`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
+The default product selects **`@narumitw/pi-goal@0.54.4-rotom.14`**, independently maintained in `packages/rotom-goal/`. This is a Goal fork, not a Pi fork.
 
-- Archive: `narumitw-pi-goal-0.54.4-rotom.13.tgz`
-- SHA256: `c94245b688caa726982c47699e3d8999ec94f709e57dc3aa30d7faa4315acac8`
-- SHA512 SRI: `sha512-LisE3Q0I2LGW62k+vsWw18C/XAPLLcV0H3o6WHekQuOYpwjSxZNJ7BpiXbCbIyTGcY+YgjsQ3J7QQcnnVz4siA==`
+- Archive: `narumitw-pi-goal-0.54.4-rotom.14.tgz`
+- SHA256: `4cb9de1f0c0a14f9022a4c6c311c3fa3603a3dc32ee99eea7bd96eb276ef4c37`
+- SHA512 SRI: `sha512-OKNye6z2ZUlwq9gxC4X6nm4jmAvEl/vkqC4GEFqmtyGqKHHkdjKUU58539+mWhejr+zcld3ueUrWWJk9LAsEsA==`
 - Upstream: `@narumitw/pi-goal`, License MIT (original notice retained in `package/LICENSE`; provenance in `package/UPSTREAM.md`).
 - Source baseline: upstream `0.54.4` source tree (22 TS files), absorbing its stable system-prefix caching, budget-stop, transient-wait quiet retry and stable tool schemas. Entry is `./src/index.ts` because upstream's tarball omits the bundler script needed to reproduce `dist/index.ts`; menus lazily load the existing `@narumitw/pi-tui-kit` dependency. The fork adds automatic continuation, deterministic safety guards, a bounded selected-model file-only completion reviewer, session-bound attempts/usage, and read-only handling of unknown external effects. Historical change details and limits are in `packages/rotom-goal/UPSTREAM.md`. Older Goal archives remain maintenance-only and are not selected by the product.
 
@@ -81,11 +82,12 @@ The default product selects **`pi-background@0.4.8-rotom.2`**, maintained in `pa
 
 ## Locked SoL-Pi distribution
 
-The default product selects **`sol-pi@0.1.1-rotom.8`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
+The default product selects **`sol-pi@0.1.1-rotom.9`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
 
-- Archive: `sol-pi-0.1.1-rotom.8.tgz`
-- SHA256: `aa6e8f38a39942d62ea6b1f1b61d130da9b6bdd9498923da601286be2cb4a851`
-- SHA512 SRI: `sha512-aUOucjU8Dg6ZkdAkbwkSf0O+tQajMBk2rq5BcgmeeapJkB0+LzCg9CBEoVoJVgqos7JQaKWLIGlhI1i1m69XXA==`
+- Archive: `sol-pi-0.1.1-rotom.9.tgz`
+- SHA256: `ab5163f3fd7b723fb239507ea067a948b199cacb59f5627d67b5e7a1c205451a`
+- SHA512 SRI: `sha512-PyJ0zYkExm4B0HuMFUFw9E2mQdDwBopX/1uk689Yk+R5yKqzqy162ROBcV5l4KWIZ79xsKXphQ9L52YVtmSJ3Q==`
+- `.rotom.9`: accepts string/object `then_run`, adds Evidence-Preserving Reducer diagnostics and JSON extraction, and defaults `compactionOffload` to true.
 - `.rotom.8`: raises Reducer `DEFAULT_MAX_OUTPUT_TOKENS` to `8_192` (clamped to `model.maxTokens`) and documents the synchronous foreground `then_run` boundary (no 120s auto-background, no default timeout). `extensions/third-party/sol-pi.ts` now defaults `evidencePreservingReducer` to `false` (`ROTOM_EVIDENCE_REDUCER=1` opts in).
 - `.rotom.7`: three-way merge of upstream SoL-Pi `2b791687..2195680` (upstream `0.1.1`): Pi 1.x/codemode support, in-place Observation Pack / Compaction Offload projection, Action Fusion shell settings, OCC fixes, Pi peer floor `>=0.84.2`. Details in `UPSTREAM.md`.
 - Upstream: <https://github.com/NVlabs/SoL-Pi>, License MIT (original notice in `package/LICENSE`; provenance in `package/UPSTREAM.md`). Earlier `.rotom.0`–`.rotom.7` details live in `packages/rotom-sol-pi/UPSTREAM.md`.

@@ -65,6 +65,7 @@
     "extensions/context-layers/recall.ts",
     "extensions/context-layers/copy.ts",
     "extensions/tasklist/index.ts",
+    "extensions/tasklist/link.ts",
     "extensions/tasklist/model.ts",
     "extensions/tasklist/ui.ts",
     "extensions/tasklist/copy.ts",

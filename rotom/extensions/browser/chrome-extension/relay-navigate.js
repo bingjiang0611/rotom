@@ -47,6 +47,7 @@ export async function navigateOwned(name, item, payload, assertOperation, starte
 	// are invalid from this point on; reload changes no URL and needs our own bump.
 	const urlBefore = item.url;
 	item.documentGeneration = Number.isSafeInteger(item.documentGeneration) && item.documentGeneration > 0 ? item.documentGeneration + 1 : 2;
+	item.observationRefIndex = undefined;
 	invalidateCoordinateObservation(item);
 	item.url = destination.url;
 	item.status = "loading";

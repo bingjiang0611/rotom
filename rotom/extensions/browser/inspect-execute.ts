@@ -1,7 +1,8 @@
 import { safeString, safeTabName, safeInteger, safeAgentId, browserResult, record, validateDiscoveredTabs, safeDisplayUrl, targetTab, publicTabs, validateTabs, screenshotResult } from "./tool-results.ts";
 import { BROWSER_INSPECT_OPERATIONS_V1, BROWSER_NETWORK_DEFAULT_LIMIT_V1, BROWSER_CONSOLE_DEFAULT_LIMIT_V1, BROWSER_NETWORK_MAX_LIMIT_V1, BROWSER_CONSOLE_MAX_LIMIT_V1, BROWSER_CONSOLE_LEVELS_V1, BROWSER_NETWORK_RESOURCE_TYPES_V1, BROWSER_NAVIGATE_HISTORY_V1, canonicalBrowserUrlV1, BROWSER_OPEN_PLACEMENTS_V1, browserOriginV1, BROWSER_RELAY_TRANSFER_CAPABILITY_V1, browserChallengeWaitMsV1 } from "./browser-relay.ts";
 import { dialogBlockingV1 } from "./browser-relay-sanitize.ts";
-import { makeSnapshotResultV1, readOutcomeV1 } from "./inspect-results.ts";
+import { makeSnapshotResultV1, pruneIrrelevantInspectFieldsV1, readOutcomeV1, runExtendedInspectOperationV1 } from "./inspect-results.ts";
+export { pruneIrrelevantInspectFieldsV1 } from "./inspect-results.ts";
 import { sanitizeBrowserAftermathV1 } from "./browser-relay-sanitize-action.ts";
 import { requestHumanV1 } from "./inspect-human.ts";
 import { validateBrowserScreenshotV1 } from "./browser-relay-artifacts.ts";
@@ -12,17 +13,20 @@ import { policyOriginV1 } from "./browser-policy.ts";
 import { validateBrowserConsoleV1, validateBrowserNetworkV1, validateBrowserDownloadsV1 } from "./capture-results.ts";
 import type { BrowserRuntimeV1 } from "./browser-runtime.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-export const BROWSER_POLICY_READ_OPERATIONS_V1 = ["snapshot", "snapshot_visible", "read_full", "screenshot", "console", "network", "wait"] as const;
+export const BROWSER_POLICY_READ_OPERATIONS_V1 = ["snapshot", "snapshot_visible", "read_full", "screenshot", "console", "network", "wait", "extract", "wait_for"] as const;
+
 export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawParams: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
 	const { bindSession, client, textBaselines, makeSnapshotPage, leaseDenial, policyDenial, authorizedOrigins, leaseRefusal, readTabs, publishLeaseScope, artifactStore } = runtime;
 	runtime.browserRouteActive = true;
-	const params = rawParams as Record<string, unknown>;
-	const operation = safeString(params.operation, "operation", 64);
+	const raw = rawParams as Record<string, unknown>;
+	const operation = safeString(raw.operation, "operation", 64);
 	if (!BROWSER_INSPECT_OPERATIONS_V1.includes(operation as any))
 		throw new Error("browser_inspect operation 无效");
+	const params = pruneIrrelevantInspectFieldsV1(raw, operation);
 	const tabName = params.tabName === undefined ? undefined : safeTabName(params.tabName);
 	const limit = params.limit === undefined ? Number.MAX_SAFE_INTEGER : safeInteger(params.limit, "limit", 1, Number.MAX_SAFE_INTEGER);
-	const { text, role, filtered } = observationQueryV1(params);
+	// `wait_for` has its own `text` parameter; only snapshot_visible treats text/role as a query filter.
+	const { text, role, filtered } = operation === "snapshot_visible" ? observationQueryV1(params) : { text: undefined, role: undefined, filtered: false };
 	// console takes its own bounded filters; reject them locally so a bad value
 	// never becomes a dispatched request.
 	const consoleLevel = params.level === undefined ? undefined : safeString(params.level, "level", 16);
@@ -115,11 +119,17 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		const policyDenied = await policyDenial(relayClient, "interact", leaseOriginV1(openUrl));
 		if (policyDenied)
 			return policyDenied;
-		const opened = readOutcome(await relayClient.request("open", { tabName, url: openUrl, ...(placement === undefined ? {} : { placement }), ...(challengeWaitMs === undefined ? {} : { challengeWaitMs }) }, { signal }));
+		const rawOpened = await relayClient.request("open", { tabName, url: openUrl, ...(placement === undefined ? {} : { placement }), ...(challengeWaitMs === undefined ? {} : { challengeWaitMs }) }, { signal });
+		const opened = readOutcome(rawOpened);
 		if ("blocked" in opened)
 			return boundedResult(opened.blocked);
 		authorizedOrigins.add(leaseOriginV1(openUrl) ?? "");
-		return snapshotResult(opened.observation, limit, undefined, opened.challenge, opened.aftermath);
+		const reclaimedTabName = record(rawOpened) && rawOpened.reclaimedTabName !== undefined ? safeTabName(rawOpened.reclaimedTabName) : undefined;
+		const reclaimedTabNames = record(rawOpened) && Array.isArray(rawOpened.reclaimedTabNames) ? rawOpened.reclaimedTabNames.map((name) => safeTabName(name)) : undefined;
+		return snapshotResult(opened.observation, limit, undefined, opened.challenge, opened.aftermath, {
+			...(reclaimedTabName === undefined ? {} : { reclaimedTabName }),
+			...(reclaimedTabNames === undefined || reclaimedTabNames.length <= 1 ? {} : { reclaimedTabNames }),
+		});
 	}
 	if (operation === "navigate") {
 		const navigateUrl = params.url === undefined ? undefined : canonicalBrowserUrlV1(params.url);
@@ -221,6 +231,8 @@ export async function executeBrowserInspectV1(runtime: BrowserRuntimeV1, rawPara
 		}, { signal, timeoutMs: relayClientTimeoutMs("network", {}) });
 		return boundedResult(validateBrowserNetworkV1(raw, logLimit));
 	}
+	const extended = await runExtendedInspectOperationV1(operation, params, { relayClient, tabName, signal, boundedResult });
+	if (extended !== undefined) return extended;
 	if (operation === "downloads") {
 		if (tabName !== undefined || filtered || params.cursor !== undefined)
 			throw new Error("downloads 不接受 tabName、过滤或 cursor");

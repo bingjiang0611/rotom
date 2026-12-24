@@ -13,7 +13,7 @@ export const MAX_DIALOG_PROMPT_CHARS_V1 = 300;
 /** Dialog types Chrome reports; anything else is not trusted into the record. */
 export const DIALOG_TYPES_V1 = ["alert", "confirm", "prompt", "beforeunload"];
 /** Operations that address the session's current tab when `tabName` is omitted. */
-export const DIALOG_CURRENT_TAB_OPERATIONS_V1 = ["interact", "snapshot", "snapshot_visible", "read_full", "screenshot", "console", "network", "wait"];
+export const DIALOG_CURRENT_TAB_OPERATIONS_V1 = ["interact", "snapshot", "snapshot_visible", "read_full", "screenshot", "console", "network", "extract", "wait_for", "wait"];
 /** Operations that still run while a dialog is open. */
 export const DIALOG_EXEMPT_OPERATIONS_V1 = ["dialog", "tabs", "close", "recover"];
 

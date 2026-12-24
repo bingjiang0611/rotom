@@ -6,6 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeStrictJsonSchema } from "@earendil-works/pi-ai/api/constrained-sampling";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { componentText, plainTheme } from "./helpers.ts";
 import {
@@ -27,45 +28,88 @@ afterEach(async () => {
 });
 
 describe("action fusion then_run", () => {
-	it("adds an optional command and timeout object to edit and write", () => {
+	it("advertises then_run as a strict single command/timeout object", () => {
 		const { edit, write } = loadFusedTools();
+		const writeThenRun = objectSchema(write).properties.then_run as Record<string, unknown> & {
+			description: string;
+		};
+		const editThenRun = objectSchema(edit).properties.then_run as Record<string, unknown> & {
+			description: string;
+		};
 
-		expect(objectSchema(write).properties.then_run).toMatchObject({
-			type: "object",
-			description:
-				"Synchronous foreground command to run next on this file after the write succeeds — e.g. quick build, test, or check; optional hard timeout in seconds (no default timeout; does not auto-background—use bash or job_start for long-running commands or servers). Skipped if the write fails; a non-zero exit or timeout is reported as failed but keeps the write.",
-			properties: {
-				command: {
-					type: "string",
-					description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
+		expect(writeThenRun.description).toContain("Synchronous foreground command to run next on this file after the write succeeds");
+		expect(editThenRun.description).toContain("Synchronous foreground command to run next on this file after the edit succeeds");
+		for (const schema of [writeThenRun, editThenRun]) {
+			expect(schema.anyOf).toBeUndefined();
+			expect(schema).toMatchObject({
+				type: "object",
+				properties: {
+					command: {
+						type: "string",
+						description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
+					},
+					timeout: {
+						type: "number",
+						description:
+							"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
+					},
 				},
-				timeout: {
-					type: "number",
-					description:
-						"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
-				},
-			},
-			required: ["command"],
-		});
-		expect(objectSchema(edit).properties.then_run).toMatchObject({
-			type: "object",
-			description:
-				"Synchronous foreground command to run next on this file after the edit succeeds — e.g. quick build, test, or check; optional hard timeout in seconds (no default timeout; does not auto-background—use bash or job_start for long-running commands or servers). Skipped if the edit fails; a non-zero exit or timeout is reported as failed but keeps the edit.",
-			properties: {
-				command: {
-					type: "string",
-					description: "Bash command to run synchronously in the foreground (never auto-backgrounds)",
-				},
-				timeout: {
-					type: "number",
-					description:
-						"Hard timeout in seconds (optional, no default timeout; terminates the command on expiry instead of moving it to the background)",
-				},
-			},
-			required: ["command"],
-		});
+				required: ["command"],
+			});
+		}
 		expect(objectSchema(write).required).not.toContain("then_run");
 		expect(objectSchema(edit).required).not.toContain("then_run");
+	});
+
+	it("keeps strict JSON-schema sampling enabled for edit and write", () => {
+		const { edit, write } = loadFusedTools();
+		for (const tool of [edit, write]) {
+			expect(() => makeStrictJsonSchema(tool.parameters)).not.toThrow();
+		}
+	});
+
+	it.each(["write", "edit"] as const)("normalizes plain-string then_run in prepareArguments for %s", (name) => {
+		const { edit, write } = loadFusedTools();
+		const tool = name === "write" ? write : edit;
+		const prepared = tool.prepareArguments!({
+			path: "/tmp/target.ts",
+			...(name === "write" ? { content: "after\n" } : { edits: [{ oldText: "a", newText: "b" }] }),
+			then_run: "check string form",
+		}) as Record<string, unknown>;
+		expect(prepared.then_run).toEqual({ command: "check string form" });
+	});
+
+	it.each(["write", "edit"] as const)("runs a plain-string then_run for %s", async (name) => {
+		const dir = await createTempDir();
+		const filePath = join(dir, "target.ts");
+		await writeFile(filePath, "before\n");
+		const commands: string[] = [];
+		const operations: BashOperations = {
+			exec: async (command) => {
+				commands.push(command);
+				return { exitCode: 0 };
+			},
+		};
+		const tools = loadFusedTools({ bashOptions: { operations } });
+		const result =
+			name === "write"
+				? await tools.write.execute(
+						"write-string-then-run",
+						{ path: filePath, content: "after\n", then_run: "check string form" },
+						undefined,
+						undefined,
+						createContext(dir),
+					)
+				: await tools.edit.execute(
+						"edit-string-then-run",
+						{ path: filePath, edits: [{ oldText: "before", newText: "after" }], then_run: "check string form" },
+						undefined,
+						undefined,
+						createContext(dir),
+					);
+		expect(commands).toEqual(["check string form"]);
+		expect(text(result)).toContain("[then_run:succeeded]");
+		expect(result.details).toMatchObject({ actionFusion: { version: 1, mutation: "applied", followup: "succeeded" } });
 	});
 
 	it("keeps the built-in path and content parameters", () => {

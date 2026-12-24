@@ -99,6 +99,33 @@ describe("post-compaction harvest", () => {
 	});
 });
 
+describe("routine repeats after compaction", () => {
+	it("drops routine post-compaction repeats through the full harvest walk", async () => {
+		const root = await mkdtemp(join(tmpdir(), "rotom-compaction-routine-"));
+		try {
+			const sessions = join(root, "sessions", "--work-app--");
+			await mkdir(sessions, { recursive: true });
+			const instruction = "本次仅是维护验证，请实际用只读工具读取两个配置，只回答采集通道与 workspaceId";
+			const answer = "- 采集通道：trace、scry - workspaceId：rate-native";
+			const entries = chain([
+				user("开始"), reply("好的"),
+				compaction({ read: ["a.ts"] }),
+				user(instruction), reply(answer),
+				user(instruction), reply(answer),
+				user(instruction), reply(answer),
+			]);
+			await writeFile(join(sessions, "one.jsonl"), [header("s-routine"), ...entries.map((entry) => JSON.stringify(entry))].join("\n"));
+			const output = await harvest({ sessionsDir: join(root, "sessions"), outRoot: join(root, "out"), since: new Date(0), now: new Date("2026-11-09T00:00:00Z"), excerpts: false });
+			expect(output.sessions[0]!.interventions).toBe(0);
+			expect(output.sessions[0]!.v2Models).toEqual({});
+			expect(output.compactions[0]!.interventionsAfter).toBe(0);
+			expect(JSON.parse(await readFile(join(output.outDir, "summary.json"), "utf8")).compactions.interventionsAfter).toBe(0);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("harvest output", () => {
 	let root: string | undefined;
 	afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = undefined; });

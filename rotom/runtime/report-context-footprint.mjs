@@ -61,44 +61,43 @@ const BACKGROUND_FOOTPRINT = { activeToolCount: 3, activeToolSchemaBytes: 1_237,
 const TASKLIST_FOOTPRINT = { activeToolCount: 1, activeToolSchemaBytes: 558, activeToolGuidelineBytes: 2 };
 export const CURRENT_RUNTIME_CONTEXT_CONTRACT_V1 = {
 	// Harness unhobbling (2026-12-14):
-	// - 11 Computer Use tools deferred into `computer_use` group; `browser_inspect` and
-	//   `browser_interact` stay resident; `search_tools` updated truthfully and marked model-only.
+	// - 11 Computer Use tools deferred into `computer_use` group; `browser_inspect`,
+	//   `browser_interact` and `browser_execute` stay resident; `search_tools` updated truthfully and marked model-only.
 	// - 4 `goal_*` tools (`@narumitw/pi-goal@0.54.4-rotom.12`) gated via `defaultActive: false`
 	//   until `/goal` activates.
 	// - `subagent_supervisor` included in deferred `subagent` group so real sessions do not leak it.
 	// - `pi-background@0.4.8-rotom.2` trims job_start and wrapped bash guidelines (-1,802 JSON bytes).
-	// - `sol-pi@0.1.1-rotom.8` clarifies synchronous foreground `then_run` in edit/write schemas.
+	// - `sol-pi@0.1.1-rotom.9` clarifies synchronous foreground `then_run` in edit/write schemas.
+	// - Browser review fixes replace the inline `browser_execute` actions array with the full
+	//   batch schema and drop the stale `browser_inspect` requestId field; read/write and then_run
+	//   schema trims offset part of that growth, net +85 normalized schema bytes on all three surfaces.
 	// Measured on real default SDK smoke (omitting explicit `tools` allowlist to match launcher):
-	// 14 active tools (down from 29), 21_059 normalized schema bytes (down from 33_956, -12_897),
-	// 8_459 guideline bytes (down from 13_102, -4_643). Static bytes are not provider tokens.
-	activeToolCount: 14,
-	activeToolSchemaBytes: 21_059,
-	activeToolGuidelineBytes: 8_459,
+	// 15 active tools, 25_007 normalized schema bytes, 9_614 guideline bytes.
+	// Static bytes are not provider tokens.
+	activeToolCount: 15,
+	activeToolSchemaBytes: 25_007,
+	activeToolGuidelineBytes: 9_614,
 	schemaPathNormalization: "Codemode documentation path -> <pi-docs>/codemode.md; current measurements remain raw bytes",
-	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser relay (browser_inspect, browser_interact), Context Layers (context_recall), Background job tools (job_start, job_status, job_stop), and search_tools active while deferring Computer Use, Computer Use administration, Subagent (including subagent_supervisor) and Browser Devtools, and gating the four Goal tools behind /goal activation (defaultActive: false). Measured static bytes are not provider tokens.",
+	note: "The default product surface keeps core (edit/write from bundled SoL-Pi Action Fusion), SoL-Pi obs_recall, Codemode, Ask, Browser relay (browser_inspect, browser_interact, browser_execute), Context Layers (context_recall), Background job tools (job_start, job_status, job_stop), and search_tools active while deferring Computer Use, Computer Use administration, Subagent (including subagent_supervisor) and Browser Devtools, and gating the four Goal tools behind /goal activation (defaultActive: false). Measured static bytes are not provider tokens.",
 };
 
 export const FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	// Harness unhobbling (2026-12-14): ROTOM_DEFERRED_TOOLS=0 activates all deferred groups
 	// (including session-start `subagent_supervisor` now that smoke omits the artificial `tools`
 	// allowlist), while the 4 `goal_*` tools remain gated behind `/goal` (`defaultActive: false`):
-	// 33 active tools (down from 36), 48_033 normalized schema bytes (down from 50_604),
-	// 13_210 guideline bytes (down from 15_018).
-	activeToolCount: 33,
-	activeToolSchemaBytes: 48_033,
-	activeToolGuidelineBytes: 13_210,
+	// 34 active tools, 51_964 normalized schema bytes, 14_365 guideline bytes.
+	activeToolCount: 34,
+	activeToolSchemaBytes: 51_964,
+	activeToolGuidelineBytes: 14_365,
 	schemaPathNormalization: CURRENT_RUNTIME_CONTEXT_CONTRACT_V1.schemaPathNormalization,
 	note: "ROTOM_DEFERRED_TOOLS=0 restores the reviewed full startup surface for all deferred capability groups alongside Context Layers and Background job tools, while Goal tools remain gated via defaultActive: false until /goal activates. These are static bytes, not provider tokens. Retired capabilities stay absent even with deferred loading disabled.",
 };
 
-// Measured with pi-subagents .4: product-owned descriptions/guidelines replace
-// inherited metadata; scoped schemas omit unavailable fields. Not token savings.
-// Carried delta (-776 schema / +635 guidelines relative to FULL_TOOL_CONTEXT_CONTRACT_V1)
-// because the scoped owned-process-groups-v2 marker is absent offline.
+// Measured with an initialized isolated owned-process-groups-v2 store.
 export const SCOPED_FULL_TOOL_CONTEXT_CONTRACT_V1 = {
 	...FULL_TOOL_CONTEXT_CONTRACT_V1,
-	activeToolSchemaBytes: 47_257,
-	activeToolGuidelineBytes: 13_845,
+	activeToolSchemaBytes: 51_188,
+	activeToolGuidelineBytes: 15_000,
 	note: "Full startup surface under the product owned-process-groups-v2 Subagent scope, with Goal tools gated until /goal activates. Static bytes, not provider tokens.",
 };
 

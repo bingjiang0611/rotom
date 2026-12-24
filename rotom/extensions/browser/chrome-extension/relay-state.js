@@ -7,7 +7,27 @@ import { LEGACY_SESSION_STATE_KEY_V1, LEGACY_SESSION_STATE_KEY_V2, createMergedS
 import { DEFAULT_AGENT_ID, restoredSessionPrincipal } from "./session-principal.js";
 import { placeAgentTabsInSharedGroup } from "./shared-tab-group.js";
 import { isMissingChromeTabError, ownedTabNotFoundError, relayUrl as safeUrl, retireOwnedTabName } from "./tab-list-status.js";
-import { DEFAULT_BROWSER_TAB_QUOTAS_V1, checkBrowserTabQuotasV1 } from "./tab-quotas.js";
+import { DEFAULT_BROWSER_TAB_QUOTAS_V1, browserTabQuotaViolationsV1, checkBrowserTabQuotasV1 } from "./tab-quotas.js";
+/**
+ * Per-tab in-flight operation refcount. Human cards and demonstrations hold one, so
+ * reclaiming an idle tab can never close a tab whose operation is still active.
+ */
+export const activeTabOperations = new Map();
+export function beginTabOperation(tabId) {
+	if (!Number.isInteger(tabId) || tabId < 0) return () => undefined;
+	activeTabOperations.set(tabId, (activeTabOperations.get(tabId) ?? 0) + 1);
+	let ended = false;
+	return () => {
+		if (ended) return;
+		ended = true;
+		const next = (activeTabOperations.get(tabId) ?? 0) - 1;
+		if (next > 0) activeTabOperations.set(tabId, next);
+		else activeTabOperations.delete(tabId);
+	};
+}
+export function touchItem(item) {
+	if (item && typeof item === "object") item.lastUsedAt = Date.now();
+}
 import { record, safeName, safeString } from "./relay-shared.js";
 
 export const sessionStates = new Map();
@@ -55,12 +75,13 @@ export function connectedMainSessionForRoot(rootSessionId) {
  * Agent tabs, counted globally the way the quotas define them: a tab the agent opened
  * itself counts, a claimed user tab belongs to the user and does not.
  */
-export function agentTabCountsV1(state, origin) {
+export function agentTabCountsV1(state, origin, excludedNames) {
 	let ownTabs = 0;
 	let globalTabs = 0;
 	let originTabs = 0;
 	for (const owner of sessionStates.values()) {
-		for (const item of owner.tabsByName.values()) {
+		for (const [name, item] of owner.tabsByName) {
+			if (owner === state && excludedNames?.has(name)) continue;
 			if (item.ownership !== "agent") continue;
 			globalTabs += 1;
 			if (owner === state) ownTabs += 1;
@@ -73,10 +94,19 @@ export function agentTabCountsV1(state, origin) {
 export function itemOriginV1(url) {
 	try { return new URL(url).origin; } catch { return undefined; }
 }
-/** Refuse an over-quota `open`/`claim` before touching Chrome; never queue it. */
-export function assertTabQuotaAllowed(state, origin) {
+/** Current quota decision for an `open`/`claim`, without side effects. */
+export function tabQuotaDecisionV1(state, origin, excludedNames) {
+	const counts = agentTabCountsV1(state, origin, excludedNames);
+	return checkBrowserTabQuotasV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
+}
+/** Every quota dimension currently exceeded for an `open`/`claim` pre-check. */
+export function tabQuotaViolationsV1(state, origin) {
 	const counts = agentTabCountsV1(state, origin);
-	const decision = checkBrowserTabQuotasV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
+	return browserTabQuotaViolationsV1({ quotas: state.tabQuotas ?? DEFAULT_BROWSER_TAB_QUOTAS_V1, origin, ...counts });
+}
+/** Refuse an over-quota `open`/`claim` before touching Chrome; never queue it. */
+export function assertTabQuotaAllowed(state, origin, excludedNames) {
+	const decision = tabQuotaDecisionV1(state, origin, excludedNames);
 	if (!decision.ok) throw new Error(decision.message);
 }
 

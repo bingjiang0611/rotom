@@ -1,15 +1,16 @@
 // // Resolve an interaction target from a ref or coordinate and pull its live state.
 import { validateCoordinateBinding } from "./coordinate-click.js";
-import { observedInteractionNode } from "./interaction-observation.js";
 import { interactionScrollTarget } from "./interaction-scroll-target.js";
 import { isBrowserKeyV1, normalizeModifiersV1 } from "./key-table.js";
 import { operationChrome } from "./operation-chrome.js";
 import { BROWSER_POINTER_ACTIONS_V1 } from "./pointer-events.js";
 import { valueWithinRelayDeadline } from "./relay-deadline.js";
+import { axStates } from "./relay-observation.js";
 import { formatScopedAxRef, parseScopedAxRef } from "./scoped-ax-ref.js";
 import { childSessionEntries } from "./relay-attach.js";
 import { coordinateHitTarget, layoutMetricsWithin } from "./relay-dispatch.js";
 import { SCROLL_TARGET_WAIT_MS } from "./relay-limits.js";
+import { observedInteractionNode } from "./interaction-observation.js";
 import { safeString } from "./relay-shared.js";
 import { assertOwnedWithin } from "./relay-tabs.js";
 
@@ -27,6 +28,83 @@ export async function interactionDebuggee(item, scopeId) {
 	if (!ready.ok) throw new Error("interaction target frame is not ready");
 	return { tabId: item.tabId, sessionId: entry.sessionId };
 }
+
+/** Exact (role, name) nodes in the document scope; used only for one-shot semantic re-anchor. */
+async function exactAxMatches(item, debuggee, role, name, assertOperation) {
+	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	const evaluated = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Accessibility.getFullAXTree"), SCROLL_TARGET_WAIT_MS);
+	assertOperation();
+	if (!evaluated.ok || !Array.isArray(evaluated.value?.nodes)) return [];
+	const matches = [];
+	const seen = new Set();
+	for (const node of evaluated.value.nodes) {
+		if (node?.ignored === true || !Number.isInteger(node?.backendDOMNodeId)) continue;
+		const nodeRole = typeof node.role?.value === "string" ? node.role.value.slice(0, 512) : "";
+		const nodeName = typeof node.name?.value === "string" ? node.name.value.slice(0, 512) : "";
+		if (nodeRole !== role || nodeName !== name) continue;
+		if (seen.has(node.backendDOMNodeId)) continue;
+		seen.add(node.backendDOMNodeId);
+		matches.push({ backendNodeId: node.backendDOMNodeId, role: nodeRole, name: nodeName, states: axStates(node) });
+	}
+	return matches;
+}
+
+/** One-shot semantic re-anchor for a stale/detached backend node inside the same document generation. */
+async function reanchorObservedRef(item, parsed, assertOperation) {
+	const generation = item.documentGeneration;
+	const remembered = item.observationRefIndex instanceof Map ? item.observationRefIndex.get(parsed.ref) : undefined;
+	if (!remembered) throw new Error("interaction target ref is stale or unavailable; refresh snapshot_visible");
+	if (remembered.documentGeneration !== generation) throw new Error("interaction target ref is stale or unavailable; refresh snapshot_visible");
+	if (typeof remembered.role !== "string" || remembered.role.trim().length === 0 || typeof remembered.name !== "string" || remembered.name.trim().length === 0) throw new Error("interaction target ref is stale; semantic re-anchor requires non-empty role and name; refresh snapshot_visible");
+	if (["textbox", "searchbox", "combobox", "spinbutton"].includes(remembered.role)) throw new Error("interaction target ref is stale; semantic re-anchor is disabled for editable targets; refresh snapshot_visible");
+	const debuggee = await interactionDebuggee(item, parsed.scopeId);
+	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	// A node whose backendNodeId still resolves is live, so a missing ref means the
+	// observation filtered it out; re-anchoring by role/name could hijack a different node.
+	const original = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.resolveNode", { backendNodeId: parsed.backendNodeId }), SCROLL_TARGET_WAIT_MS);
+	if (original.ok) {
+		const objectId = original.value?.object?.objectId;
+		if (typeof objectId === "string") void chrome.debugger.sendCommand(debuggee, "Runtime.releaseObject", { objectId }).catch(() => undefined);
+		throw new Error("interaction target ref is stale or unavailable; refresh snapshot_visible");
+	}
+	const matches = await exactAxMatches(item, debuggee, remembered.role, remembered.name, assertOperation);
+	if (item.documentGeneration !== generation) throw new Error("interaction target document changed during semantic re-anchor; refresh snapshot_visible");
+	const safeRole = remembered.role.slice(0, 64);
+	if (matches.length === 0) throw new Error(`interaction target ref is stale; semantic re-anchor found no exact match for role ${safeRole}; refresh snapshot_visible`);
+	if (matches.length > 1) throw new Error(`interaction target ref is stale; semantic re-anchor is ambiguous (${matches.length} matches for role ${safeRole}); refresh snapshot_visible`);
+	const match = matches[0];
+	const migrated = { ref: formatScopedAxRef(generation, parsed.scopeId, match.backendNodeId), backendNodeId: match.backendNodeId, scopeId: parsed.scopeId };
+	const node = { ref: migrated.ref, role: match.role, name: match.name, states: match.states };
+	item.lastObservationNodes = [...(Array.isArray(item.lastObservationNodes) ? item.lastObservationNodes.filter((candidate) => candidate?.ref !== node.ref) : []), node];
+	return { parsed: migrated, node, reanchored: true };
+}
+
+async function refBackendNodeIsLive(item, parsed, assertOperation) {
+	const debuggee = await interactionDebuggee(item, parsed.scopeId);
+	const chrome = operationChrome(globalThis.chrome, assertOperation);
+	const resolved = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.resolveNode", { backendNodeId: parsed.backendNodeId }), SCROLL_TARGET_WAIT_MS);
+	if (!resolved.ok) return false;
+	const objectId = resolved.value?.object?.objectId;
+	if (typeof objectId === "string") void chrome.debugger.sendCommand(debuggee, "Runtime.releaseObject", { objectId }).catch(() => undefined);
+	return true;
+}
+
+async function resolveNode(item, parsed, assertOperation) {
+	let node;
+	let observed = false;
+	try {
+		const observe = () => {
+			const node = observedInteractionNode(item.lastObservationNodes, parsed.ref);
+			return node;
+		};
+		node = observe();
+		observed = true;
+	} catch { observed = false; }
+	// A re-rendered SPA can keep the old ref note while its backendNodeId is detached.
+	if (!observed || !(await refBackendNodeIsLive(item, parsed, assertOperation))) return reanchorObservedRef(item, parsed, assertOperation);
+	return { parsed, node, reanchored: false };
+}
+
 export async function interactionTarget(name, item, payload, assertOperation) {
 	const chrome = operationChrome(globalThis.chrome, assertOperation);
 	const assertOwned = (item) => assertOwnedWithin(item, assertOperation);
@@ -47,15 +125,26 @@ export async function interactionTarget(name, item, payload, assertOperation) {
 	await assertOwned(item);
 	if (action === "scroll") {
 		const parsed = payload.targetRef === undefined ? undefined : interactionRef(payload.targetRef, item.documentGeneration);
-		const node = parsed === undefined ? undefined : observedInteractionNode(item.lastObservationNodes, parsed.ref);
-		const debuggee = await interactionDebuggee(item, parsed?.scopeId ?? "r");
-		let scrollBackendNodeId = parsed?.backendNodeId;
-		let scrollScope = parsed ? "anchor" : "viewport";
-		if (!parsed) {
+		let resolved;
+		let node;
+		if (parsed !== undefined) {
+			node = parsed === undefined ? undefined : observedInteractionNode(item.lastObservationNodes, parsed.ref);
+			resolved = { parsed, node, reanchored: false };
+			if (!(await refBackendNodeIsLive(item, parsed, assertOperation))) {
+				resolved = await reanchorObservedRef(item, parsed, assertOperation);
+				node = resolved.node;
+			}
+		}
+		const reanchored = resolved?.reanchored === true;
+		const activeParsed = resolved?.parsed ?? parsed;
+		const debuggee = await interactionDebuggee(item, activeParsed?.scopeId ?? "r");
+		let scrollBackendNodeId = activeParsed?.backendNodeId;
+		let scrollScope = activeParsed ? "anchor" : "viewport";
+		if (!activeParsed) {
 			const document = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.getDocument", { depth: 0 }), SCROLL_TARGET_WAIT_MS);
 			if (document.ok && Number.isSafeInteger(document.value?.root?.backendNodeId)) scrollBackendNodeId = document.value.root.backendNodeId;
 		} else {
-			const anchor = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.resolveNode", { backendNodeId: parsed.backendNodeId }), SCROLL_TARGET_WAIT_MS);
+			const anchor = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "DOM.resolveNode", { backendNodeId: activeParsed.backendNodeId }), SCROLL_TARGET_WAIT_MS);
 			if (anchor.ok && typeof anchor.value?.object?.objectId === "string") {
 				const selected = await valueWithinRelayDeadline(chrome.debugger.sendCommand(debuggee, "Runtime.callFunctionOn", {
 					objectId: anchor.value.object.objectId,
@@ -72,36 +161,38 @@ export async function interactionTarget(name, item, payload, assertOperation) {
 			}
 		}
 		await assertOwned(item);
-		const scrollTargetRef = Number.isSafeInteger(scrollBackendNodeId) ? formatScopedAxRef(item.documentGeneration, parsed?.scopeId ?? "r", scrollBackendNodeId) : undefined;
-		return { action, parsed, node, debuggee, scrollBackendNodeId, scrollTargetRef, scrollScope };
+		const scrollTargetRef = Number.isSafeInteger(scrollBackendNodeId) ? formatScopedAxRef(item.documentGeneration, activeParsed?.scopeId ?? "r", scrollBackendNodeId) : undefined;
+		return { action, parsed: activeParsed, node, debuggee, scrollBackendNodeId, scrollTargetRef, scrollScope, ...(reanchored ? { reanchored: true } : {}) };
 	}
 	if (action === "hover" || action === "dblclick" || action === "right_click") {
 		// Same ref contract as click, without the editable/selectable role rules.
-		const parsed = interactionRef(payload.targetRef, item.documentGeneration);
-		const node = observedInteractionNode(item.lastObservationNodes, parsed.ref);
+		const resolved = await resolveNode(item, interactionRef(payload.targetRef, item.documentGeneration), assertOperation);
+		const { parsed, node, reanchored } = resolved;
 		if (node.role === "document-text") throw new Error("document text ref is read-only");
 		if (action === "hover" && payload.text !== undefined) throw new Error("interaction hover parameters invalid");
 		await assertOwned(item);
-		return { action, parsed, node, debuggee: await interactionDebuggee(item, parsed.scopeId) };
+		return { action, parsed, node, debuggee: await interactionDebuggee(item, parsed.scopeId), ...(reanchored ? { reanchored: true } : {}) };
 	}
 	if (action === "upload") {
-		const parsed = interactionRef(payload.targetRef, item.documentGeneration);
-		const node = observedInteractionNode(item.lastObservationNodes, parsed.ref);
+		const resolved = await resolveNode(item, interactionRef(payload.targetRef, item.documentGeneration), assertOperation);
+		const { parsed, node, reanchored } = resolved;
+		if (reanchored) throw new Error("interaction target ref is stale; semantic re-anchor is disabled for upload; refresh snapshot_visible");
 		if (node.role === "document-text") throw new Error("document text ref is read-only");
 		if (!Array.isArray(payload.paths) || payload.paths.length === 0 || payload.paths.length > 10) throw new Error("interaction upload paths invalid");
 		if (payload.paths.some((path) => typeof path !== "string" || path.length === 0)) throw new Error("interaction upload path invalid");
 		await assertOwned(item);
-		return { action, parsed, node, debuggee: await interactionDebuggee(item, parsed.scopeId) };
+		return { action, parsed, node, debuggee: await interactionDebuggee(item, parsed.scopeId), ...(reanchored ? { reanchored: true } : {}) };
 	}
 	if (action === "drag") {
-		const parsed = interactionRef(payload.targetRef, item.documentGeneration);
-		const dropRef = interactionRef(payload.dropRef, item.documentGeneration);
-		const node = observedInteractionNode(item.lastObservationNodes, parsed.ref);
-		const dropNode = observedInteractionNode(item.lastObservationNodes, dropRef.ref);
+		const resolved = await resolveNode(item, interactionRef(payload.targetRef, item.documentGeneration), assertOperation);
+		const dropResolved = await resolveNode(item, interactionRef(payload.dropRef, item.documentGeneration), assertOperation);
+		const { parsed, node, reanchored } = resolved;
+		const dropParsed = dropResolved.parsed;
+		const dropNode = dropResolved.node;
 		for (const candidate of [node, dropNode]) if (candidate.role === "document-text") throw new Error("document text ref is read-only");
-		if (parsed.scopeId !== dropRef.scopeId) throw new Error("interaction drag refs must share one frame");
+		if (parsed.scopeId !== dropParsed.scopeId) throw new Error("interaction drag refs must share one frame");
 		await assertOwned(item);
-		return { action, parsed, node, dropParsed: dropRef, dropNode, debuggee: await interactionDebuggee(item, parsed.scopeId) };
+		return { action, parsed, node, dropParsed, dropNode, debuggee: await interactionDebuggee(item, parsed.scopeId), ...(reanchored || dropResolved.reanchored ? { reanchored: true } : {}) };
 	}
 	if (action === "click" && payload.targetRef === undefined) {
 		const debuggee = { tabId: item.tabId };
@@ -111,11 +202,11 @@ export async function interactionTarget(name, item, payload, assertOperation) {
 		await assertOwned(item);
 		return { action, coordinate: true, debuggee, point, hit };
 	}
-	const parsed = interactionRef(payload.targetRef, item.documentGeneration);
-	const node = observedInteractionNode(item.lastObservationNodes, parsed.ref);
+	const resolved = await resolveNode(item, interactionRef(payload.targetRef, item.documentGeneration), assertOperation);
+	const { parsed, node, reanchored } = resolved;
 	if (node.role === "document-text") throw new Error("document text ref is read-only");
 	if (action === "type" && !["textbox", "searchbox", "combobox", "spinbutton"].includes(node.role)) throw new Error("interaction type target is not editable");
 	if (action === "select" && !["combobox", "listbox"].includes(node.role)) throw new Error("interaction select target is not selectable");
 	await assertOwned(item);
-	return { action, parsed, node, debuggee: await interactionDebuggee(item, parsed.scopeId) };
+	return { action, parsed, node, debuggee: await interactionDebuggee(item, parsed.scopeId), ...(reanchored ? { reanchored: true } : {}) };
 }

@@ -11,6 +11,9 @@ import { sliceHead, sliceTail } from "../tools/truncate.ts";
 // File Operation Tracking
 // ============================================================================
 
+/** Maximum read-only file paths carried into a compaction checkpoint. */
+export const MAX_READ_FILES = 40;
+
 export interface FileOperations {
 	read: Set<string>;
 	written: Set<string>;
@@ -47,12 +50,19 @@ export function extractFileOpsFromMessage(message: AgentMessage, fileOps: FileOp
 }
 
 function addFileOp(toolName: string, args: Record<string, unknown> | undefined, fileOps: FileOperations): void {
+	if (toolName === "read") {
+		if (typeof args?.path === "string") fileOps.read.add(args.path);
+		if (Array.isArray(args?.files)) {
+			for (const entry of args.files) {
+				const entryPath = entry !== null && typeof entry === "object" ? (entry as { path?: unknown }).path : undefined;
+				if (typeof entryPath === "string") fileOps.read.add(entryPath);
+			}
+		}
+		return;
+	}
 	const path = typeof args?.path === "string" ? args.path : undefined;
 	if (!path) return;
 	switch (toolName) {
-		case "read":
-			fileOps.read.add(path);
-			break;
 		case "write":
 			fileOps.written.add(path);
 			break;
@@ -68,9 +78,12 @@ function addFileOp(toolName: string, args: Record<string, unknown> | undefined, 
  */
 export function computeFileLists(fileOps: FileOperations): { readFiles: string[]; modifiedFiles: string[] } {
 	const modified = new Set([...fileOps.edited, ...fileOps.written]);
-	const readOnly = [...fileOps.read].filter((f) => !modified.has(f)).sort();
+	// Insertion order is chronological; keep only the most recent bounded tail of read-only files.
+	const recentReads = [...fileOps.read].filter((f) => !modified.has(f)).slice(-MAX_READ_FILES);
+	const readFiles = recentReads.sort();
+	// Modified files are always preserved; they are the handoff contract.
 	const modifiedFiles = [...modified].sort();
-	return { readFiles: readOnly, modifiedFiles };
+	return { readFiles, modifiedFiles };
 }
 
 /**

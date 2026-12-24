@@ -13,7 +13,16 @@ const ACTION_FIELDS_V1 = ["action", "targetRef", "key", "modifiers", "dropRef", 
 /** Fields that address the tool, not one action; a batch may not repeat them per step. */
 const REQUEST_FIELDS_V1 = ["operation", "tabName", "actions", "limit", "cursor", "level", "pattern", "sinceCursor", "failedOnly", "resourceType", "status", "timeoutMs", "url", "history", "placement", "tabId", "toAgentId", "text", "role"];
 
-export type BatchStopReasonV1 = "failed" | "unknown" | "navigation" | "dialog-blocking" | "expect-unmet" | "blocked";
+export type BatchStopReasonV1 = "failed" | "unknown" | "navigation" | "dialog-blocking" | "expect-unmet" | "blocked" | "challenge";
+
+/** A challenge that is still pending, needs a human, or hard-blocks stops every pipeline. */
+export function challengeBlocksV1(challenge: unknown): boolean {
+	if (challenge === null || typeof challenge !== "object") return false;
+	const record = challenge as Record<string, unknown>;
+	const status = record.status;
+	if (status === "pending" || status === "needs-human" || status === "blocked" || status === "interactive" || status === "block") return true;
+	return record.kind === "interactive" || record.kind === "block";
+}
 
 /**
  * Split `actions` out of a browser_interact call. Returns `undefined` when this is a single
@@ -27,7 +36,8 @@ export function parseBatchActionsV1(params: Record<string, unknown>) {
 	if (!Array.isArray(params.actions) || params.actions.length === 0) throw new Error("actions 必须是非空数组");
 	if (params.actions.length > MAX_BATCH_STEPS_V1) throw new Error(`actions 单次最多 ${MAX_BATCH_STEPS_V1} 步`);
 	if (params.action !== undefined) throw new Error("action 与 actions 互斥");
-	if (params.operation !== "execute") throw new Error("actions 只允许 operation=execute");
+	const operation = params.operation === undefined ? "execute" : params.operation;
+	if (operation !== "execute") throw new Error("actions 只允许 operation=execute");
 	// A batch carries its own tab; per-step tab switches would silently change the target
 	// between steps, so only the call-level `tabName` is honoured.
 	const steps = params.actions.map((step, index) => {
@@ -69,6 +79,14 @@ export function batchStepOutcomeV1(details: Record<string, unknown>, previous: {
 	// so the following steps do not run against a state the caller did not expect.
 	if (expectation?.outcome === "unmet") return { stop: true, reason: "expect-unmet" as BatchStopReasonV1 };
 	if (effect.dialogOpened === true) return { stop: true, reason: "dialog-blocking" as BatchStopReasonV1 };
+	const aftermath = details.aftermath === undefined || details.aftermath === null ? undefined : details.aftermath as Record<string, unknown>;
+	if (challengeBlocksV1(effect.challenge) || challengeBlocksV1(aftermath?.challenge)) return { stop: true, reason: "challenge" as BatchStopReasonV1 };
+	// Navigation invalidates every later ref even when this is the first step and
+	// `previous` is still empty. Stop before any ref-less action reaches the new page.
+	if (aftermath?.navigated === true) return { stop: true, reason: "navigation" as BatchStopReasonV1 };
+	const diff = details.diff === undefined || details.diff === null ? undefined : details.diff as Record<string, unknown>;
+	const documentStatus = diff?.documentStatus === undefined || diff.documentStatus === null ? undefined : diff.documentStatus as Record<string, unknown>;
+	if (documentStatus?.navigated === true) return { stop: true, reason: "navigation" as BatchStopReasonV1 };
 	const readback = readbackObservationV1(details.readback);
 	const tabId = typeof readback?.tabId === "number" ? readback.tabId : undefined;
 	const documentGeneration = typeof readback?.documentGeneration === "number" ? readback.documentGeneration : undefined;

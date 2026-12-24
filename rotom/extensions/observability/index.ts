@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { PROVIDER_METADATA_EVENT } from "./trace-schema.ts";
+import { OBSERVABILITY_UNAVAILABLE_ENTRY, OBSERVABILITY_UNAVAILABLE_SCHEMA, PROVIDER_METADATA_EVENT } from "./trace-schema.ts";
 import { runtimeVersionAttributes } from "./model-metadata.ts";
 import { toolSurfaceMetrics } from "./tool-metadata.ts";
 import { LocalTraceWriterV1, localTracePathForSessionFile } from "./trace-writer.ts";
@@ -18,9 +18,34 @@ export function createObservabilityExtensionV1() {
 		let recorder: LocalTraceRecorderV1 | undefined;
 		let writer: LocalTraceWriterV1 | undefined;
 		let unavailableReason = "session-not-started";
+		let unavailableMarkerKey: string | undefined;
 		let frictionToolRegistered = false;
 		let frictionDeactivated = false;
 		let frictionState: FrictionSessionState = { enabled: false };
+
+		// A skipped trace used to be invisible in the session itself. Record one compact,
+		// path-free marker so harvest can explain the missing trace. Calling appendEntry on
+		// an ephemeral (--no-session) session only updates in-memory session state; this
+		// code never creates or touches a session file.
+		const noteUnavailable = (ctx: ExtensionContext, reason: string) => {
+			unavailableReason = reason;
+			// ROTOM_OBSERVABILITY=0 disables all observability disk writes, including this marker.
+			if (!observabilityEnabledByEnvironment()) return;
+			const sessionId = typeof ctx.sessionManager?.getSessionId === "function" ? ctx.sessionManager.getSessionId() : undefined;
+			const key = `${sessionId ?? ""}\u0000${reason}`;
+			if (unavailableMarkerKey === key) return;
+			try {
+				if (typeof pi.appendEntry !== "function") return;
+				pi.appendEntry(OBSERVABILITY_UNAVAILABLE_ENTRY, {
+					schema: OBSERVABILITY_UNAVAILABLE_SCHEMA,
+					reason,
+					timestamp: new Date().toISOString(),
+				});
+				unavailableMarkerKey = key;
+			} catch {
+				// Observability stays passive: a failed marker must never break the session.
+			}
+		};
 
 		const syncFrictionTool = (ctx: ExtensionContext) => {
 			if (shouldEnableFrictionTool(ctx, process.env)) {
@@ -68,15 +93,26 @@ export function createObservabilityExtensionV1() {
 			recorder = undefined;
 			writer = undefined;
 			syncFrictionTool(ctx);
-			if (!observabilityEnabledByEnvironment()) { unavailableReason = "disabled-by-ROTOM_OBSERVABILITY"; return; }
+			if (!observabilityEnabledByEnvironment()) { noteUnavailable(ctx, "disabled-by-ROTOM_OBSERVABILITY"); return; }
 			const sessionFile = ctx.sessionManager.getSessionFile();
-			if (!sessionFile) { unavailableReason = "ephemeral-session"; return; }
+			if (!sessionFile) { noteUnavailable(ctx, "ephemeral-session"); return; }
 			writer = new LocalTraceWriterV1(localTracePathForSessionFile(sessionFile));
 			recorder = new LocalTraceRecorderV1(writer, ctx.sessionManager.getSessionId(), {
 				"pi.session.start_reason": event.reason,
 				"pi.session.mode": ctx.mode,
 				...runtimeVersionAttributes(),
 			});
+			// Recorder construction queues the first span; flushing here surfaces a writer
+			// open error at start instead of leaving a silently dead trace for the session.
+			await writer.flush();
+			if (!writer.healthy) {
+				const deadWriter = writer;
+				recorder = undefined;
+				writer = undefined;
+				await deadWriter.close().catch(() => undefined);
+				noteUnavailable(ctx, "trace-writer-open-failed");
+				return;
+			}
 			unavailableReason = "available";
 		});
 		pi.on("before_agent_start", (event, ctx) => recorder?.beforeAgentStart(event, ctx));

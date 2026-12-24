@@ -66,7 +66,7 @@ test("/computer-setup repairs the grants and reports the honest outcome", async 
 	};
 	registerComputerSetupCommand(pi as any, { client, platform: "darwin", timeoutMs: 0 });
 	await pi.commands.get("computer-setup").handler("", fakeCtx(notices));
-	assert.deepEqual(calls, ["running", "status:0", "restart", "status:1", "reset:accessibility,screenRecording", "restart", "register", "pane:accessibility", "pane:screenRecording", "status:2"]);
+	assert.deepEqual(calls, ["running", "status:0", "restart", "status:1", "reset:accessibility,screenRecording", "restart", "register", "register", "pane:accessibility", "pane:screenRecording", "status:2"]);
 	assert.equal(notices.some(([message]) => message.includes("隐私与安全性 → 辅助功能")), true);
 	assert.equal(notices.at(-1)?.[1], "warning");
 	assert.match(notices.at(-1)?.[0] ?? "", /仍缺少授权：辅助功能、屏幕录制/);

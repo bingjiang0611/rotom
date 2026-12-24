@@ -20,6 +20,9 @@ export const SETTINGS_DEFAULTS = {
 		maxRetries: 3,
 		baseDelayMs: 2000,
 		maxAgentDelayMs: DEFAULT_MAX_AGENT_RETRY_DELAY_MS,
+		// Interactive TUI keeps unbounded connection retry; headless modes bound
+		// it. An explicit maxConnectionRetries overrides both.
+		maxHeadlessConnectionRetries: 3,
 		provider: {
 			maxRetryDelayMs: 60000,
 		},

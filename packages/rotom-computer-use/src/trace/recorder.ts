@@ -14,7 +14,7 @@
  */
 import type { ApprovalDiagnostic } from "../broker/protocol.ts";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync, type Stats } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -227,6 +227,7 @@ export class TraceRecorder {
 	private failures = 0;
 	private closed = false;
 	private shotIndex = 0;
+	private dirReady = false;
 
 	constructor(root: string, sessionDir: string, options: TraceOptions) {
 		this.now = options.now ?? Date.now;
@@ -234,9 +235,10 @@ export class TraceRecorder {
 		this.capBytes = options.capBytes ?? SESSION_CAP_BYTES;
 		this.root = root;
 		const agent = safeSegment(options.agentId);
-		ensurePrivateDir(root, sessionDir);
 		this.file = path.join(sessionDir, `${agent}.jsonl`);
 		this.shotDir = path.join(sessionDir, "shots");
+		// Validate without creating the session directory: sessions that never call
+		// Computer Use must not leave empty trace directories behind.
 		assertNoSymlinkBelow(root, this.file);
 	}
 
@@ -268,16 +270,37 @@ export class TraceRecorder {
 	record(entry: TraceEntry): void {
 		if (this.closed) return;
 		try {
+			this.ensureSessionDir();
+			// Re-check on every write: the file itself could have been swapped to a
+			// symlink after the session directory was created.
+			assertNoSymlinkBelow(this.root, this.file);
 			const payload = JSON.stringify({ ts: new Date(this.now()).toISOString(), ...entry });
 			const line = payload.length > MAX_ENTRY_BYTES ? `${payload.slice(0, MAX_ENTRY_BYTES)}…"}` : payload;
-			// append mode keeps the file private after creation (0600 below).
-			const created = existsSync(this.file) ? undefined : openSync(this.file, "wx", 0o600);
-			if (created !== undefined) closeSync(created);
-			const fd = openSync(this.file, "a", 0o600);
+			const flags =
+				fsConstants.O_WRONLY |
+				fsConstants.O_APPEND |
+				fsConstants.O_CREAT |
+				(typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0);
+			const append = (): void => {
+				const fd = openSync(this.file, flags, 0o600);
+				try {
+					writeSync(fd, `${line}\n`);
+				} finally {
+					closeSync(fd);
+				}
+			};
 			try {
-				writeSync(fd, `${line}\n`);
-			} finally {
-				closeSync(fd);
+				append();
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+					// The session directory vanished after dirReady was cached.
+					this.dirReady = false;
+					this.ensureSessionDir();
+					assertNoSymlinkBelow(this.root, this.file);
+					append();
+				} else {
+					throw error;
+				}
 			}
 			this.writes += 1;
 		} catch {
@@ -292,6 +315,7 @@ export class TraceRecorder {
 		if (this.closed || !base64) return undefined;
 		try {
 			ensurePrivateDir(this.root, this.shotDir);
+			this.dirReady = true;
 			this.shotIndex += 1;
 			const name = `shots/${String(this.shotIndex).padStart(4, "0")}-${this.now()}.${extension}`;
 			const target = path.join(path.dirname(this.shotDir), name);
@@ -325,6 +349,19 @@ export class TraceRecorder {
 		while (this.sessionBytes() > this.capBytes) {
 			if (!this.pruneShots()) break;
 		}
+	}
+
+	private ensureSessionDir(): void {
+		if (this.dirReady) {
+			try {
+				if (statSync(path.dirname(this.file)).isDirectory()) return;
+			} catch {
+				// fall through to recreate
+			}
+			this.dirReady = false;
+		}
+		ensurePrivateDir(this.root, path.dirname(this.file));
+		this.dirReady = true;
 	}
 
 	private pruneShots(): boolean {

@@ -16,7 +16,7 @@ import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, op
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BrowserRelayClientV1 } from "../../extensions/browser/browser-relay.ts";
+import { BrowserRelayClientV1 } from "../../extensions/browser/browser-relay-client.ts";
 import { browserRelayDirectoryV1, browserRelaySocketPathV1 } from "../../extensions/browser/platform-paths.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
