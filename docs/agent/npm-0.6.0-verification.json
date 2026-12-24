@@ -1,0 +1,144 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.6.0",
+  "piVersion": "1.10.0-rotom.1",
+  "sourceCommit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+  "tag": "latest",
+  "sha256": "aaa3df16a28dad0624e86e3085b7b6d2d605f994b362312ef03cd96d5ebd84ed",
+  "shasum": "ff7af96d4442d828461a19b36d46aea6f3840038",
+  "integrity": "sha512-bZOMQ23049fOvY95sgwOtYrmqi1gVSI8UYzjxxNZmPLbC0P0mxSk5NhX223Ucze5SHAUJ6giPefz2XXsN1FeGQ==",
+  "fileCount": 20315,
+  "compressedBytes": 37571008,
+  "unpackedBytes": 162484380,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.6.0.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-24T08:40:00Z",
+  "checks": {
+    "checkPi": "PASS on mac1 with Node 24.18.0",
+    "distribution": {
+      "passed": 39,
+      "failed": 0
+    },
+    "treePrivacyAudit": {
+      "status": "PASS",
+      "note": "Integrated into pack:release; the single successful pack exited 0."
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 20316,
+      "bytesChecked": 200055388,
+      "findingCount": 0
+    },
+    "historyPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 26116,
+      "bytesChecked": 974007425,
+      "commitsChecked": 36,
+      "findingCount": 0,
+      "scope": "range 833c582ab65a79812ffb6180a3035c1b58c8cd7b..abaec2e9a9a13e21619eb6ffa3f2977f9024a405"
+    },
+    "isolatedInstall": {
+      "artifactFilesChecked": 20315,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "buildInfoCommit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+      "buildInfoDirty": false
+    },
+    "isolatedUpgrade": {
+      "from": "0.5.5",
+      "to": "0.6.0",
+      "versionReadback": "0.6.0",
+      "buildInfoCommit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+      "artifactFilesChecked": 20315,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "uninstallPassed": true
+    },
+    "defaultSmoke": {
+      "extensions": 8,
+      "activeToolCount": 15,
+      "deferredToolsEnabled": true,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "fullSmoke": {
+      "extensions": 8,
+      "activeToolCount": 34,
+      "deferredToolsEnabled": false,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "checkPersonal": "PASS: 814/814 product tests, 121/121 Goal tests, 11/11 Background tests, 9/9 provider cases (compiledPiMatchesSource=true, inputsStable=true); runtimeContractGate PASS; deterministicGate PASS; referenceObservationGate DRIFT against the immutable older reference."
+  },
+  "machines": [
+    {
+      "machine": "mac1",
+      "from": "0.5.5",
+      "version": "0.6.0",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+      "sha256": "aaa3df16a28dad0624e86e3085b7b6d2d605f994b362312ef03cd96d5ebd84ed",
+      "method": "scripts/install-release.sh into a new release directory",
+      "activeSymlink": "~/.nvm/versions/node/v24.18.0/bin/rotom -> ~/.local/share/rotom/releases/0.6.0/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20315,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "browserRelay": {
+        "installed": true,
+        "upToDate": true,
+        "extensionUpToDate": true,
+        "registrationValid": true,
+        "reloadNeeded": true
+      },
+      "computerUseHelper": {
+        "permissions": "accessibility=granted, screenRecording=granted",
+        "upgraded": false,
+        "note": "Existing certificate-signed helper process remained active; left running without force-kill per contract. Run `rotom helper update` after closing active CU sessions to replace."
+      }
+    },
+    {
+      "machine": "mac3",
+      "from": "0.5.5",
+      "version": "0.6.0",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+      "sha256": "aaa3df16a28dad0624e86e3085b7b6d2d605f994b362312ef03cd96d5ebd84ed",
+      "method": "verified tgz copied over SSH, then scripts/install-release.sh into a new release directory",
+      "activeSymlink": "~/.local/bin/rotom -> ~/.local/share/rotom/releases/0.6.0/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20315,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "browserRelay": {
+        "installed": true,
+        "upToDate": true,
+        "extensionUpToDate": true,
+        "registrationValid": true,
+        "reloadNeeded": true
+      },
+      "computerUseHelper": {
+        "permissions": "accessibility=granted, screenRecording=granted",
+        "upgraded": false,
+        "note": "Existing ad-hoc helper process remained active; left running without force-kill per contract."
+      }
+    },
+    {
+      "machine": "mac2",
+      "upgraded": false,
+      "note": "Unreachable over SSH/ICMP from both mac1 and mac3 at release time (Operation timed out); pending upgrade once online."
+    }
+  ],
+  "unverified": [
+    "mac2 upgrade (host unreachable at release time)",
+    "Live Chrome extension reload confirmation inside Chrome UI on mac1/mac3",
+    "Live macOS helper binary replacement on mac1/mac3 (existing helper processes active; left running per contract)",
+    "Real-provider live session on the newly installed 0.6.0 release beyond single CLI version/prompt check"
+  ]
+}
