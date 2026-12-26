@@ -18,7 +18,8 @@ const {CHAT_URL}=await runtime('transport.mjs');
 const {LEGACY_URL}=await runtime('legacy.mjs');
 const {createRefreshGuard}=await runtime('refresh-guard.mjs');
 import {decodeProbeBody} from './probe-wire.mjs';
-const [mode='--offline',id='lite']=process.argv.slice(2),live=mode==='--live';assert(process.argv.length<=4&&['--offline','--live'].includes(mode)&&['lite','smodel'].includes(id));assert(live||id==='lite');
+const [mode='--offline',id=mode==='--live'?'lite':'gmodel_latest']=process.argv.slice(2),live=mode==='--live';
+assert(process.argv.length<=4&&['--offline','--live'].includes(mode)&&(live?['lite','smodel'].includes(id):id==='gmodel_latest'));
 const entry=process.env.ROTOM_PI;assert(isAbsolute(entry)&&lstatSync(entry).isFile()&&realpathSync(entry)===entry);assert(process.execArgv.includes('--experimental-import-meta-resolve'));
 const piAI=await import(import.meta.resolve('@earendil-works/pi-ai',pathToFileURL(entry).href)),openAI=await import(import.meta.resolve('@earendil-works/pi-ai/api/openai-completions',pathToFileURL(entry).href)),sdk=await import(import.meta.resolve('@earendil-works/pi-coding-agent',pathToFileURL(entry).href));
 // Pi 1.5 dropped pi-ai's TypeBox re-export; resolve TypeBox from the same Pi install.
@@ -45,7 +46,7 @@ const modelRuntime=await sdk.ModelRuntime.create({...live?{authPath:authFile}:{c
 const event=d=>`data: ${JSON.stringify(d)}\n\n`;
 const loader=new sdk.DefaultResourceLoader({cwd:dir,agentDir:dir,settingsManager,noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,systemPrompt:'Synthetic coding test. Only provided fixture tools are available. Execute dependent steps sequentially, not in one batch. Never request external operations.',extensionFactories:[async pi=>{
  provider=await installQoderExtension(pi,{piAI,openAI,authMode:'browser',getCredential:()=>assert.fail('CLI credentials forbidden'),oauthOptions:live?{claimRefresh:createRefreshGuard(dirname(authFile)),fetchImpl:(url,init)=>{summary.authRequests++;return fetch(url,init);}}:{fetchImpl:()=>assert.fail('offline auth network forbidden')},fetchImpl:async(url,init)=>{
-  if(url===CATALOG_URL){summary.catalogRequests++;return live?fetch(url,init):Response.json({assistant:[{key:id,display_name:'Synthetic',source:'system',enable:true,format:'openai',max_input_tokens:200000,is_vl:false,is_reasoning:false}]});}
+  if(url===CATALOG_URL){summary.catalogRequests++;return live?fetch(url,init):Response.json({assistant:[{key:id,display_name:'Synthetic',source:'system',enable:true,format:'openai',max_input_tokens:200000,is_vl:false,is_reasoning:true}]});}
   if(url===QUOTA_URL){summary.quotaRequests++;return live?fetch(url,init):Response.json({user_id:'fixture-user',user_quota:{total:100,used:3,remaining:97,unit:'Credits'}});}
   assert([CHAT_URL,LEGACY_URL].includes(url));assert(summary.modelRequests<14);summary.modelRequests++;
   const payload=url===LEGACY_URL?decodeProbeBody(init.body):JSON.parse(init.body);

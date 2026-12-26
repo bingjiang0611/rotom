@@ -349,6 +349,7 @@ export class LocalTraceRecorderV1 {
 			"pi.compaction.reason": boundedTag(event.reason, 32) ?? "unknown",
 			"pi.compaction.will_retry": event.willRetry === true,
 			"pi.compaction.from_extension": event.fromExtension === true,
+			"pi.compaction.precomputed": !failed && !event.fromExtension && event.compactionEntry?.details?.precomputed === true,
 			"pi.compaction.request_starts": this.compactionRequestStarts,
 			...summaryCallAttributes(event.summaryCalls),
 		});

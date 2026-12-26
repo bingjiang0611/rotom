@@ -45,6 +45,38 @@ test("successful compactions receive monotonic sequences and link only the first
 	assert.deepEqual(turnStarts.slice(1).map((record) => record.attributes["pi.compaction.preceding_sequence"]), [1, 2]);
 });
 
+test("background summary headers and diagnostics cannot replace the foreground request", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "rotom-observability-precompute-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const sessionFile = join(root, "session.jsonl");
+	writeFileSync(sessionFile, "{}\n", { mode: 0o600 });
+	const harness = extensionHarness();
+	const ctx = {
+		mode: "print", model: { provider: "qoder", id: "test", api: "test" }, thinkingLevel: "off",
+		sessionManager: { getSessionFile: () => sessionFile, getSessionId: () => "precompute" },
+		ui: { notify() {} },
+	};
+	let background = false;
+	await harness.emit("session_start", { reason: "startup" }, ctx);
+	await harness.emit("session_compaction_precompute", { isBackgroundRequest: () => background }, ctx);
+	await harness.emit("turn_start", { turnIndex: 0 }, ctx);
+	await harness.emit("before_provider_headers", { headers: {} }, ctx);
+	harness.emitMetadata({ "pi.ai.test_origin": "foreground" });
+	background = true;
+	await harness.emit("before_provider_headers", { headers: {} }, ctx);
+	harness.emitMetadata({ "pi.ai.test_origin": "background" });
+	background = false;
+	await harness.emit("turn_end", { turnIndex: 0, message: assistantMessage("stop"), toolResults: [] }, ctx);
+	await harness.emit("session_before_compact", { reason: "threshold", preparation: { tokensBefore: 9000 } }, ctx);
+	await harness.emit("session_compact", { reason: "threshold", compactionEntry: { details: { precomputed: true } } }, ctx);
+	await harness.emit("session_shutdown", { reason: "quit" }, ctx);
+	const ends = readFileSync(localTracePathForSessionFile(sessionFile), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+		.filter((record) => record.kind === "span_end");
+	assert.equal(ends.find((record) => record.name === "pi.session.compaction").attributes["pi.compaction.precomputed"], true);
+	const requests = ends.filter((record) => record.name === "pi.ai.request");
+	assert.deepEqual(requests.map((request) => request.attributes["pi.ai.test_origin"]), ["foreground"]);
+});
+
 test("parallel compaction requests share one request span and report per-summary timing", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "rotom-observability-parallel-compaction-"));
 	t.after(() => rm(root, { recursive: true, force: true }));

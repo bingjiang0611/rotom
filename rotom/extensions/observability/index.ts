@@ -86,7 +86,10 @@ export function createObservabilityExtensionV1() {
 			},
 		});
 
-		pi.events.on(PROVIDER_METADATA_EVENT, (metadata) => recorder?.providerMetadata(metadata));
+		let isBackgroundSummary = () => false;
+		pi.events.on(PROVIDER_METADATA_EVENT, (metadata) => {
+			if (!isBackgroundSummary()) recorder?.providerMetadata(metadata);
+		});
 
 		pi.on("session_start", async (event, ctx) => {
 			if (recorder) await recorder.shutdown("reload");
@@ -118,8 +121,12 @@ export function createObservabilityExtensionV1() {
 		pi.on("before_agent_start", (event, ctx) => recorder?.beforeAgentStart(event, ctx));
 		pi.on("agent_start", (_event, ctx) => recorder?.agentStart(ctx));
 		pi.on("turn_start", (event, ctx) => recorder?.turnStart(event, ctx));
+		pi.on("session_compaction_precompute", (event) => {
+			isBackgroundSummary = event.isBackgroundRequest;
+			return true;
+		});
 		pi.on("before_provider_headers", (_event, ctx) => {
-			if (recorder) recorder.providerStart(ctx, toolSurfaceMetrics(pi));
+			if (recorder && !isBackgroundSummary()) recorder.providerStart(ctx, toolSurfaceMetrics(pi));
 		});
 		pi.on("after_provider_response", (event) => recorder?.providerResponse(event.status));
 		pi.on("message_update", (event) => recorder?.messageUpdate(event));

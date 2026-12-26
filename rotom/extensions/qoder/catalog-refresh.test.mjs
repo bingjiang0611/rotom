@@ -194,7 +194,7 @@ test('same-scope concurrent requests share a single catalog read', async t => {
   assert.deepEqual(f.counts(), { catalogReads: 2, dispatches: 2, refreshCalls: 2 });
 });
 
-for (const action of ['abort', 'shutdown', 'replace']) test(`${action} during a noncooperative refresh prevents late inference`, async t => {
+for (const action of ['abort', 'shutdown', 'replace', 'before_agent_start', 'session_before_compact']) test(`${action} during a noncooperative refresh prevents late inference`, async t => {
   const f = await fixture(t), started = deferred(), release = deferred(), controller = new AbortController();
   f.expire(); f.setCatalogHook(async () => { started.resolve(); await release.promise; });
   const pending = f.run({ signal: controller.signal });
@@ -203,6 +203,7 @@ for (const action of ['abort', 'shutdown', 'replace']) test(`${action} during a 
   if (action === 'abort') { controller.abort(); await rejected; }
   if (action === 'shutdown') await f.emit('session_shutdown');
   if (action === 'replace') f.changeSession();
+  if (action === 'before_agent_start' || action === 'session_before_compact') await f.emit(action);
   release.resolve(); await rejected; await new Promise(setImmediate);
   assert.equal(f.counts().dispatches, 0); assert.equal(f.entries.length, 0);
 });

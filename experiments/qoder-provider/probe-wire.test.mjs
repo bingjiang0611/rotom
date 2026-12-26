@@ -6,10 +6,10 @@ import {probeWire,decodeProbeBody} from './probe-wire.mjs';
 import {gridImage} from './vision-probe.mjs';
 import {LEGACY_URL,LEGACY_PATH} from '../../rotom/extensions/qoder/legacy.mjs';
 import {CHAT_URL} from '../../rotom/extensions/qoder/transport.mjs';
-const credential={accessToken:'fixture',uid:'fixture-user',org:'',machineId:'synthetic-machine-0123456789'},entry={key:'performance',display_name:'Performance',source:'system',enable:true,format:'openai',is_vl:true,is_reasoning:false,max_input_tokens:1000000},base={id:'performance',entry,credential,messages:[{role:'user',content:'Synthetic text 中文'}]};
+const credential={accessToken:'fixture',uid:'fixture-user',org:'',machineId:'synthetic-machine-0123456789'},entry={key:'gmodel_latest',display_name:'Synthetic',source:'system',enable:true,format:'openai',is_vl:true,is_reasoning:true,max_input_tokens:1000000},base={id:entry.key,entry,credential,messages:[{role:'user',content:'Synthetic text 中文'}]};
 test('research routing is explicit and cannot silently fall back',()=>{
  const direct=probeWire(base);assert.equal(direct.url,CHAT_URL);assert.equal(direct.route,'direct');
- const legacy=probeWire({...base,route:'legacy'});assert.equal(legacy.url,LEGACY_URL);assert.equal(legacy.headers['X-Model-Key'],'performance');assert.equal(decodeProbeBody(legacy.body).model_config.key,'performance');
+ const legacy=probeWire({...base,route:'legacy'});assert.equal(legacy.url,LEGACY_URL);assert.equal(legacy.headers['X-Model-Key'],entry.key);assert.equal(decodeProbeBody(legacy.body).model_config.key,entry.key);
 });
 test('legacy signature covers exact encoded body, length and fixed path',()=>{
  const r=probeWire({...base,route:'legacy'}),md5=s=>createHash('md5').update(s).digest('hex');

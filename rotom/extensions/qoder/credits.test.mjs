@@ -86,6 +86,41 @@ test('pre-dispatch failures create no meter event; dispatched HTTP failures are 
  const bad=createQoderFetch({getToken:async()=>'fixture',fetchImpl:async()=>new Response('private',{status:403}),onMetering:m=>{seen++;assert.equal(m.status,'unknown');}});await assert.rejects(bad(CHAT_URL,request),{code:'http_403'});assert.equal(seen,1);
  const optional=createQoderFetch({getToken:async()=>'fixture',fetchImpl:async()=>response(wire),onMetering:()=>{throw new Error('optional');}});assert((await(await optional(CHAT_URL,request)).text()).includes('[DONE]'));
 });
+test('a background summary can finish billing across new turns and compaction without retaining dispatch authority', async () => {
+  const s = setupPolicy(), policy = installSessionPolicy(s.pi);
+  await s.emit('session_start');
+  policy.captureBinding()(fingerprint);
+  assert.equal(await s.emit('session_compaction_precompute'), true);
+  const record = policy.captureMetering();
+  for (const event of ['before_agent_start', 'session_before_compact']) {
+    const scope = policy.captureScope(), bind = policy.captureBinding();
+    await s.emit(event, {}, { ...s.ctx });
+    assert.equal(scope(), false);
+    assert.throws(() => bind(fingerprint), { code: 'account_binding_stale' });
+  }
+  const summary = { fingerprint, modelId: 'gmodel_latest', requestId: randomUUID(), status: 'reported', outcome: 'complete', credits: .25, billable: true };
+  policy.captureMetering()({ ...summary, requestId: randomUUID() });
+  record({ ...summary, fingerprint: 'b'.repeat(64) });
+  assert.equal(s.entries.filter(e => e.customType === CREDIT_ENTRY).length, 1);
+  record(summary);
+  record(summary);
+  assert.deepEqual(creditSummary(s.entries, s.ctx.sessionManager.getSessionId()), { credits: .5, reported: 2, unknown: 0 });
+});
+test('a background meter cannot survive a new session, tree, model, shutdown or manager replacement', async () => {
+  const s = setupPolicy(), policy = installSessionPolicy(s.pi);
+  await s.emit('session_start');
+  policy.captureBinding()(fingerprint);
+  for (const event of ['session_start', 'session_before_tree', 'model_select', 'session_shutdown', 'before_agent_start', 'session_before_compact']) {
+    const record = policy.captureMetering();
+    const ctx = ['before_agent_start', 'session_before_compact'].includes(event)
+      ? { ...s.ctx, sessionManager: { ...s.ctx.sessionManager } }
+      : s.ctx;
+    await s.emit(event, {}, ctx);
+    await s.emit('before_agent_start', {}, s.ctx);
+    record({ fingerprint, modelId: 'gmodel_latest', requestId: randomUUID(), status: 'reported', outcome: 'complete', credits: .25, billable: true });
+    assert.equal(s.entries.some(e => e.customType === CREDIT_ENTRY), false, event);
+  }
+});
 test('meter persistence is bound to original account/session and not copied to a switched session',async()=>{
  const s=setupPolicy(),p=installSessionPolicy(s.pi);await s.emit('session_start');p.captureBinding()(fingerprint);const record=p.captureMetering(),data={fingerprint,modelId:'gmodel_latest',requestId:randomUUID(),status:'reported',outcome:'complete',credits:.2,billable:true,secret:'not persisted'};
  record(data);record(data);assert.equal(s.entries.filter(e=>e.customType===CREDIT_ENTRY).length,1);assert(!JSON.stringify(s.entries).includes('secret'));

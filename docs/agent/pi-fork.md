@@ -9,6 +9,14 @@
 - 安装：用 `scripts/install-release.sh` 安装新版本目录并只切换命令链接。升级走新的 rotom 发行包；不要用 Pi 自更新命令替换内置 fork。`ROTOM_PI` 仍为显式维护覆盖。
 - 产品源码在 `rotom/`，Pi **维护源码**在仓库的 `packages/rotom-pi/`；npm 产品只携带构建后的独立 runtime，不要求用户编译。
 
+## 后台自动压缩
+
+普通模型成功回复后，若当前用量在自动压缩阈值前的最后五分之一内（最多提前 32,768 tokens），`AgentSession` 可并行准备一份摘要。阈值仍由当前模型的 `contextWindow - reserveTokens` 决定。候选仅保存在内存中，同一时间最多一个。一次摘要在回合中间切分时仍可能使用两个请求。预生成失败不会重试或改变前台退避。候选不可用时，原有同步压缩按正常策略运行。
+
+会话只在正式阈值处提交。扩展的 `session_before_compact` 仍可拦截或替换摘要。注册该钩子的扩展必须同时注册同步的 `session_compaction_precompute`，确认允许提前发送摘要请求并返回 `true`。否则该会话保留按需压缩。检查可用 `event.sessionManager.getBranch()` 读取当前分支，不能改动会话。扩展可以保存 `event.isBackgroundRequest` 函数，在请求回调中判断是否属于预生成。带显式 token 预算的活跃 Goal、预算耗尽时的收尾和虚拟路由模型保留按需压缩。
+
+预生成沿用原切点，复用前检查分支、上下文编辑、模型、设置和压后空间。切换分支、重载、停止、手动压缩或溢出恢复都会使候选失效。后台摘要各请求的已报告用量由 `usage` 条目单独记录，`kind` 为 `compaction_precompute`。已采用的摘要标有 `compaction.details.precomputed`，其 `compaction.usage` 留空以免重复计费。用量记录本身不会进入模型上下文。
+
 ## Pi 1.10.0 对齐
 
 `1.10.0-rotom.1` 的合并（上游未打 tag，按 “Release v1.10.0” 提交并与 npm 包逐字节核对）、pending namespace 与 Codemode direct-only 边界和嵌套调用上限的合并方式、`packages/env` 示例路径的审计登记和验证见 [Pi 1.10.0 对齐](pi-1.10-migration.md)。不代表 npm 发布或本机安装切换。

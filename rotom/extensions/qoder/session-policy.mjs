@@ -50,15 +50,25 @@ export function bindSessionAccount(manager, append, fingerprint) {
 const NOTICE_REPEAT_MS = 120_000;
 
 export function installSessionPolicy(pi) {
-  let current, catalogRefresh, epoch = 0, lastNotice = {};
+  let current, catalogRefresh, meterOwner, epoch = 0, lastNotice = {};
   // Credits stay in persisted session entries rather than extension status UI.
   // The bundled Pi fork reads those entries into its normal usage row, while
   // /qoder-credits remains the explicit account snapshot. Numeric $0 model costs
   // are still implementation placeholders and are never displayed as Qoder USD.
-  const attach = (_event, ctx) => { current = ctx; epoch++; };
-  for (const event of ['session_start', 'before_agent_start', 'session_before_compact', 'session_before_tree']) pi.on(event, attach);
-  pi.on('model_select', attach);
-  pi.on('session_shutdown', () => { current = undefined; epoch++; });
+  const attach = (ctx, continuing = false) => {
+    current = ctx;
+    epoch++;
+    // Only metering can outlive a turn: a dispatched background summary may
+    // finish after the next turn or while the foreground adopts its result.
+    const manager = ctx?.sessionManager, sessionId = manager?.getSessionId?.();
+    if (!continuing || meterOwner?.manager !== manager || meterOwner?.sessionId !== sessionId) {
+      meterOwner = sessionId ? { manager, sessionId } : undefined;
+    }
+  };
+  for (const event of ['session_start', 'session_before_tree', 'model_select']) pi.on(event, (_event, ctx) => attach(ctx));
+  for (const event of ['before_agent_start', 'session_before_compact']) pi.on(event, (_event, ctx) => attach(ctx, true));
+  pi.on('session_compaction_precompute', () => true);
+  pi.on('session_shutdown', () => attach(undefined));
   pi.on('message_end', (event, ctx) => {
     if (!ctx.hasUI || event.message?.provider !== PROVIDER_ID) return;
     const code = event.message.errorMessage?.match(/Qoder: ([a-z0-9_]+)/)?.[1];
@@ -83,13 +93,13 @@ export function installSessionPolicy(pi) {
     };
   };
   const captureMetering = () => {
-    const ctx = current, valid = captureScope();
+    const owner = meterOwner;
     return data => {
-      if (!valid()) return;
-      const entries = ctx.sessionManager.getEntries(), bindings = accountBindings(entries);
+      if (!owner || owner !== meterOwner || current?.sessionManager !== owner.manager || owner.manager.getSessionId() !== owner.sessionId) return;
+      const { manager, sessionId } = owner;
+      const entries = manager.getEntries(), bindings = accountBindings(entries);
       if (!fingerprintValid(data.fingerprint) || !bindings.length || bindings.some(e => e.data?.version !== 1 || e.data?.fingerprint !== data.fingerprint)) return;
       if (!SUPPORTED_MODEL_IDS.includes(data.modelId) || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(data.requestId ?? '')) return;
-      const sessionId = ctx.sessionManager.getSessionId();
       if (entries.some(e => e.type === 'custom' && e.customType === CREDIT_ENTRY && e.data?.sessionId === sessionId && e.data?.requestId === data.requestId)) return;
       const selected = Object.fromEntries(['modelId', 'requestId', 'status', 'outcome', 'credits', 'billable', 'originalCredits'].filter(k => data[k] !== undefined).map(k => [k, data[k]]));
       pi.appendEntry(CREDIT_ENTRY, { version: 1, sessionId, ...selected });

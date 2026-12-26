@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-26-background-compaction",
+		"date": "2026-12-26",
+		"title": "Prepare a checkpoint during normal work and apply it at the automatic threshold",
+		"hypothesis": "Overlapping summarization with a tool call should let the next model request start sooner. Success requires exactly one summary for the single-cut case, no lost instructions or tool results, a restorable session, and no duplicate usage. A short tool may leave part of the wait visible.",
+		"change": "mechanism",
+		"measurement": "Against f0e2b14e, three synthetic AgentSession runs per arm with qoder/dfmodel low, threshold 7500, reserve 8192, keep 1550, one 17 s tool returning the second half of a receipt. Checked request order, foreground compaction_start to compaction_end, final receipt from both sides of the cut, usage and reopened transcript. Candidate fork source 65c012ea2312. Also ran a 550 ms tool once on the candidate, the default extension stack offline and 21 targeted integration cases.",
+		"result": "All six 17 s runs produced the correct receipt and restored the same messages. Foreground waits in ms were 4479/6548/7867 before and 6/7/3 after. Tool completion to next model request in ms was 4492/6551/7880 before and 24/16/9 after. Total reported tokens including cache reads were 16418/16331/16721 before and 16401/16619/16663 after. One summary and two main requests per run. The short tool overlapped one request and left 5462 ms to wait. This small, sequential, reduced-window test measures overlap, not production hit rate, general speedup or savings. Unused summaries can add cost. Qoder credits and USD unknown.",
+		"evidence": "improved",
+		"decision": "shipped",
+		"source": "packages/rotom-pi/packages/coding-agent/test/suite/agent-session-background-compaction.test.ts"
+	}
+]

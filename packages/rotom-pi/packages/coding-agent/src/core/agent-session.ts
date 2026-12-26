@@ -88,6 +88,7 @@ import {
 	type SummarizationCallMetrics,
 	shouldCompact,
 } from "./compaction/index.ts";
+import { compactionOrigin, isCurrentCompaction, PrecomputedCompaction } from "./compaction/precompute.ts";
 import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "./defaults.ts";
 import { exportSessionToHtml, type ToolHtmlRenderer } from "./export-html/index.ts";
 import { createToolHtmlRenderer } from "./export-html/tool-renderer.ts";
@@ -491,6 +492,7 @@ export class AgentSession {
 	private _autoCompactionAbortController: AbortController | undefined = undefined;
 	/** Defers threshold compaction after a failure instead of retrying on every message. */
 	private readonly _autoCompactionBackoff = new AutoCompactionBackoff();
+	private readonly _precomputed = new PrecomputedCompaction();
 	private _overflowRecoveryAttempted = false;
 
 	// Branch summarization state
@@ -1336,6 +1338,9 @@ export class AgentSession {
 			if (event.message.role === "assistant") {
 				const assistantMsg = event.message as AssistantMessage;
 				this._lastAssistantMessage = assistantMsg;
+				if (assistantMsg.stopReason === "toolUse" || assistantMsg.stopReason === "stop") {
+					this._precomputeCompaction(assistantMsg);
+				}
 				if (assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "length") {
 					this._overflowRecoveryAttempted = false;
 				}
@@ -2879,6 +2884,7 @@ export class AgentSession {
 		source: "set" | "cycle" | "restore",
 	): Promise<void> {
 		if (modelsAreEqual(previousModel, nextModel)) return;
+		this._precomputed.clear();
 		this._resetAuthCircuitBreaker();
 		await this._extensionRunner.emit({
 			type: "model_select",
@@ -3040,6 +3046,7 @@ export class AgentSession {
 		}
 
 		if (isChanging) {
+			this._precomputed.clear();
 			this.sessionManager.appendThinkingLevelChange(effectiveLevel);
 			this._emit({ type: "thinking_level_changed", level: effectiveLevel });
 			void this._extensionRunner.emit({
@@ -3140,6 +3147,46 @@ export class AgentSession {
 	// Compaction
 	// =========================================================================
 
+	private _precomputeContext(model: Model<any>) {
+		return {
+			manager: this.sessionManager,
+			model,
+			settings: this.settingsManager.getCompactionSettings(model),
+			thinking: this.settingsManager.getCompactionThinkingLevel() ?? this.thinkingLevel,
+			stream: this.agent.streamFunction,
+			extensions: this._resourceLoader.getExtensions().extensions,
+		};
+	}
+
+	private _precomputeCompaction(message: AssistantMessage): void {
+		const model = this.model;
+		// A virtual model is routed for the actual request and can change between turns.
+		if (
+			!model ||
+			isVirtualModel(model) ||
+			!this._modelForMessage(message) ||
+			this._agentRunAbortRequested ||
+			this.isCompacting ||
+			!this._autoCompactionBackoff.allowsThreshold()
+		)
+			return;
+		try {
+			this._precomputed.start(
+				this._precomputeContext(model),
+				calculateContextTokens(message.usage),
+				(plan, signal, stream) => this._runDefaultCompaction(plan, model, undefined, signal, "threshold", stream),
+				(usage) => {
+					if (!this._unsubscribeAgent) return;
+					const entry = this.sessionManager.appendUsage("compaction_precompute", model.provider, model.id, usage);
+					this._emit({ type: "entry_appended", entry });
+				},
+			);
+		} catch {
+			// A rejected preflight must not fail the assistant turn or the pending tool calls.
+			this._precomputed.clear();
+		}
+	}
+
 	/** Generate Pi's built-in compaction summary for manual and automatic compaction. */
 	private async _runDefaultCompaction(
 		preparation: CompactionPreparation,
@@ -3147,9 +3194,11 @@ export class AgentSession {
 		customInstructions: string | undefined,
 		signal: AbortSignal,
 		reason: "manual" | "extension" | "threshold" | "overflow",
+		backgroundStream?: StreamFn,
 	): Promise<CompactionResult> {
 		// Resolve the request only when Pi summarizes itself: routing may call models or fail.
 		const request = await this._getSummarizationRequestAuth(model, signal);
+		signal.throwIfAborted();
 		// compaction.thinkingLevel trades summary depth for latency; unset keeps the session level.
 		const compactionThinkingLevel = this.settingsManager.getCompactionThinkingLevel();
 		const thinkingLevel =
@@ -3164,10 +3213,10 @@ export class AgentSession {
 			customInstructions,
 			signal,
 			thinkingLevel,
-			this.agent.streamFunction,
+			backgroundStream ?? this.agent.streamFunction,
 			request.env,
-			this.settingsManager.getRetrySettings(),
-			this._summarizationRetryCallbacks({ source: "compaction", reason }),
+			backgroundStream ? undefined : this.settingsManager.getRetrySettings(),
+			backgroundStream ? undefined : this._summarizationRetryCallbacks({ source: "compaction", reason }),
 			undefined, // sessionId
 		);
 	}
@@ -3356,6 +3405,7 @@ export class AgentSession {
 	 * Cancel in-progress compaction (manual or auto).
 	 */
 	abortCompaction(): void {
+		this._precomputed.clear();
 		this._compactionAbortController?.abort();
 		this._autoCompactionAbortController?.abort();
 	}
@@ -3535,6 +3585,9 @@ export class AgentSession {
 	 * @returns Whether the post-run loop should call `agent.continue()`
 	 */
 	private async _runAutoCompaction(reason: "overflow" | "threshold", willRetry: boolean): Promise<boolean> {
+		// A tool can finish after Stop and still arrive at the next-turn boundary.
+		if (this._isAgentRunActive && this._agentRunAbortRequested) return false;
+		if (reason === "overflow") this._precomputed.clear();
 		const model = this.model;
 		const settings = this.settingsManager.getCompactionSettings(model);
 		let abortController: AbortController | undefined;
@@ -3556,6 +3609,8 @@ export class AgentSession {
 				return false;
 			}
 
+			const origin =
+				reason === "threshold" ? compactionOrigin(this._precomputeContext(model), pathEntries) : undefined;
 			abortController = new AbortController();
 			this._autoCompactionAbortController = abortController;
 			started = true;
@@ -3587,49 +3642,40 @@ export class AgentSession {
 			}
 			abortController.signal.throwIfAborted();
 
-			let summary: string;
-			let firstKeptEntryId: string;
-			let tokensBefore: number;
-			let usage: Usage | undefined;
-			let details: unknown;
-			let summaryCalls: SummarizationCallMetrics[] | undefined;
-
-			if (extensionCompaction) {
-				// Extension provided compaction content
-				summary = extensionCompaction.summary;
-				firstKeptEntryId = extensionCompaction.firstKeptEntryId;
-				tokensBefore = extensionCompaction.tokensBefore;
-				usage = extensionCompaction.usage;
-				details = extensionCompaction.details;
-			} else {
-				// Shared default summary generator, also used by manual compaction.
-				const compactResult = await this._runDefaultCompaction(
-					preparation,
-					model,
-					undefined,
-					abortController.signal,
-					reason,
-				);
-				summary = compactResult.summary;
-				firstKeptEntryId = compactResult.firstKeptEntryId;
-				tokensBefore = compactResult.tokensBefore;
-				usage = compactResult.usage;
-				details = compactResult.details;
-				summaryCalls = compactResult.summaryCalls;
+			const precomputed =
+				!extensionCompaction && reason === "threshold"
+					? await this._precomputed.take(this._precomputeContext(model), preparation.tokensBefore)
+					: undefined;
+			this._precomputed.clear();
+			// If the foreground plan itself became stale during an async hook or
+			// precompute, a fresh request with that plan would be stale as well.
+			if (origin && (!this.model || !isCurrentCompaction(origin, this._precomputeContext(this.model)))) {
+				abortController.abort();
 			}
 			abortController.signal.throwIfAborted();
+			const compactResult =
+				extensionCompaction ??
+				precomputed ??
+				(await this._runDefaultCompaction(preparation, model, undefined, abortController.signal, reason));
+			const { summary, firstKeptEntryId, tokensBefore, usage, details } = compactResult;
+			const summaryCalls = fromExtension ? undefined : compactResult.summaryCalls;
+			abortController.signal.throwIfAborted();
 
-			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
-			const newEntries = this.sessionManager.getEntries();
+			// Background usage was recorded as each request finished, even if the
+			// summary was discarded. Never charge it again in the checkpoint.
+			const savedId = this.sessionManager.appendCompaction(
+				summary,
+				firstKeptEntryId,
+				tokensBefore,
+				details,
+				fromExtension,
+				precomputed ? undefined : usage,
+			);
 			this._refreshFinalizedContext();
 			const estimatedTokensAfter = estimateMessagesTokens(this.sessionManager.buildSessionProjection().messages);
 
-			// Get the saved compaction entry for the extension event
-			const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary) as
-				| CompactionEntry
-				| undefined;
-
-			if (this._extensionRunner && savedCompactionEntry) {
+			const savedCompactionEntry = this.sessionManager.getEntry(savedId);
+			if (this._extensionRunner && savedCompactionEntry?.type === "compaction") {
 				await this._extensionRunner.emit({
 					type: "session_compact",
 					compactionEntry: savedCompactionEntry,
@@ -3684,6 +3730,7 @@ export class AgentSession {
 			}
 			return false;
 		} finally {
+			if (started) this._precomputed.clear();
 			if (this._autoCompactionAbortController === abortController) {
 				this._autoCompactionAbortController = undefined;
 			}
@@ -3695,6 +3742,7 @@ export class AgentSession {
 	 * Toggle auto-compaction setting.
 	 */
 	setAutoCompactionEnabled(enabled: boolean): void {
+		if (!enabled) this._precomputed.clear();
 		this.settingsManager.setCompactionEnabled(enabled);
 	}
 
@@ -4118,6 +4166,7 @@ export class AgentSession {
 			throw new Error("Wait for compaction to finish before reloading.");
 		}
 
+		this._precomputed.clear();
 		const oldRunner = this._extensionRunner;
 		const previousFlagValues = oldRunner.getFlagValues();
 		await emitSessionShutdownEvent(oldRunner, { type: "session_shutdown", reason: "reload" });
@@ -4455,6 +4504,7 @@ export class AgentSession {
 			);
 		}
 
+		this._precomputed.clear();
 		const oldLeafId = this.sessionManager.getLeafId();
 		const targetEntry = this.sessionManager.getEntry(targetId);
 		if (!targetEntry) {

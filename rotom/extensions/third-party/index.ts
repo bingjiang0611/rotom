@@ -2,6 +2,7 @@ import { createCodemodeExtension, type ExtensionAPI } from "@earendil-works/pi-c
 import computerUse from "./node_modules/@injaneity/pi-computer-use/extensions/computer-use.ts";
 import askUserQuestion from "./node_modules/@juicesharp/rpiv-ask-user-question/index.ts";
 import goal from "./node_modules/@narumitw/pi-goal/src/index.ts";
+import { loadGoalStateFromSession } from "./node_modules/@narumitw/pi-goal/src/persistence.ts";
 import background from "./node_modules/pi-background/extensions/background.ts";
 import subagents from "./node_modules/pi-subagents/index.ts";
 import contextView from "./node_modules/pi-context-view/src/index.ts";
@@ -66,6 +67,11 @@ function sequentialAskCompatApi(pi: ExtensionAPI, askContinuation: ReturnType<ty
  * surfaces and cross-component exposure. All packages remain version-pinned.
  */
 export default function thirdPartyRuntime(pi: ExtensionAPI): void {
+	// Let Goal enforce an explicit token budget before sending any extra request.
+	pi.on("session_compaction_precompute", (event) => {
+		const { goal } = loadGoalStateFromSession(event);
+		return goal?.status !== "budget_limited" && !(goal?.status === "active" && goal.tokenBudget !== undefined);
+	});
 	// Interactive and lifecycle tools need a model/observation boundary, not a script batch.
 	// The SDK applies explicit tool selections after registration, including codemode.
 	const controlApi = new Proxy(pi, {

@@ -43,6 +43,24 @@ test("owned components define native contracts without product interception", as
 	assert.notEqual(standalone.description, PRODUCT_SUBAGENT_DESCRIPTION);
 });
 
+test("background summaries respect Goal's explicit token budget", async () => {
+	const { loadExtensions } = await import(pathToFileURL(join(findPiDist(), "core/extensions/loader.js")).href);
+	const product = await loadExtensions([import.meta.dirname], process.cwd());
+	assert.deepEqual(product.errors, []);
+	const [admit] = product.extensions[0].handlers.get("session_compaction_precompute");
+	const active = {
+		id: "goal-1", text: "Run a test", status: "active", startedAt: 1, updatedAt: 1, iteration: 1,
+		tokensUsed: 90, timeUsedSeconds: 5, baselineTokens: 0,
+	};
+	const allows = (goal: unknown) => admit({
+		sessionManager: { getBranch: () => [{ type: "custom", customType: "goal-state", data: { goal } }] },
+	});
+	assert.equal(allows(null), true);
+	assert.equal(allows(active), true);
+	assert.equal(allows({ ...active, tokenBudget: 100 }), false);
+	assert.equal(allows({ ...active, status: "budget_limited", tokenBudget: 100 }), false);
+});
+
 test("product wrappers preserve owned tool contracts, with only the Relay composition exception", async (t) => {
 	const workspace = mkdtempSync(join(tmpdir(), "rotom-native-contracts-"));
 	t.after(() => rmSync(workspace, { recursive: true, force: true }));
