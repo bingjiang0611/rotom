@@ -1,13 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.ts";
-import { resultFilePath, resultPayloadPathForSessionRun, writeAsyncResultFile } from "./result-files.ts";
+import { readRunnerResult, resultFilePath, writeAsyncResultFile } from "./result-files.ts";
 import { updateActiveRunIndex } from "./active-run-index.ts";
 import { readStatus } from "../../shared/utils.ts";
 import { DIRS, type AsyncParallelGroupStatus, type AsyncStatus, type NestedRunSummary, type SubagentRunMode } from "../../shared/types.ts";
 import { resolveEffectiveThinking } from "../../shared/model-info.ts";
 import { normalizeParallelGroups } from "./parallel-groups.ts";
 import { hasRunnerCloseObserver } from "./process-terminal.ts";
+import { matchesRunner, sameStopTarget } from "./runner-identity.ts";
 import { nestedSummaryFromAsyncStatus, projectNestedEvents, resolveNestedAsyncDir, writeNestedEvent, type NestedRoute } from "../shared/nested-events.ts";
 
 export type PidLiveness = "alive" | "dead" | "unknown";
@@ -16,6 +17,8 @@ type KillFn = (pid: number, signal?: NodeJS.Signals | 0) => boolean;
 
 interface StartedRunMetadata {
 	runId: string;
+	runnerProcessInstanceId?: string;
+	queuedAt?: number;
 	pid?: number;
 	sessionId?: string;
 	completionOwnerId?: string;
@@ -72,13 +75,6 @@ function readRunnerStartupDiagnostics(asyncDir: string): string | undefined {
 	return lines.length > 4000 ? `${lines.slice(-4000)}\n[stderr tail truncated]` : lines;
 }
 
-function isNotFoundError(error: unknown): boolean {
-	return typeof error === "object"
-		&& error !== null
-		&& "code" in error
-		&& (error as NodeJS.ErrnoException).code === "ENOENT";
-}
-
 function appendJsonlBestEffort(filePath: string, payload: object): void {
 	try {
 		fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -105,35 +101,18 @@ interface ResultRepairData {
 	results?: ResultChildOutcome[];
 }
 
-function regularFileExists(filePath: string): boolean {
-	try {
-		return fs.statSync(filePath).isFile();
-	} catch (error) {
-		if (isNotFoundError(error)) return false;
-		throw error;
-	}
-}
-
-function readResultRepairData(resultPath: string): ResultRepairData | undefined {
-	try {
-		const data = JSON.parse(fs.readFileSync(resultPath, "utf-8")) as { success?: boolean; state?: string; exitCode?: number; results?: unknown };
-		const state = data.success ? "complete" : data.state === "stopped" ? "stopped" : data.state === "rejected" ? "rejected" : data.state === "paused" || data.exitCode === 0 ? "paused" : "failed";
-		const results = Array.isArray(data.results)
-			? data.results.map((entry, index) => {
-				if (!entry || typeof entry !== "object" || Array.isArray(entry)) return {};
-				const child = entry as ResultChildOutcome;
-				if (child.model !== undefined && typeof child.model !== "string") throw new Error(`Invalid async result file '${resultPath}': results[${index}].model must be a string.`);
-				if (child.thinking !== undefined && typeof child.thinking !== "string") throw new Error(`Invalid async result file '${resultPath}': results[${index}].thinking must be a string.`);
-				return child;
-			})
-			: undefined;
-		return { state, ...(results ? { results } : {}) };
-	} catch (error) {
-		if (isNotFoundError(error)) return undefined;
-		throw new Error(`Failed to read async result file '${resultPath}': ${getErrorMessage(error)}`, {
-			cause: error instanceof Error ? error : undefined,
-		});
-	}
+function readResultRepairData(resultPath: string, data: Record<string, unknown>): ResultRepairData {
+	const state = data.success ? "complete" : data.state === "stopped" ? "stopped" : data.state === "rejected" ? "rejected" : data.state === "paused" || data.exitCode === 0 ? "paused" : "failed";
+	const results = Array.isArray(data.results)
+		? data.results.map((entry, index) => {
+			if (!entry || typeof entry !== "object" || Array.isArray(entry)) return {};
+			const child = entry as ResultChildOutcome;
+			if (child.model !== undefined && typeof child.model !== "string") throw new Error(`Invalid async result file '${resultPath}': results[${index}].model must be a string.`);
+			if (child.thinking !== undefined && typeof child.thinking !== "string") throw new Error(`Invalid async result file '${resultPath}': results[${index}].thinking must be a string.`);
+			return child;
+		})
+		: undefined;
+	return { state, ...(results ? { results } : {}) };
 }
 
 function childState(overallState: ResultRepairData["state"], child: ResultChildOutcome | undefined): ResultRepairData["state"] {
@@ -142,9 +121,7 @@ function childState(overallState: ResultRepairData["state"], child: ResultChildO
 	return overallState;
 }
 
-function terminalStatusFromResult(status: AsyncStatus, resultPath: string, now: number, asyncDir: string): AsyncStatus | undefined {
-	const repair = readResultRepairData(resultPath);
-	if (!repair) return undefined;
+function terminalStatusFromResult(status: AsyncStatus, repair: ResultRepairData, now: number, asyncDir: string): AsyncStatus {
 	const steps = (status.steps ?? []).map((step, index) => {
 		if (step.status !== "running" && step.status !== "pending") return step;
 		const child = repair.results?.[index];
@@ -194,6 +171,7 @@ function buildStartedStatus(asyncDir: string, startedRun: StartedRunMetadata, no
 		: [];
 	return {
 		runId: startedRun.runId || path.basename(asyncDir),
+		runnerProcessInstanceId: startedRun.runnerProcessInstanceId,
 		...(startedRun.sessionId ? { sessionId: startedRun.sessionId } : {}),
 		...(startedRun.completionOwnerId ? { completionOwnerId: startedRun.completionOwnerId } : {}),
 		mode: startedRun.mode ?? "single",
@@ -248,6 +226,7 @@ function buildFailedRepair(status: AsyncStatus, asyncDir: string, now: number, r
 		message,
 		result: {
 			id: runId,
+			runnerProcessInstanceId: status.runnerProcessInstanceId,
 			startedAt: status.startedAt,
 			agent: resultAgent,
 			mode: status.mode,
@@ -367,6 +346,9 @@ export function checkPidLiveness(pid: number, kill: KillFn = process.kill): PidL
 export function reconcileAsyncRun(asyncDir: string, options: ReconcileAsyncRunOptions = {}): ReconcileAsyncRunResult {
 	const now = options.now?.() ?? Date.now();
 	const status = readStatus(asyncDir);
+	if (status && options.startedRun && !matchesRunner(status, options.startedRun)) {
+		return { status: null, repaired: false };
+	}
 	const startedStatus = !status && options.startedRun ? buildStartedStatus(asyncDir, options.startedRun, now) : undefined;
 	const effectiveStatus = status ?? startedStatus;
 	if (!effectiveStatus) return { status: null, repaired: false };
@@ -379,19 +361,14 @@ export function reconcileAsyncRun(asyncDir: string, options: ReconcileAsyncRunOp
 	const runId = effectiveStatus.runId || path.basename(asyncDir);
 	const resultsDir = options.resultsDir ?? DIRS.results;
 	const resultPath = resultFilePath(resultsDir, runId);
-	const existingResultPath = effectiveStatus.sessionId
-		? resultPayloadPathForSessionRun(resultsDir, effectiveStatus.sessionId, runId) ?? (regularFileExists(resultPath) ? resultPath : undefined)
-		: regularFileExists(resultPath) ? resultPath : undefined;
-	if (existingResultPath) {
-		const terminalStatus = effectiveStatus.state === "running" || effectiveStatus.state === "queued"
-			? terminalStatusFromResult(effectiveStatus, existingResultPath, now, asyncDir)
-			: undefined;
-		if (terminalStatus) {
+	if (effectiveStatus.state === "running" || effectiveStatus.state === "queued") {
+		const existing = readRunnerResult(resultsDir, effectiveStatus);
+		if (existing) {
+			const terminalStatus = terminalStatusFromResult(effectiveStatus, readResultRepairData(existing.path, existing.data), now, asyncDir);
 			writeAtomicJson(path.join(asyncDir, "status.json"), terminalStatus);
 			updateActiveRunIndex(asyncDir, terminalStatus.state, terminalStatus.toolCallId);
-			return { status: terminalStatus, repaired: true, resultPath: existingResultPath, message: "Existing async result file was used to repair stale running status." };
+			return { status: terminalStatus, repaired: true, resultPath: existing.path, message: "Existing async result file was used to repair stale running status." };
 		}
-		if (effectiveStatus.displayDismissedAt === undefined) return { status: effectiveStatus, repaired: false, resultPath: existingResultPath };
 	}
 	if (effectiveStatus.displayDismissedAt !== undefined) {
 		return { status: null, repaired: false, resultPath };
@@ -402,13 +379,19 @@ export function reconcileAsyncRun(asyncDir: string, options: ReconcileAsyncRunOp
 	}
 
 	if (!status) {
-		const startedAt = options.startedRun?.startedAt ?? effectiveStatus.startedAt;
-		if (now - startedAt < (options.missingStatusGraceMs ?? 1000)) {
+		const observedAt = options.startedRun?.queuedAt ?? options.startedRun?.startedAt ?? effectiveStatus.startedAt;
+		if (now - observedAt < (options.missingStatusGraceMs ?? 1000)) {
 			return { status: null, repaired: false, resultPath };
 		}
 	}
 
 	const liveness = checkPidLiveness(effectiveStatus.pid, options.kill);
+	// The observed process can exit while a successor publishes a new status.
+	// A failed liveness probe for the previous runner cannot repair its successor.
+	const current = readStatus(asyncDir);
+	if (current && status ? !sameStopTarget(status, current) || current.state !== status.state || current.lastUpdate !== status.lastUpdate : current !== status) {
+		return { status: current, repaired: false };
+	}
 	if (liveness !== "dead") {
 		const staleAfterMs = options.staleAlivePidMs ?? 24 * 60 * 60 * 1000;
 		const lastUpdate = effectiveStatus.lastUpdate ?? effectiveStatus.startedAt;

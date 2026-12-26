@@ -57,9 +57,11 @@ function boundedId(value: string, maxLength = MAX_ID_LENGTH): string {
 	return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
 
-/** Stable attempt identity derived from durable run evidence, never from ordering. */
-export function deliveryAttemptId(sessionId: string, runId: string, launchedAt?: number): string {
-	const launch = typeof launchedAt === "number" && Number.isFinite(launchedAt) ? `t:${Math.trunc(launchedAt)}` : "t:unknown";
+/** A runner spans queue, status and delivery. Preserve time-derived identities for old artifacts. */
+export function deliveryAttemptId(sessionId: string, runId: string, launchedAt?: number, runnerProcessInstanceId?: unknown): string {
+	const launch = typeof runnerProcessInstanceId === "string" && runnerProcessInstanceId.length > 0
+		? `runner:${runnerProcessInstanceId}`
+		: typeof launchedAt === "number" && Number.isFinite(launchedAt) ? `t:${Math.trunc(launchedAt)}` : "t:unknown";
 	return `attempt-${digest([sessionId, runId, launch]).slice(0, 24)}`;
 }
 
@@ -178,6 +180,7 @@ export function readDeliveryRecords(
 
 /** Per-session monotonic revision shared by snapshots and delivery records. */
 export interface SessionRevisions {
+	observe(sessionId: string, revision: number): void;
 	next(sessionId: string): number;
 	current(sessionId: string): number;
 }
@@ -185,6 +188,9 @@ export interface SessionRevisions {
 export function createSessionRevisions(): SessionRevisions {
 	const revisions = new Map<string, number>();
 	return {
+		observe(sessionId, revision) {
+			if (revision > (revisions.get(sessionId) ?? 0)) revisions.set(sessionId, revision);
+		},
 		next(sessionId) {
 			const next = (revisions.get(sessionId) ?? 0) + 1;
 			revisions.set(sessionId, next);
@@ -253,9 +259,18 @@ export class DeliveryLedger {
 		if (records) return records;
 		records = new Map();
 		const loaded = readDeliveryRecords(this.resultsDir, sessionId, this.maxRecords);
+		// Records are newest first. Hydrate the shared clock before a snapshot or
+		// the first new record can sort behind receipts from the previous process.
+		const [newest] = loaded.records;
+		if (newest) this.revisions.observe(sessionId, newest.revision);
 		for (const record of loaded.records) records.set(record.deliveryId, record);
 		this.sessions.set(sessionId, records);
 		return records;
+	}
+
+	private nextRevision(sessionId: string): number {
+		this.recordsFor(sessionId);
+		return this.revisions.next(sessionId);
 	}
 
 	private persist(sessionId: string): void {
@@ -300,7 +315,7 @@ export class DeliveryLedger {
 	/** Start (or retry) one delivery batch. Same members reuse the delivery id. */
 	begin(sessionId: string, members: readonly DeliveryMember[], owner: DeliveryOwner): DeliveryRecord {
 		const normalized = normalizeDeliveryMembers(members);
-		const revision = this.revisions.next(sessionId);
+		const revision = this.nextRevision(sessionId);
 		return this.transition({
 			sessionId,
 			deliveryId: deliveryIdFor(sessionId, normalized),
@@ -319,7 +334,7 @@ export class DeliveryLedger {
 		record: DeliveryRecord,
 		options: { owner?: DeliveryOwner; receiptId?: string; nativeTurnId?: string } = {},
 	): DeliveryRecord {
-		const revision = this.revisions.next(record.sessionId);
+		const revision = this.nextRevision(record.sessionId);
 		const receiptId = options.receiptId
 			? boundedId(options.receiptId)
 			: `receipt-${digest([record.deliveryId, String(revision), String(this.now())]).slice(0, 20)}`;
@@ -335,7 +350,7 @@ export class DeliveryLedger {
 
 	/** Record a definite failure or an unknowable outcome. */
 	fail(record: DeliveryRecord, phase: "failed" | "unknown", options: { owner?: DeliveryOwner } = {}): DeliveryRecord {
-		const revision = this.revisions.next(record.sessionId);
+		const revision = this.nextRevision(record.sessionId);
 		return this.transition({
 			...record,
 			owner: options.owner ?? record.owner,
@@ -385,7 +400,7 @@ export class DeliveryLedger {
 		for (const [sessionId, records] of this.sessions) {
 			for (const record of [...records.values()]) {
 				if (record.phase !== "pending") continue;
-				this.transition({ ...record, phase: "unknown", revision: this.revisions.next(sessionId) });
+				this.transition({ ...record, phase: "unknown", revision: this.nextRevision(sessionId) });
 			}
 		}
 	}

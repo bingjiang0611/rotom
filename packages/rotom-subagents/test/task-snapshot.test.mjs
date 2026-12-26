@@ -5,12 +5,134 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {
-	root, resultsRoot, asyncRoot, cleanupFixtures, writeStatus, markActive, readState, assertUnchanged,
+	root, resultsRoot, asyncRoot, cleanupFixtures, writeStatus, markActive, releaseActiveRunIndex, readState, assertUnchanged,
+	createAsyncJobTracker, createBus,
 	buildTaskSnapshot, TaskSnapshotError, DeliveryLedger, createSessionRevisions,
 	createSnapshotRevisionTracker, deliveryAttemptId, deliveryIdFor, readDeliveryRecords, writePrivateAtomicJson,
 } from './task-fixtures.mjs';
 
 test.after(cleanupFixtures);
+
+for (const terminal of ['stopped', 'complete']) test(`one runner keeps one attempt across startup, active status, fast ${terminal} and result-only recovery`, () => {
+	const sessionId = randomUUID(), id = randomUUID(), runnerProcessInstanceId = randomUUID();
+	const state = {currentSessionId: sessionId, asyncJobs: new Map(), cleanupTimers: new Map()};
+	const tracker = createAsyncJobTracker({events: createBus()}, state, asyncRoot, {resultsDir: resultsRoot, widgetEnabled: false, platform: 'darwin'});
+	const deps = {sessionId, state, asyncDirRoot: asyncRoot, resultsDir: resultsRoot, revision: () => 1};
+	const snapshot = () => buildTaskSnapshot(deps).tasks.find(t => t.runId === id);
+	const runnerStart = 1700000000100;
+	const run = writeStatus({id, session: sessionId, startedAt: runnerStart, extra: {runnerProcessInstanceId}});
+	try {
+		tracker.handleStarted({id, sessionId, runnerProcessInstanceId, asyncDir: run.dir, pid: process.pid, agent: 'scout'});
+		const queued = snapshot();
+		markActive(id);
+		const active = snapshot();
+		assert.equal(active.state, 'running');
+		assert.equal(active.attemptId, queued.attemptId, 'the runner starts later than the queue receipt');
+		assert.equal(state.asyncJobs.get(id).startedAt, undefined, 'no runner start time inferred from the parent clock');
+		run.save({state: terminal, endedAt: runnerStart + 5});
+		releaseActiveRunIndex(run.dir);
+		const result = {id, sessionId, runnerProcessInstanceId, startedAt: runnerStart, state: terminal, success: terminal === 'complete', mode: 'single'};
+		tracker.handleComplete(result);
+		assert.equal(snapshot().state, terminal);
+		assert.equal(snapshot().attemptId, active.attemptId);
+		assert.equal(buildTaskSnapshot(deps, {id}).tasks[0].attemptId, active.attemptId);
+		writePrivateAtomicJson(path.join(resultsRoot, `${id}.json`), result);
+		fs.rmSync(run.dir, {recursive: true});
+		assert.equal(buildTaskSnapshot(deps, {id}).tasks[0].attemptId, active.attemptId);
+	} finally {
+		tracker.dispose();
+		for (const timer of state.cleanupTimers.values()) clearTimeout(timer);
+	}
+});
+
+test('distinct launches at the same millisecond never share a task or workflow-step identity', () => {
+	const sessionId = randomUUID(), id = randomUUID(), startedAt = 1700000000100;
+	const deps = {sessionId, asyncDirRoot: asyncRoot, resultsDir: resultsRoot, revision: () => 1};
+	const run = writeStatus({session: sessionId, id, mode: 'workflow', startedAt, steps: [{agent: 'scout', status: 'running', workflowKey: 'first'}]});
+	const snapshotIds = () => buildTaskSnapshot(deps, {id}).tasks.map(t => t.attemptId);
+	const legacy = snapshotIds();
+	assert.equal(legacy[0], deliveryAttemptId(sessionId, id, startedAt));
+	run.save({runnerProcessInstanceId: randomUUID()});
+	const first = snapshotIds();
+	run.save({runnerProcessInstanceId: randomUUID()});
+	const second = snapshotIds();
+	assert.equal(first.length, 2);
+	assert.equal(new Set([...legacy, ...first, ...second]).size, 6);
+});
+
+test('restored running jobs retain the same attempt when the active marker goes away', () => {
+	const sessionId = randomUUID(), runnerProcessInstanceId = randomUUID();
+	const run = writeStatus({session: sessionId, steps: [{agent: 'scout', status: 'running'}], extra: {runnerProcessInstanceId}});
+	markActive(run.id);
+	const state = {currentSessionId: sessionId, asyncJobs: new Map(), cleanupTimers: new Map()};
+	const tracker = createAsyncJobTracker({events: createBus()}, state, asyncRoot, {resultsDir: resultsRoot, widgetEnabled: false, platform: 'darwin'});
+	const deps = {sessionId, state, asyncDirRoot: asyncRoot, resultsDir: resultsRoot, revision: () => 1};
+	try {
+		const original = buildTaskSnapshot(deps, {id: run.id}).tasks[0];
+		tracker.restoreActiveJobs();
+		releaseActiveRunIndex(run.dir);
+		const restored = buildTaskSnapshot(deps).tasks.find(t => t.runId === run.id);
+		assert.equal(restored.attemptId, original.attemptId);
+		assert.equal(restored.state, 'running');
+	} finally {
+		tracker.dispose();
+		for (const timer of state.cleanupTimers.values()) clearTimeout(timer);
+	}
+});
+
+test('a stale active marker cannot replace a queued successor or authorize a run-only control', () => {
+	const sessionId = randomUUID(), previous = randomUUID(), current = randomUUID();
+	const run = writeStatus({session: sessionId, extra: {runnerProcessInstanceId: previous}});
+	markActive(run.id);
+	const memory = {asyncId: run.id, asyncDir: run.dir, sessionId, status: 'queued', runnerProcessInstanceId: current};
+	const state = {currentSessionId: sessionId, asyncJobs: new Map([[run.id, memory]])};
+	const deps = {sessionId, state, asyncDirRoot: asyncRoot, resultsDir: resultsRoot, revision: () => 1};
+	const snap = buildTaskSnapshot(deps);
+	assert.equal(snap.complete, false);
+	assert.deepEqual(snap.tasks.map(t => t.attemptId).sort(), [
+		deliveryAttemptId(sessionId, run.id, undefined, previous), deliveryAttemptId(sessionId, run.id, undefined, current),
+	].sort());
+	assert.ok(snap.tasks.every(t => !t.canStop && !t.canInspect));
+	run.save({runnerProcessInstanceId: current});
+	const ready = buildTaskSnapshot(deps);
+	assert.equal(ready.complete, true);
+	assert.equal(ready.tasks.length, 1);
+	assert.equal(ready.tasks[0].attemptId, deliveryAttemptId(sessionId, run.id, undefined, current));
+	assert.equal(ready.tasks[0].canStop, true);
+});
+
+test('restoring an older running status cannot displace a newly queued writer', () => {
+	const sessionId = randomUUID(), current = randomUUID();
+	const run = writeStatus({session: sessionId, steps: [{agent: 'scout', status: 'running'}], extra: {runnerProcessInstanceId: randomUUID()}});
+	markActive(run.id);
+	const state = {currentSessionId: sessionId, asyncJobs: new Map(), cleanupTimers: new Map()};
+	const tracker = createAsyncJobTracker({events: createBus()}, state, asyncRoot, {resultsDir: resultsRoot, widgetEnabled: false, platform: 'darwin'});
+	try {
+		tracker.handleStarted({id: run.id, sessionId, runnerProcessInstanceId: current, asyncDir: run.dir, pid: process.pid, agent: 'scout'});
+		tracker.restoreActiveJobs();
+		assert.equal(state.asyncJobs.get(run.id).runnerProcessInstanceId, current);
+		assert.equal(state.asyncJobs.get(run.id).status, 'queued');
+	} finally {
+		tracker.dispose();
+		for (const timer of state.cleanupTimers.values()) clearTimeout(timer);
+	}
+});
+
+test('late completion cannot terminate a new runner with the same run id', () => {
+	const sessionId = randomUUID(), id = randomUUID(), previous = randomUUID(), current = randomUUID();
+	const state = {currentSessionId: sessionId, asyncJobs: new Map(), cleanupTimers: new Map()};
+	const tracker = createAsyncJobTracker({events: createBus()}, state, asyncRoot, {resultsDir: resultsRoot, widgetEnabled: false, platform: 'darwin'});
+	try {
+		tracker.handleStarted({id, sessionId, runnerProcessInstanceId: current, agent: 'scout'});
+		tracker.handleComplete({id, sessionId, runnerProcessInstanceId: previous, state: 'stopped'});
+		assert.equal(state.asyncJobs.get(id).status, 'queued');
+		tracker.handleComplete({id, sessionId, runnerProcessInstanceId: current, state: 'complete'});
+		assert.equal(state.asyncJobs.get(id).status, 'complete');
+	} finally {
+		tracker.dispose();
+		for (const timer of state.cleanupTimers.values()) clearTimeout(timer);
+	}
+});
 
 test('snapshot is read-only: a stale running run keeps its status file and reported state', () => {
 	const session = randomUUID(), run = writeStatus({session, state: 'running', pid: 999999});
@@ -298,6 +420,51 @@ test('delivery ledger keeps one deterministic id, persists phases and never fabr
 	assert.equal(restarted.begin(session, members, 'native').deliveryId, pending.deliveryId);
 	restarted.close();
 	assert.equal(readDeliveryRecords(resultsRoot, session).records[0].phase, 'unknown');
+});
+
+test('the first delivery after a full ledger reopens survives both transitions and another restart', () => {
+	const sessionId = randomUUID();
+	const members = id => [{runId: id, attemptId: deliveryAttemptId(sessionId, id, 1)}];
+	const records = Array.from({length: 200}, (_, index) => {
+		const batch = members('old-' + index);
+		return {sessionId, members: batch, deliveryId: deliveryIdFor(sessionId, batch), owner: 'native',
+			phase: 'accepted', receiptId: 'receipt-' + index, revision: index + 101};
+	});
+	const file = path.join(resultsRoot, 'delivery-ledger', `${encodeURIComponent(sessionId)}.json`);
+	writePrivateAtomicJson(file, {version: 1, sessionId, records});
+	const revisions = createSessionRevisions();
+	const ledger = new DeliveryLedger({resultsDir: resultsRoot, revisions});
+	const first = ledger.begin(sessionId, members('first'), 'native');
+	assert.equal(ledger.pendingCount(sessionId), 1);
+	assert.ok(first.revision > records.at(-1).revision);
+	assert.equal(ledger.list(sessionId).records.length, 200);
+	assert.equal(ledger.list(sessionId).records[0].deliveryId, first.deliveryId);
+	assert.equal(ledger.list(sessionId).records.at(-1).deliveryId, records[1].deliveryId);
+	const accepted = ledger.accept(first);
+	assert.ok(accepted.revision > first.revision);
+	assert.equal(ledger.pendingCount(sessionId), 0);
+	ledger.close();
+	const fresh = createSessionRevisions();
+	const reopened = new DeliveryLedger({resultsDir: resultsRoot, revisions: fresh});
+	assert.deepEqual(reopened.list(sessionId).records[0], accepted);
+	assert.ok(createSnapshotRevisionTracker(fresh).next(sessionId, 'fresh') > accepted.revision);
+	assert.equal(fresh.current(randomUUID()), 0);
+});
+
+test('a replay uses the newer of the live and persisted revision before its first direct transition', () => {
+	const session = randomUUID();
+	const members = [{runId: 'r', attemptId: deliveryAttemptId(session, 'r', 1)}];
+	const original = new DeliveryLedger({resultsDir: resultsRoot, revisions: createSessionRevisions()});
+	const pending = original.begin(session, members, 'native');
+	original.close();
+	const previous = readDeliveryRecords(resultsRoot, session).records[0].revision;
+	const revisions = createSessionRevisions();
+	const recovered = new DeliveryLedger({resultsDir: resultsRoot, revisions});
+	const failed = recovered.fail(pending, 'failed');
+	assert.ok(failed.revision > previous);
+	const current = revisions.next(session);
+	const fresh = new DeliveryLedger({resultsDir: resultsRoot, revisions});
+	assert.ok(fresh.accept(pending).revision > current);
 });
 
 test('delivery ledger bounds records and emits only the shared fields', () => {

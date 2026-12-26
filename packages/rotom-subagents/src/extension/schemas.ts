@@ -265,6 +265,9 @@ const SubagentParamProperties = {
 	runId: Type.Optional(Type.String({
 		description: "Target run ID for debug.run, interrupt, steer, or mission.attach-run. Prefer id."
 	})),
+	attemptId: Type.Optional(Type.String({
+		pattern: "^attempt-[0-9a-f]{24}$", description: "Exact snapshot attempt for action='stop'."
+	})),
 	dir: Type.Optional(Type.String({
 		description: "Async run directory for status/debug.run, stop, resume, or steer."
 	})),

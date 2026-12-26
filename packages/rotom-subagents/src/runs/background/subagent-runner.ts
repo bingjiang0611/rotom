@@ -2462,6 +2462,7 @@ async function runSubagent(
 		...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 		lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 		runId: id,
+		runnerProcessInstanceId: config.runnerProcessInstanceId,
 		...(config.sessionId ? { sessionId: config.sessionId } : {}),
 		...(config.completionOwnerId ? { completionOwnerId: config.completionOwnerId } : {}),
 		mode: config.resultMode ?? (flatSteps.length > 1 ? "chain" : "single"),
@@ -2627,6 +2628,7 @@ async function runSubagent(
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
 			runId: id,
+			runnerProcessInstanceId: config.runnerProcessInstanceId,
 			startedAt: statusPayload.startedAt,
 			...(publicTitle ? { displayTitle: publicTitle } : {}),
 			agent: statusPayload.steps.length === 1 ? statusPayload.steps[0]!.agent : statusPayload.mode === "parallel" ? `parallel:${statusPayload.steps.map((step) => step.agent).join("+")}` : `chain:${statusPayload.steps.map((step) => step.agent).join("->")}`,
@@ -2774,10 +2776,10 @@ async function runSubagent(
 		}
 		for (const run of nestedRuns(registry.children)) {
 			if (run.state !== "running" && run.state !== "queued") continue;
-			const nestedAsyncDir = run.asyncDir ?? resolveNestedAsyncDir(config.nestedRoute.rootRunId, run);
+			const nestedAsyncDir = resolveNestedAsyncDir(config.nestedRoute.rootRunId, run);
 			if (!nestedAsyncDir) continue;
 			try {
-				deliverStopRequest(omitUndefinedProperties({ asyncDir: nestedAsyncDir, pid: run.pid, source: "ancestor-stop" }));
+				deliverStopRequest(omitUndefinedProperties({ asyncDir: nestedAsyncDir, pid: run.pid, nested: run, source: "ancestor-stop" }));
 			} catch (error) {
 				appendJsonl(eventsPath, JSON.stringify({
 					type: "subagent.nested.stop_failed",
@@ -3610,6 +3612,7 @@ async function runSubagent(
 	// it cannot deliver OS signals (e.g. ENOSYS on Windows) or when steering a
 	// live child. Interrupts still route into the same graceful interruptRunner().
 	const disposeControlInbox = watchAsyncControlInbox(asyncDir, {
+		runnerProcessInstanceId: config.runnerProcessInstanceId,
 		onInterrupt: interruptRunner,
 		onTimeout: timeoutRunner,
 		onStop: stopRunner,
@@ -5078,6 +5081,7 @@ async function runSubagent(
 			...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
+			runnerProcessInstanceId: config.runnerProcessInstanceId,
 			startedAt: statusPayload.startedAt,
 			agent: agentName,
 			...(publicTitle ? { displayTitle: publicTitle } : {}),

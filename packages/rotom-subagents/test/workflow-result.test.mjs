@@ -28,6 +28,9 @@ const {buildTaskSnapshot}=await load('src/runs/background/task-snapshot.ts');
 const {deliveryAttemptId}=await load('src/runs/background/delivery-ledger.ts');
 const {writePrivateAtomicJson}=await load('src/shared/atomic-json.ts');
 const {reconcileAsyncRun}=await load('src/runs/background/stale-run-reconciler.ts');
+const {createResultWatcher}=await load('src/runs/background/result-watcher.ts');
+const {writeAsyncResultFile,writePendingAsyncResultFile}=await load('src/runs/background/result-files.ts');
+const registerSubagentNotify=(await load('src/runs/background/notify.ts')).default;
 const {reconcileDetachedWorkflowChildCompletion}=await load('src/runs/foreground/workflow-detach-reconcile.ts');
 const {workflowResultChildEntry,workflowStatusStep}=await load('src/runs/foreground/workflow-result-children.ts');
 fs.mkdirSync(DIRS.async,{recursive:true,mode:0o700});
@@ -77,6 +80,188 @@ test('workflow success and failure results carry the durable status startedAt',a
  }
 });
 
+for(const timing of ['before-read','send','pending','emit'])test('distinct notifications survive replacement at '+timing+' with identical session, run, time and outcome',async()=>{
+ const sessionId=randomUUID(),completionOwnerId=randomUUID(),id=randomUUID(),first=randomUUID(),second=randomUUID();
+ const file=path.join(DIRS.results,`${id}.json`),startedAt=Date.now()-5000;
+ const publish=(runnerProcessInstanceId,write=writeAsyncResultFile)=>write(file,{sessionId,completionOwnerId,id,runId:id,runnerProcessInstanceId,
+  startedAt,timestamp:startedAt+1,state:'complete',success:true,agent:'scout',mode:'single',summary:'done'});
+ const sent=[];
+ const pi={events:{on:()=>()=>{},emit(event){if(event===SUBAGENT_ASYNC_COMPLETE_EVENT&&sent.length===1&&timing==='emit')publish(second)}},sendMessage:message=>{
+  sent.push(message.details.attemptId);
+  if(sent.length===1&&timing==='send')publish(second);
+  if(sent.length===1&&timing==='pending')publish(second,writePendingAsyncResultFile);
+ }};
+ const state={currentSessionId:sessionId,completionOwnerId,completionSeen:new Map(),asyncJobs:new Map()};
+ const notifier=registerSubagentNotify(pi,state,{batchConfig:{enabled:false}});
+ const watcher=createResultWatcher(pi,state,DIRS.results,60000,{notifier,coalesceDelayMs:0});
+ try{
+  publish(first);
+  if(timing==='before-read')publish(second);
+  watcher.primeExistingResults();
+  await until(()=>!watcher.hasPendingResults()&&!fs.existsSync(file),'consume replacement');
+  assert.deepEqual(sent,[deliveryAttemptId(sessionId,id,startedAt,first),deliveryAttemptId(sessionId,id,startedAt,second)]);
+  publish(second);
+  watcher.primeExistingResults();
+  await until(()=>!watcher.hasPendingResults()&&!fs.existsSync(file),'consume duplicate');
+  assert.equal(sent.length,2,'a replay by the same runner must not notify twice');
+ }finally{watcher.stopResultWatcher();notifier.dispose();}
+});
+
+test('an unscoped ancestor stop reaches only the nested runner announced before status publication',async()=>{
+ const parent=randomUUID(),id=randomUUID(),writer=randomUUID(),other=randomUUID();
+ const dir=fs.mkdtempSync(path.join(root,'unscoped-')),unscoped=snapshot(dir);
+ const loadUnscoped=file=>import(pathToFileURL(path.join(unscoped,file)));
+ const previous={...process.env};
+ try{
+  process.env.PI_SUBAGENTS_TEMP_ROOT=path.join(dir,'store');
+  delete process.env.PI_SUBAGENTS_EXECUTION_SCOPE;
+  const {TEMP_ROOT_DIR,EXECUTION_STORE}=await loadUnscoped('src/shared/types.ts');
+  assert.equal(EXECUTION_STORE.scope,undefined);
+  const {createNestedRoute,writeNestedEvent,projectNestedEvents,resolveNestedAsyncDir}=await loadUnscoped('src/runs/shared/nested-events.ts');
+  const {deliverStopRequest,watchAsyncControlInbox}=await loadUnscoped('src/runs/background/control-channel.ts');
+  const route=createNestedRoute(parent),asyncDir=path.join(TEMP_ROOT_DIR,'nested-subagent-runs',parent,id);
+  const child={id,parentRunId:parent,depth:1,path:[{runId:parent}],state:'running',asyncDir,pid:process.pid,runnerProcessInstanceId:writer};
+  writeNestedEvent(route,{type:'subagent.nested.started',ts:Date.now(),parentRunId:parent,child});
+  projectNestedEvents(route);
+  const run=projectNestedEvents(route).children[0];
+  const stop={asyncDir:resolveNestedAsyncDir(parent,run),pid:run.pid,nested:run,source:'ancestor-stop'};
+  assert.equal(stop.asyncDir,asyncDir);
+  assert.equal(fs.existsSync(path.join(asyncDir,'status.json')),false);
+  assert.throws(()=>deliverStopRequest({...stop,nested:undefined}),/Runner changed/);
+  deliverStopRequest(stop);
+  const consume=runnerProcessInstanceId=>{
+   let count=0;
+   const close=watchAsyncControlInbox(asyncDir,{runnerProcessInstanceId,onInterrupt(){},onStop(){count++}});
+   close();
+   return count;
+  };
+  assert.equal(consume(other),0);
+  assert.equal(consume(undefined),0);
+  assert.equal(consume(writer),1);
+  assert.equal(consume(writer),0);
+  writePrivateAtomicJson(path.join(asyncDir,'status.json'),{runId:id,state:'running',pid:process.pid,runnerProcessInstanceId:other});
+  assert.throws(()=>deliverStopRequest(stop),/Runner changed/);
+  assert.equal(consume(other),0);
+ }finally{Object.assign(process.env,previous);}
+});
+
+test('each owner consumes its own result when another owner holds the public slot',async()=>{
+ const sessionId=randomUUID(),id=randomUUID(),first=randomUUID(),second=randomUUID(),ownerA=randomUUID(),ownerB=randomUUID();
+ const file=path.join(DIRS.results,id+'.json');
+ const publish=(completionOwnerId,runnerProcessInstanceId)=>writeAsyncResultFile(file,{sessionId,completionOwnerId,id,runId:id,runnerProcessInstanceId,
+  startedAt:100,timestamp:101,state:'complete',success:true,agent:'scout',mode:'single',summary:'done'});
+ const consume=async completionOwnerId=>{
+  const attempts=[],pi={events:{on:()=>()=>{},emit(){}},sendMessage:m=>attempts.push(m.details.attemptId)};
+  const state={currentSessionId:sessionId,completionOwnerId,completionSeen:new Map(),asyncJobs:new Map()};
+  const notifier=registerSubagentNotify(pi,state,{batchConfig:{enabled:false}});
+  const watcher=createResultWatcher(pi,state,DIRS.results,60000,{notifier,coalesceDelayMs:0});
+  try{
+   watcher.primeExistingResults();
+   await until(()=>!watcher.hasPendingResults(),'settle owner delivery');
+   return attempts;
+  }finally{watcher.stopResultWatcher();notifier.dispose();}
+ };
+ publish(ownerA,first);
+ const original=fs.readFileSync(file);
+ assert.equal(publish(ownerB,second).state,'pending');
+ assert.deepEqual(await consume(randomUUID()),[]);
+ assert.deepEqual(await consume(ownerB),[deliveryAttemptId(sessionId,id,100,second)]);
+ assert.deepEqual(fs.readFileSync(file),original);
+ assert.deepEqual(await consume(ownerB),[]);
+ assert.deepEqual(await consume(ownerA),[deliveryAttemptId(sessionId,id,100,first)]);
+ assert.equal(fs.existsSync(file),false);
+});
+
+for(const timing of ['explicit','duration'])test('distinct legacy starts survive delivery and a repeated start remains deduplicated: '+timing,async()=>{
+ const sessionId=randomUUID(),id=randomUUID(),completionOwnerId=randomUUID(),file=path.join(DIRS.results,id+'.json');
+ const publish=startedAt=>writeAsyncResultFile(file,{sessionId,completionOwnerId,id,runId:id,
+  ...(timing==='explicit'?{startedAt}:{durationMs:500-startedAt}),timestamp:500,state:'complete',success:true,agent:'scout',mode:'single',summary:'done'});
+ const attempts=[],pi={events:{on:()=>()=>{},emit(){}},sendMessage:m=>attempts.push(m.details.attemptId)};
+ const state={currentSessionId:sessionId,completionOwnerId,completionSeen:new Map(),asyncJobs:new Map()};
+ const notifier=registerSubagentNotify(pi,state,{batchConfig:{enabled:false}});
+ const watcher=createResultWatcher(pi,state,DIRS.results,60000,{notifier,coalesceDelayMs:0});
+ try{
+  publish(100);
+  assert.equal(publish(101).state,'pending');
+  watcher.primeExistingResults();
+  await until(()=>!watcher.hasPendingResults()&&!fs.existsSync(file),'deliver old attempts');
+  publish(101);
+  watcher.primeExistingResults();
+  await until(()=>!watcher.hasPendingResults()&&!fs.existsSync(file),'deduplicate old replay');
+  assert.deepEqual(attempts,[deliveryAttemptId(sessionId,id,100),deliveryAttemptId(sessionId,id,101)]);
+ }finally{watcher.stopResultWatcher();notifier.dispose();}
+});
+
+test('a third writer cannot replace another pending result or erase the original public result',()=>{
+ const sessionId=randomUUID(),id=randomUUID(),first=randomUUID(),second=randomUUID(),third=randomUUID();
+ const file=path.join(DIRS.results,id+'.json'),publish=runnerProcessInstanceId=>writeAsyncResultFile(file,{sessionId,id,runId:id,runnerProcessInstanceId,state:'complete'});
+ publish(first);
+ assert.equal(publish(second).state,'pending');
+ assert.throws(()=>publish(third),/conflict/i);
+ assert.equal(json(file).runnerProcessInstanceId,first);
+});
+
+test('the native stop action refuses a stale attempt and a conflicted run-only request',async()=>{
+ const sessionId=randomUUID(),id=randomUUID(),writer=randomUUID(),previous=randomUUID(),dir=path.join(DIRS.async,id);
+ const {executor,ctx,state}=workflowExecutor(sessionId);
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ writePrivateAtomicJson(path.join(dir,'status.json'),{runId:id,sessionId,runnerProcessInstanceId:writer,state:'running',pid:process.pid,startedAt:Date.now(),mode:'single',steps:[],cwd:root});
+ const stop=target=>executor.execute(randomUUID(),{action:'stop',...target},new AbortController().signal,undefined,ctx);
+ const job={asyncId:id,asyncDir:dir,sessionId,runnerProcessInstanceId:writer,status:'running'};
+ state.asyncJobs.set(id,job);
+ for(const target of [{id},{dir}]){
+  const stale=await stop({...target,attemptId:deliveryAttemptId(sessionId,id,undefined,previous)});
+  assert.equal(stale.isError,true,JSON.stringify(stale));
+  assert.match(stale.content[0].text,/stale attempt/i);
+ }
+ job.runnerProcessInstanceId=previous;
+ assert.equal((await stop({id})).isError,true);
+ job.runnerProcessInstanceId=writer;
+ assert.match((await stop({id})).content[0].text,/Stop requested/);
+});
+
+test('an old unclaimed result does not hide a dead successor or get replaced during repair',()=>{
+ const sessionId=randomUUID(),runId=randomUUID(),writer=randomUUID(),dir=path.join(DIRS.async,runId);
+ const file=path.join(DIRS.results,runId+'.json'),old={sessionId,runId,runnerProcessInstanceId:randomUUID(),completionOwnerId:randomUUID(),state:'complete',success:true};
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ writePrivateAtomicJson(path.join(dir,'status.json'),{runId,sessionId,state:'running',mode:'single',pid:999999,startedAt:Date.now()-1000,runnerProcessInstanceId:writer,steps:[],cwd:root});
+ writeAsyncResultFile(file,old);
+ const repair=reconcileAsyncRun(dir,{resultsDir:DIRS.results,kill(){throw Object.assign(Error('fixture exited'),{code:'ESRCH'})}});
+ assert.equal(repair.status?.state,'failed');
+ assert.equal(repair.status.runnerProcessInstanceId,writer);
+ assert.deepEqual(json(file),old);
+});
+
+test('a matching pending success repairs its runner without turning it into a dead-PID failure',()=>{
+ const sessionId=randomUUID(),runId=randomUUID(),writer=randomUUID(),dir=path.join(DIRS.async,runId);
+ const file=path.join(DIRS.results,runId+'.json'),old={sessionId,runId,runnerProcessInstanceId:randomUUID(),completionOwnerId:randomUUID(),state:'complete',success:true};
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ writePrivateAtomicJson(path.join(dir,'status.json'),{runId,sessionId,state:'running',mode:'single',pid:999999,startedAt:Date.now()-1000,runnerProcessInstanceId:writer,steps:[],cwd:root});
+ writeAsyncResultFile(file,old);
+ writePendingAsyncResultFile(file,{...old,runnerProcessInstanceId:writer});
+ const repair=reconcileAsyncRun(dir,{resultsDir:DIRS.results,kill(){throw Object.assign(Error('fixture exited'),{code:'ESRCH'})}});
+ assert.equal(repair.status?.state,'complete');
+ assert.equal(repair.status.runnerProcessInstanceId,writer);
+ assert.deepEqual(json(file),old);
+});
+
+test('a stale result cannot repair the next writer even with an identical run id and start time',()=>{
+ const sessionId=randomUUID(),runId=randomUUID(),startedAt=Date.now(),runnerProcessInstanceId=randomUUID();
+ const dir=path.join(DIRS.async,runId),resultPath=path.join(DIRS.results,`${runId}.json`);
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ const status={runId,sessionId,mode:'single',state:'running',pid:process.pid,startedAt,runnerProcessInstanceId,cwd:root,steps:[]};
+ writePrivateAtomicJson(path.join(dir,'status.json'),status);
+ const publish=writer=>writePrivateAtomicJson(resultPath,{id:runId,sessionId,startedAt,state:'complete',success:true,runnerProcessInstanceId:writer});
+ for(const writer of [undefined,randomUUID()]){
+  publish(writer);
+  assert.equal(reconcileAsyncRun(dir,{resultsDir:DIRS.results}).repaired,false);
+  assert.deepEqual(json(path.join(dir,'status.json')),status);
+ }
+ publish(runnerProcessInstanceId);
+ assert.equal(reconcileAsyncRun(dir,{resultsDir:DIRS.results}).status.state,'complete');
+ assert.equal(resultOnlyTask(sessionId,runId).attemptId,deliveryAttemptId(sessionId,runId,startedAt,runnerProcessInstanceId));
+});
+
 test('stale-run repair result carries the durable status startedAt',async()=>{
  const sessionId=randomUUID(),runId=randomUUID(),startedAt=Date.now()-5_000,dir=path.join(DIRS.async,runId);
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -92,6 +277,12 @@ test('stale-run repair result carries the durable status startedAt',async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
  const after=resultOnlyTask(sessionId,runId);
  assert.equal(after.attemptId,before.attemptId,'repair attempt identity survives status cleanup');
+});
+
+test('a result without a start or duration uses the same unknown-time attempt as delivery',()=>{
+ const sessionId=randomUUID(),runId=randomUUID();
+ writePrivateAtomicJson(path.join(DIRS.results,runId+'.json'),{runId,sessionId,state:'complete',success:true,mode:'single',agent:'scout'});
+ assert.equal(resultOnlyTask(sessionId,runId).attemptId,deliveryAttemptId(sessionId,runId));
 });
 
 test('legacy results without startedAt keep timestamp-duration attempt identity',()=>{

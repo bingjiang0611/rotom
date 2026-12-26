@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { listAsyncRuns, type AsyncRunSummary } from "./async-status.ts";
 import { formatResumeFirstFailedRunDetail } from "./resume-guidance.ts";
 import { readCompletionReplay } from "./completion-replay.ts";
+import { matchesRunner } from "./runner-identity.ts";
 import { writePrivateAtomicJson as writeAtomicJson } from "../../shared/atomic-json.ts";
 import { resolveCurrentSessionId } from "../../shared/session-identity.ts";
 import {
@@ -45,6 +46,7 @@ const FOREIGN_SWEEP_GRACE_MS = 24 * 60 * 60 * 1000;
 export interface ArmWaitSubscriptionInput {
 	targetKind: "async" | "foreground";
 	runId: string;
+	runnerProcessInstanceId?: string;
 	requestedId: string;
 	timeoutMs: number;
 }
@@ -78,6 +80,7 @@ function parseRecord(value: unknown): WaitSubscriptionRecord | undefined {
 		|| typeof record.sessionId !== "string"
 		|| (record.targetKind !== "async" && record.targetKind !== "foreground")
 		|| typeof record.runId !== "string"
+		|| (record.runnerProcessInstanceId !== undefined && (typeof record.runnerProcessInstanceId !== "string" || !record.runnerProcessInstanceId))
 		|| typeof record.requestedId !== "string"
 		|| typeof record.createdAt !== "number"
 		|| typeof record.expiresAt !== "number"
@@ -317,7 +320,7 @@ export function createWaitSubscriptionManager(
 			now,
 		});
 		const run = runs.find((candidate) => candidate.id === record.runId);
-		if (!run) {
+		if (!run || !matchesRunner(record, run)) {
 			settle(record, "could not be reconciled", "The exact async run disappeared before a terminal result was confirmed.");
 			return;
 		}
@@ -332,7 +335,8 @@ export function createWaitSubscriptionManager(
 		}
 		let completion: WaitCompletion | undefined;
 		try {
-			completion = readCompletionReplay(resultsDir, record.runId, { sessionId: record.sessionId, now: now() })?.completion;
+			const replay = readCompletionReplay(resultsDir, record.runId, { sessionId: record.sessionId, now: now() });
+			if (replay && matchesRunner(record, replay)) completion = replay.completion;
 		} catch {
 			console.error(`Completion replay unavailable for wait subscription '${record.token}'.`);
 		}
@@ -395,6 +399,7 @@ export function createWaitSubscriptionManager(
 			const existing = [...subscriptions.values()].find((record) => record.sessionId === sessionId
 				&& record.targetKind === input.targetKind && record.runId === input.runId);
 			if (existing?.delivery) throw new Error("Wait delivery is unconfirmed or awaiting settlement. Inspect subscription status/session readback; do not re-arm to replay it.");
+			if (existing && !matchesRunner(existing, input)) throw new Error("A different runner already owns this wait subscription.");
 			// Re-arm is idempotent, including its original deadline. Attention is an
 			// intermediate signal, not consumption of the terminal subscription.
 			if (existing) return existing;
@@ -405,6 +410,7 @@ export function createWaitSubscriptionManager(
 				sessionId,
 				targetKind: input.targetKind,
 				runId: input.runId,
+				runnerProcessInstanceId: input.runnerProcessInstanceId,
 				requestedId: input.requestedId,
 				createdAt,
 				expiresAt: createdAt + input.timeoutMs,

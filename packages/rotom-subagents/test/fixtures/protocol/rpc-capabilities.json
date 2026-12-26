@@ -13,6 +13,10 @@
       "snapshot",
       "inspect"
     ],
+    "stop": true,
+    "stopAttempt": {
+      "version": 1
+    },
     "snapshot": {
       "version": 1
     },

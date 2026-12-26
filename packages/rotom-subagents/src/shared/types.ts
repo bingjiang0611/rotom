@@ -1213,6 +1213,7 @@ export interface NestedStepSummary {
 export interface NestedRunSummary extends NestedRunAddress {
 	asyncDir?: string;
 	pid?: number;
+	runnerProcessInstanceId?: string;
 	sessionId?: string;
 	sessionFile?: string;
 	intercomTarget?: string;
@@ -1270,6 +1271,8 @@ export interface NestedRouteInfo {
 
 export interface AsyncStartedEvent {
 	lifecycleArtifactVersion?: SubagentLifecycleArtifactVersion;
+	runnerProcessInstanceId?: string;
+	attemptId?: string;
 	id?: string;
 	asyncDir?: string;
 	/** Parent-resolved launch directory, used as a trusted artifact root while this session is live. */
@@ -1380,6 +1383,8 @@ export interface ExternalProcessStatus {
 
 export interface AsyncStatus {
 	ownedExecutionScope?: "owned-process-groups-v2";
+	/** Present only when the launching parent and runner share the same attempt identity. */
+	runnerProcessInstanceId?: string;
 	lifecycleArtifactVersion?: SubagentLifecycleArtifactVersion;
 	runId: string;
 	/** Parent Pi process/window that owns local completion delivery. */
@@ -1523,6 +1528,8 @@ export type AsyncJobStep = NonNullable<AsyncStatus["steps"]>[number] & {
 
 export interface AsyncJobState {
 	asyncId: string;
+	runnerProcessInstanceId?: string;
+	queuedAt?: number;
 	asyncDir: string;
 	/** Host tool-call id retained when it differs from the internal run id. */
 	toolCallId?: string;
@@ -1708,6 +1715,7 @@ export interface WaitSubscriptionRecord {
 	sessionId: string;
 	targetKind: "async" | "foreground";
 	runId: string;
+	runnerProcessInstanceId?: string;
 	requestedId: string;
 	createdAt: number;
 	expiresAt: number;
@@ -1771,7 +1779,7 @@ export interface SubagentState {
 	poller: NodeJS.Timeout | null;
 	completionSeen: Map<string, number>;
 	/** Terminal result payloads observed by the result watcher, keyed by run id and pruned by the completion TTL. */
-	completedResults?: Map<string, { seenAt: number; completion: WaitCompletion }>;
+	completedResults?: Map<string, { seenAt: number; completion: WaitCompletion; sessionId?: string; runnerProcessInstanceId?: string }>;
 	watcher: FSWatcher | null;
 	watcherRestartTimer: ReturnType<typeof setTimeout> | null;
 	resultFileCoalescer: {

@@ -123,6 +123,7 @@ function publishedWorkflowResult(status: AsyncStatus, childRunId: string, result
 		...(existing ?? {}),
 		id: status.runId,
 		runId: status.runId,
+		runnerProcessInstanceId: status.runnerProcessInstanceId,
 		startedAt: status.startedAt,
 		toolCallId: status.toolCallId,
 		agent: "workflow",
@@ -183,7 +184,7 @@ export function reconcileDetachedWorkflowChildCompletion(input: {
 	if (next.state === "complete" || next.state === "failed") {
 		const identity = publicRunIdentity(next.steps);
 		const attemptId = typeof next.sessionId === "string" && next.sessionId.length > 0
-			? deliveryAttemptId(next.sessionId, next.runId, Number.isFinite(next.startedAt) ? next.startedAt : 0)
+			? deliveryAttemptId(next.sessionId, next.runId, Number.isFinite(next.startedAt) ? next.startedAt : 0, next.runnerProcessInstanceId)
 			: undefined;
 		try {
 			fs.appendFileSync(path.join(asyncDir, "events.jsonl"), `${JSON.stringify({
@@ -200,6 +201,7 @@ export function reconcileDetachedWorkflowChildCompletion(input: {
 		input.events?.emit(SUBAGENT_ASYNC_COMPLETE_EVENT, {
 			id: input.workflowRunId,
 			runId: input.workflowRunId,
+			...(next.runnerProcessInstanceId ? { runnerProcessInstanceId: next.runnerProcessInstanceId } : {}),
 			...(attemptId ? { attemptId } : {}),
 			...(identity.displayTitle ? { displayTitle: identity.displayTitle } : {}),
 			...(identity.agentName ? { agentName: identity.agentName } : {}),

@@ -37,6 +37,10 @@ const terminalIndex = await load('src/runs/background/terminal-run-index.ts');
 export const {readRecentTerminalRunIndex} = terminalIndex;
 const taskSnapshot = await load('src/runs/background/task-snapshot.ts');
 export const {buildTaskSnapshot, TaskSnapshotError} = taskSnapshot;
+export const {createAsyncJobTracker} = await load('src/runs/background/async-job-tracker.ts');
+export const {watchAsyncControlInbox} = await load('src/runs/background/control-channel.ts');
+export const {recordWaitCompletion, collectWaitCompletions} = await load('src/runs/background/wait-completions.ts');
+export const {writeAsyncResultFile} = await load('src/runs/background/result-files.ts');
 const ledgerModule = await load('src/runs/background/delivery-ledger.ts');
 export const {
 	DeliveryLedger, createSessionRevisions, createSnapshotRevisionTracker,

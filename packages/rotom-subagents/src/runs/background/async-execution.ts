@@ -38,7 +38,6 @@ import { createRunFanoutBudget, writeRunFanoutBudgetDescriptor } from "../shared
 import {
 	type AcceptanceInput,
 	type AgentContract,
-	type AsyncStatus,
 	type ArtifactConfig,
 	type Details,
 	type IntercomBridgeConfig,
@@ -63,6 +62,7 @@ import {
 } from "../../shared/types.ts";
 import { nestedResultsPath, nestedSummaryFromAsyncStatus, resolveInheritedNestedRouteFromEnv, resolveNestedParentAddressFromEnv, writeNestedEvent } from "../shared/nested-events.ts";
 import { resultFilePath } from "./result-files.ts";
+import { deliveryAttemptId } from "./delivery-ledger.ts";
 import { appendTurnBudgetSystemPrompt, initialTurnBudgetState } from "../shared/turn-budget.ts";
 import { appendTimeBudgetSystemPrompt } from "../shared/time-budget.ts";
 import { validateToolBudgetConfig } from "../shared/tool-budget.ts";
@@ -463,13 +463,9 @@ function persistPreProceedStartupFailure(asyncDir: string, runId: string, runner
 	const now = Date.now();
 	try {
 		const statusPath = path.join(asyncDir, "status.json");
-		let status: Partial<AsyncStatus> = {};
-		try {
-			status = JSON.parse(fs.readFileSync(statusPath, "utf-8")) as Partial<AsyncStatus>;
-		} catch {}
 		writePrivateAtomicJson(statusPath, {
-			...status,
 			runId,
+			runnerProcessInstanceId,
 			...(sessionId ? { sessionId } : {}),
 			...(completionOwnerId ? { completionOwnerId } : {}),
 			state: "failed",
@@ -1336,6 +1332,7 @@ export function executeAsyncChain(
 						path: nestedAddress.path,
 						asyncDir,
 						pid: spawnResult.pid,
+						runnerProcessInstanceId: spawnResult.runnerProcessInstanceId,
 						ownerIntercomTarget: process.env.PI_SUBAGENT_INTERCOM_SESSION_NAME,
 						leafIntercomTarget: childIntercomTargets?.[0],
 						intercomTarget: childIntercomTargets?.[0],
@@ -1361,6 +1358,8 @@ export function executeAsyncChain(
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
 			pid: spawnResult.pid,
+			runnerProcessInstanceId: spawnResult.runnerProcessInstanceId,
+			...(ctx.currentSessionId ? { attemptId: deliveryAttemptId(ctx.currentSessionId, id, undefined, spawnResult.runnerProcessInstanceId) } : {}),
 			sessionId: ctx.currentSessionId,
 			completionOwnerId: ctx.completionOwnerId ?? currentCompletionOwnerId(),
 			mode: resultMode,
@@ -1791,6 +1790,7 @@ export function executeAsyncSingle(
 						path: nestedAddress.path,
 						asyncDir,
 						pid: spawnResult.pid,
+						runnerProcessInstanceId: spawnResult.runnerProcessInstanceId,
 						ownerIntercomTarget: process.env.PI_SUBAGENT_INTERCOM_SESSION_NAME,
 						leafIntercomTarget: childIntercomTarget?.(agent, 0),
 						intercomTarget: childIntercomTarget?.(agent, 0),
@@ -1815,6 +1815,8 @@ export function executeAsyncSingle(
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
 			pid: spawnResult.pid,
+			runnerProcessInstanceId: spawnResult.runnerProcessInstanceId,
+			...(ctx.currentSessionId ? { attemptId: deliveryAttemptId(ctx.currentSessionId, id, undefined, spawnResult.runnerProcessInstanceId) } : {}),
 			sessionId: ctx.currentSessionId,
 			completionOwnerId: ctx.completionOwnerId ?? currentCompletionOwnerId(),
 			mode: "single",

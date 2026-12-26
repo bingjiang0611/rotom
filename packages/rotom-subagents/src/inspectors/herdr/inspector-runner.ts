@@ -97,7 +97,7 @@ export function submitInspectorControl(options: RunnerOptions, line: string): st
 	if (command === "stop") {
 		if (options.allowStop === false) throw new Error("Authority policy does not allow stop from this inspector.");
 		if (isTerminal(status)) throw new Error(`Run '${options.runId}' is ${status.state} and cannot be stopped.`);
-		requestAsyncStop(options.asyncDir, { source: "herdr-inspector" });
+		requestAsyncStop(options.asyncDir, { source: "herdr-inspector" }, { expectedStatus: status });
 		return `Stop requested for run ${options.runId}.`;
 	}
 	if (command.startsWith("steer ")) {

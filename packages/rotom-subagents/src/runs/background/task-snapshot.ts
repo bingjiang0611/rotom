@@ -20,6 +20,7 @@ import type { AsyncJobState, AsyncStatus, ModelAttempt, SubagentState, Usage } f
 import { readActiveRunIndex } from "./active-run-index.ts";
 import { resolveAsyncRunLocation } from "./async-resume.ts";
 import { deliveryAttemptId, type DeliveryRecord } from "./delivery-ledger.ts";
+import { hasRunnerConflict } from "./runner-identity.ts";
 
 export const TASK_SNAPSHOT_MAX_TASKS = 200;
 export const TASK_SNAPSHOT_MAX_DELIVERIES = 50;
@@ -227,6 +228,7 @@ function childTasks(
 	parentRunId: string,
 	sessionId: string,
 	startedAt: number,
+	runnerProcessInstanceId: string | undefined,
 	mode: string | undefined,
 	steps: readonly SnapshotStep[] | undefined,
 ): TaskEvidence[] {
@@ -241,7 +243,7 @@ function childTasks(
 			startedAt,
 			task: {
 				runId,
-				attemptId: deliveryAttemptId(sessionId, `${parentRunId}#${childId}`, startedAt),
+				attemptId: deliveryAttemptId(sessionId, `${parentRunId}#${childId}`, startedAt, runnerProcessInstanceId),
 				kind: "step",
 				state,
 				...stepIdentityFields(step, index),
@@ -277,7 +279,7 @@ function taskFromStatus(status: AsyncStatus, sessionId: string): TaskEvidence[] 
 		startedAt,
 		task: {
 			runId,
-			attemptId: deliveryAttemptId(sessionId, runId, startedAt),
+			attemptId: deliveryAttemptId(sessionId, runId, startedAt, status.runnerProcessInstanceId),
 			kind: mode === "workflow" ? "workflow" : "subagent",
 			state,
 			label,
@@ -288,7 +290,7 @@ function taskFromStatus(status: AsyncStatus, sessionId: string): TaskEvidence[] 
 			...(typeof status.toolCallId === "string" && status.toolCallId.length > 0 ? { toolCallId: status.toolCallId } : {}),
 		},
 	};
-	return [parent, ...childTasks(runId, sessionId, startedAt, mode, status.steps)];
+	return [parent, ...childTasks(runId, sessionId, startedAt, status.runnerProcessInstanceId, mode, status.steps)];
 }
 
 function taskFromJob(job: AsyncJobState, sessionId: string): TaskEvidence[] {
@@ -307,7 +309,7 @@ function taskFromJob(job: AsyncJobState, sessionId: string): TaskEvidence[] {
 		startedAt,
 		task: {
 			runId,
-			attemptId: deliveryAttemptId(sessionId, runId, startedAt),
+			attemptId: deliveryAttemptId(sessionId, runId, startedAt, job.runnerProcessInstanceId),
 			kind: job.mode === "workflow" ? "workflow" : "subagent",
 			state,
 			label,
@@ -321,7 +323,7 @@ function taskFromJob(job: AsyncJobState, sessionId: string): TaskEvidence[] {
 			...(typeof job.toolCallId === "string" && job.toolCallId.length > 0 ? { toolCallId: job.toolCallId } : {}),
 		},
 	};
-	return [parent, ...childTasks(runId, sessionId, startedAt, job.mode, job.steps)];
+	return [parent, ...childTasks(runId, sessionId, startedAt, job.runnerProcessInstanceId, job.mode, job.steps)];
 }
 
 function readResultOnlyTask(
@@ -373,7 +375,7 @@ function readResultOnlyTask(
 		startedAt,
 		task: {
 			runId,
-			attemptId: deliveryAttemptId(sessionId, runId, startedAt),
+			attemptId: deliveryAttemptId(sessionId, runId, rawStart, record.runnerProcessInstanceId),
 			kind: record.mode === "workflow" ? "workflow" : "subagent",
 			state,
 			label: firstSafeName(record.agent) ?? firstPublicAgentName([firstResult?.agent], MAX_LABEL_LENGTH) ?? runId,
@@ -387,7 +389,7 @@ function readResultOnlyTask(
 }
 
 function resolveExplicitTask(
-	deps: Required<Pick<TaskSnapshotDeps, "resultsDir">> & Pick<TaskSnapshotDeps, "asyncDirRoot" | "sessionId">,
+	deps: TaskSnapshotDeps,
 	id: string,
 ): TaskEvidence[] | TaskSnapshotError {
 	if (typeof id !== "string" || id.length === 0 || id.length > 256 || id.trim() !== id) {
@@ -404,6 +406,9 @@ function resolveExplicitTask(
 		if (!status) return new TaskSnapshotError("not_found", `Async run '${id}' has no readable status in the current session.`);
 		if (status.sessionId !== deps.sessionId) {
 			return new TaskSnapshotError("not_found", `Async run '${id}' was not found in the current session.`);
+		}
+		if (hasRunnerConflict(status, deps.state)) {
+			return new TaskSnapshotError("not_found", "A run-only lookup cannot identify a unique runner.");
 		}
 		return taskFromStatus(status, deps.sessionId);
 	}
@@ -479,8 +484,17 @@ function collectTaskEvidence(deps: TaskSnapshotDeps, explicitId: string | undefi
 			continue;
 		}
 		if (status.sessionId !== sessionId) continue;
+		const conflict = hasRunnerConflict(status, deps.state);
+		if (conflict) complete = false;
 		for (const item of taskFromStatus(status, sessionId)) {
-			byRunId.set(`${item.task.runId}\0${item.task.childId ?? ""}`, [item]);
+			const key = `${item.task.runId}\0${item.task.childId ?? ""}`;
+			// Stop and inspect take a run id only. Contradictory generations cannot share these controls.
+			const rows = conflict ? [...(byRunId.get(key) ?? []), item] : [item];
+			if (conflict) for (const row of rows) {
+				row.task.canStop = false;
+				row.task.canInspect = false;
+			}
+			byRunId.set(key, rows);
 		}
 	}
 

@@ -166,6 +166,7 @@ export async function buildProtocolFixtures() {
 					version: 1,
 					capabilities: {
 						methods: ['ping', 'status', 'spawn', 'steer', 'interrupt', 'stop', 'resume', 'snapshot', 'inspect'],
+						stop: true, stopAttempt: {version: 1},
 						snapshot: {version: 1}, resultDelivery: {version: 1}, inspect: {version: 1},
 						events: {delivery: ledgerModule.SUBAGENT_RPC_DELIVERY_EVENT},
 					},
