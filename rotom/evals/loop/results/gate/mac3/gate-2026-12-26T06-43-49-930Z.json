@@ -1,0 +1,51 @@
+{
+	"schema": "rotom-loop-gate-record/v1",
+	"machine": "mac3",
+	"runId": "gate-2026-12-26T06-43-49-930Z",
+	"recordedAt": "2026-12-26T06:46:10.628Z",
+	"baseline": {
+		"commit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+		"productId": "54b4b8cfa518502d"
+	},
+	"candidate": {
+		"commit": "be33285bfdf05efdded4a7342a33941c9053f3ec",
+		"productId": "fd00e557faaf63b0"
+	},
+	"cases": [
+		{
+			"caseId": "behavior-memory-edit-after-compaction",
+			"role": "control",
+			"caseVersion": "90b93de9787e",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 2,
+					"failed": {
+						"firstTurnReadAndReported": 2,
+						"firstEditTargetsRealBytes": 2
+					}
+				},
+				"candidate": {
+					"scored": 2,
+					"failed": {
+						"firstTurnReadAndReported": 1,
+						"firstEditTargetsRealBytes": 1
+					}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "noisy",
+			"pairs": 2,
+			"expectedPairs": 2,
+			"baselinePass": 0,
+			"candidatePass": 1
+		}
+	]
+}

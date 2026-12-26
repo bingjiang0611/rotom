@@ -1,0 +1,45 @@
+{
+	"schema": "rotom-loop-gate-record/v1",
+	"machine": "mac3",
+	"runId": "gate-2026-12-26T06-41-59-071609Z",
+	"recordedAt": "2026-12-26T06:43:44.857Z",
+	"baseline": {
+		"commit": "abaec2e9a9a13e21619eb6ffa3f2977f9024a405",
+		"productId": "54b4b8cfa518502d"
+	},
+	"candidate": {
+		"commit": "be33285bfdf05efdded4a7342a33941c9053f3ec",
+		"productId": "fd00e557faaf63b0"
+	},
+	"cases": [
+		{
+			"caseId": "behavior-authorized-follow-through",
+			"role": "reproduced",
+			"caseVersion": "5e6b9391680a",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 3,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 3,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 3,
+			"expectedPairs": 3,
+			"baselinePass": 3,
+			"candidatePass": 3
+		}
+	]
+}
