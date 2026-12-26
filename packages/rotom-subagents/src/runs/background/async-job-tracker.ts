@@ -133,6 +133,7 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 		return {
 			asyncId: run.id,
 			asyncDir: run.asyncDir,
+			runnerProcessInstanceId: run.runnerProcessInstanceId,
 			toolCallId: run.toolCallId,
 			status: run.state,
 			sessionId: run.sessionId,
@@ -350,6 +351,8 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 				now: options.now,
 				startedRun: {
 					runId: job.asyncId,
+					runnerProcessInstanceId: job.runnerProcessInstanceId,
+					queuedAt: job.queuedAt,
 					pid: job.pid,
 					sessionId: job.sessionId,
 					completionOwnerId: job.completionOwnerId,
@@ -363,6 +366,7 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 			});
 			const status = reconciliation.status ?? readStatus(job.asyncDir);
 			if (status) {
+				if (job.runnerProcessInstanceId !== status.runnerProcessInstanceId) return false;
 				const previousStatus = job.status;
 				job.status = status.state;
 				if (job.status === "running") runningJobIds.add(job.asyncId);
@@ -425,8 +429,7 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 				return widgetRenderKey(job) !== widgetStateBefore;
 			}
 			if (job.status === "queued") {
-				job.status = "running";
-				job.updatedAt = Date.now();
+				// Keep watching without claiming that the writer has started before status exists.
 				runningJobIds.add(job.asyncId);
 			}
 		} catch (error) {
@@ -564,6 +567,7 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 		const info = data as AsyncStartedEvent;
 		if (!info.id) return;
 		if (typeof state.currentSessionId === "string" && info.sessionId !== state.currentSessionId) return;
+		cancelCleanup(info.id);
 		const now = Date.now();
 		const asyncDir = info.asyncDir ?? path.join(asyncDirRoot, info.id);
 		const rawAgents = info.agents?.length ? info.agents : info.chain && info.chain.length > 0 ? info.chain : info.agent ? [info.agent] : undefined;
@@ -577,6 +581,7 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 		state.liveAsyncSessionRoots?.delete(info.id);
 		state.asyncJobs.set(info.id, {
 			asyncId: info.id,
+			runnerProcessInstanceId: info.runnerProcessInstanceId,
 			asyncDir,
 			...(typeof info.cwd === "string" ? { cwd: path.resolve(info.cwd) } : {}),
 			...(sessionRoot ? { sessionRoot } : {}),
@@ -593,7 +598,7 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 			stepsTotal: firstGroupCount ?? agents?.length,
 			hasParallelGroups: validParallelGroups.length > 0,
 			activeParallelGroup: Boolean(firstGroupCount && firstGroupCount > 0),
-			startedAt: now,
+			queuedAt: now,
 			updatedAt: now,
 			timeoutMs: info.timeoutMs,
 			deadlineAt: info.deadlineAt,
@@ -611,13 +616,15 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 	};
 
 	const handleComplete = (data: unknown) => {
-		const result = data as { id?: string; success?: boolean; state?: AsyncJobState["status"]; asyncDir?: string; sessionId?: string; stopped?: boolean };
+		const result = data as { id?: string; success?: boolean; state?: AsyncJobState["status"]; asyncDir?: string; sessionId?: string; stopped?: boolean; runnerProcessInstanceId?: string; startedAt?: number };
 		if (typeof state.currentSessionId === "string" && result.sessionId !== state.currentSessionId) return;
 		const asyncId = result.id;
 		if (!asyncId) return;
 		const job = state.asyncJobs.get(asyncId);
 		let nestedRefreshFailed = false;
 		if (job) {
+			if (job.runnerProcessInstanceId !== result.runnerProcessInstanceId) return;
+			if (typeof result.startedAt === "number" && Number.isFinite(result.startedAt)) job.startedAt = result.startedAt;
 			job.status = result.state ?? (result.success ? "complete" : "failed");
 			runningJobIds.delete(asyncId);
 			job.stopped = result.stopped ?? job.stopped;
@@ -677,6 +684,8 @@ export function createAsyncJobTracker(pi: Pick<ExtensionAPI, "events">, state: S
 			return;
 		}
 		for (const run of runs) {
+			const tracked = state.asyncJobs.get(run.id);
+			if (tracked && tracked.runnerProcessInstanceId !== run.runnerProcessInstanceId) continue;
 			const job = summaryToJob(run);
 			state.asyncJobs.set(run.id, job);
 			if (job.status === "running") runningJobIds.add(job.asyncId);

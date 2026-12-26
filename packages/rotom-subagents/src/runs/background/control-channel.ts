@@ -13,13 +13,14 @@
  * avoids signaling a PID that the extension cannot prove belongs to the runner.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.ts";
-import { POLL_INTERVAL_MS } from "../../shared/types.ts";
+import { type AsyncStatus, EXECUTION_STORE, type NestedRunSummary, POLL_INTERVAL_MS } from "../../shared/types.ts";
 import { shouldUseNativeFsWatch } from "../../shared/watch-strategy.ts";
-import { resolveWatchPath } from "../../shared/utils.ts";
+import { readStatus, resolveWatchPath } from "../../shared/utils.ts";
+import { matchesRunner, sameStopTarget } from "./runner-identity.ts";
 
 export type ControlChannelFs = Pick<typeof fs, "mkdirSync" | "existsSync" | "rmSync" | "watch" | "readdirSync" | "readFileSync" | "realpathSync">;
 
@@ -52,6 +53,7 @@ export interface TimeoutRequest {
 
 export interface StopRequest {
 	type: "stop";
+	runnerProcessInstanceId?: string;
 	ts?: number;
 	source?: string;
 	reason?: string;
@@ -116,9 +118,12 @@ export function timeoutRequestPath(asyncDir: string): string {
 	return path.join(controlInboxDir(asyncDir), "timeout.json");
 }
 
-/** Path of the portable manual stop request file. */
-export function stopRequestPath(asyncDir: string): string {
-	return path.join(controlInboxDir(asyncDir), "stop.json");
+/** A late request must never be picked up by a replacement sharing this directory. */
+export function stopRequestPath(asyncDir: string, runnerProcessInstanceId?: string): string {
+	if (runnerProcessInstanceId === undefined) return path.join(controlInboxDir(asyncDir), "stop.json");
+	if (typeof runnerProcessInstanceId !== "string" || !runnerProcessInstanceId) throw new StopTargetChangedError();
+	const token = createHash("sha256").update(runnerProcessInstanceId).digest("hex");
+	return path.join(controlInboxDir(asyncDir), `stop-${token}.json`);
 }
 
 /** Directory of parent-to-runner steering requests. */
@@ -274,13 +279,35 @@ export function requestAsyncTimeout(
 	return requestPath;
 }
 
+export class StopTargetChangedError extends Error {
+	constructor() {
+		super("Runner changed while resolving the stop request.");
+	}
+}
+
+type NestedStopTarget = Pick<NestedRunSummary, "id" | "pid" | "runnerProcessInstanceId">;
+
 export function requestAsyncStop(
 	asyncDir: string,
 	payload: Omit<StopRequest, "type"> = {},
-	deps: { now?: () => number } = {},
+	deps: { now?: () => number; expectedStatus?: AsyncStatus; pid?: number; nested?: NestedStopTarget } = {},
 ): string {
-	const requestPath = stopRequestPath(asyncDir);
-	const request: StopRequest = { ...payload, ts: payload.ts ?? deps.now?.() ?? Date.now(), type: "stop" };
+	const ts = payload.ts ?? deps.now?.() ?? Date.now();
+	const current = readStatus(asyncDir);
+	if (deps.expectedStatus && (!current || !sameStopTarget(deps.expectedStatus, current)
+		|| (current.state !== "running" && current.state !== "queued"))) throw new StopTargetChangedError();
+	const nested = deps.nested;
+	if (nested && current && (!matchesRunner(current, nested) || (current.state !== "queued" && current.state !== "running"))) throw new StopTargetChangedError();
+	// A nested spawn is announced before the child necessarily writes status.
+	// Only a bound start receipt can address that early inbox, never a bare PID.
+	if (!current && nested) {
+		if (EXECUTION_STORE.scope || !nested.runnerProcessInstanceId || !nested.pid || nested.pid !== deps.pid
+			|| path.basename(asyncDir) !== nested.id) throw new StopTargetChangedError();
+	} else if (deps.pid !== undefined && current?.pid !== deps.pid) throw new StopTargetChangedError();
+	const runnerProcessInstanceId = current?.runnerProcessInstanceId ?? nested?.runnerProcessInstanceId;
+	if (payload.runnerProcessInstanceId !== undefined && payload.runnerProcessInstanceId !== runnerProcessInstanceId) throw new StopTargetChangedError();
+	const requestPath = stopRequestPath(asyncDir, runnerProcessInstanceId);
+	const request: StopRequest = { ...payload, runnerProcessInstanceId, ts, type: "stop" };
 	writeAtomicJson(requestPath, request);
 	return requestPath;
 }
@@ -522,8 +549,9 @@ export function consumeTimeoutRequest(
 export function consumeStopRequest(
 	asyncDir: string,
 	fsImpl: Pick<typeof fs, "existsSync" | "rmSync"> = fs,
+	runnerProcessInstanceId?: string,
 ): boolean {
-	const requestPath = stopRequestPath(asyncDir);
+	const requestPath = stopRequestPath(asyncDir, runnerProcessInstanceId);
 	if (!fsImpl.existsSync(requestPath)) return false;
 	try {
 		fsImpl.rmSync(requestPath, { force: true, recursive: true });
@@ -555,13 +583,17 @@ export function deliverTimeoutRequest(input: {
 
 export function deliverStopRequest(input: {
 	asyncDir: string;
+	expectedStatus?: AsyncStatus;
+	nested?: NestedStopTarget;
 	pid?: number;
 	kill?: KillFn;
 	signal?: NodeJS.Signals;
 	now?: () => number;
 	source?: string;
 }): void {
-	requestAsyncStop(input.asyncDir, input.source ? { source: input.source } : {}, { now: input.now });
+	requestAsyncStop(input.asyncDir, input.source ? { source: input.source } : {}, {
+		now: input.now, expectedStatus: input.expectedStatus, pid: input.pid, nested: input.nested,
+	});
 }
 
 /**
@@ -576,6 +608,7 @@ export function watchAsyncControlInbox(
 		onInterrupt: () => void;
 		onTimeout?: () => void;
 		onStop?: () => void;
+		runnerProcessInstanceId?: string;
 		onSteer?: (request: SteerRequest) => void;
 		onSteerCapability?: (capability: SteerCapability) => void;
 		onSteerAck?: (ack: SteerAck) => void;
@@ -599,7 +632,7 @@ export function watchAsyncControlInbox(
 	const check = (): void => {
 		if (disposed) return;
 		try {
-			if (consumeStopRequest(asyncDir, fsImpl)) opts.onStop?.();
+			if (consumeStopRequest(asyncDir, fsImpl, opts.runnerProcessInstanceId)) opts.onStop?.();
 			if (consumeTimeoutRequest(asyncDir, fsImpl)) opts.onTimeout?.();
 			if (consumeInterruptRequest(asyncDir, fsImpl)) opts.onInterrupt();
 			for (const request of consumeSteerRequests(asyncDir, fsImpl)) opts.onSteer?.(request);

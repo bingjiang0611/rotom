@@ -1,7 +1,7 @@
 import { createLocalBashOperations, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { shortCommand } from "./command.ts";
-import { type Job, MAX_WAKES, summary, TAIL_LINES, tail, wakePattern } from "./jobs.ts";
+import { type Job, jobDetails, MAX_WAKES, summary, TAIL_LINES, tail, wakePattern } from "./jobs.ts";
 import { note, row } from "./render.ts";
 import { throughBash } from "./through-bash.ts";
 
@@ -59,12 +59,12 @@ export function registerJobTools(pi: ExtensionAPI, { jobs, find, startJob, forei
 			const ops = createLocalBashOperations({ shellPath });
 			// Output goes to a pipe, where Python would buffer prints until it exits; unbuffered, the latest line and wake_on stay live
 			const command = `export PYTHONUNBUFFERED=1; ${params.command}`;
-			const { id, log } = startJob(params.command, pattern, controller, (onData) =>
+			const job = startJob(params.command, pattern, controller, (onData) =>
 				foreignBash()
 					? throughBash(ctx, params.cwd ? `cd '${params.cwd.replace(/'/g, `'\\''`)}' && ${command}` : command, controller.signal, onData)
 					: ops.exec(shellCommandPrefix ? `${shellCommandPrefix}\n${command}` : command, params.cwd ?? ctx.cwd, { onData, signal: controller.signal }),
 			);
-			return { content: [{ type: "text", text: `Started ${id}; log: ${log}. You will be notified when it exits.` }], details: { id, log } };
+			return { content: [{ type: "text", text: `Started ${job.id}; log: ${job.log}. You will be notified when it exits.` }], details: { id: job.id, log: job.log, job: jobDetails(job) } };
 		},
 	});
 

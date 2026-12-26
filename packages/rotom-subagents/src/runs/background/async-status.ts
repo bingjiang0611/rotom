@@ -69,6 +69,7 @@ interface AsyncRunStepSummary {
 
 export interface AsyncRunSummary {
 	id: string;
+	runnerProcessInstanceId?: string;
 	asyncDir: string;
 	toolCallId?: string;
 	sessionId?: string;
@@ -305,6 +306,7 @@ function statusToSummary(asyncDir: string, status: AsyncStatus & { cwd?: string 
 	return {
 		id: status.runId || path.basename(asyncDir),
 		asyncDir,
+		...(status.runnerProcessInstanceId ? { runnerProcessInstanceId: status.runnerProcessInstanceId } : {}),
 		...(status.toolCallId ? { toolCallId: status.toolCallId } : {}),
 		...(status.sessionId ? { sessionId: status.sessionId } : {}),
 		state: status.state,

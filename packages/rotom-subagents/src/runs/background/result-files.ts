@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.ts";
 import { MISSION_BINDING_FILE } from "../../missions/lifecycle.ts";
 import { encodeIndexSegment, indexSegmentAliases, MAX_INDEX_SEGMENT_BYTES } from "./index-segment.ts";
+import { matchesRunner } from "./runner-identity.ts";
 
 const RESULT_INDEX_VERSION = 1;
 const RESULT_INDEX_DIR = "result-index";
@@ -156,12 +157,38 @@ export function writeResultIndexForData(resultPath: string, data: Record<string,
 	}
 }
 
+/** Old results predate the shared runner token. Use only their own evidence
+ * when comparing writers, since the live status may belong to a successor. */
+export function legacyResultStart(data: Record<string, unknown>): number | undefined {
+	if (typeof data.startedAt === "number" && Number.isFinite(data.startedAt)) return Math.trunc(data.startedAt);
+	if (typeof data.timestamp !== "number" || typeof data.durationMs !== "number") return undefined;
+	const start = data.timestamp - data.durationMs;
+	return Number.isFinite(start) ? Math.trunc(start) : undefined;
+}
+
+function conflictsWithResult(file: string, runId: string, sessionId: string, data: Record<string, unknown>): boolean {
+	try {
+		const saved = JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
+		const runnerProcessInstanceId = nonEmptyString(data.runnerProcessInstanceId);
+		return !matchesRunner({ runId, sessionId, runnerProcessInstanceId }, saved)
+			|| saved.completionOwnerId !== data.completionOwnerId
+			|| (!runnerProcessInstanceId && legacyResultStart(data) !== legacyResultStart(saved));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+		throw error;
+	}
+}
+
 function writeIndexedPendingResultFile(resultPath: string, data: Record<string, unknown>): { runId: string; sessionId: string; resultsDir: string } {
 	const runId = nonEmptyString(data.runId) ?? nonEmptyString(data.id) ?? path.basename(resultPath, ".json");
 	const sessionId = nonEmptyString(data.sessionId);
 	if (!sessionId) throw new Error(`Cannot write async result '${resultPath}' without a sessionId.`);
 	const resultsDir = path.dirname(resultPath);
-	writeAtomicJson(resultPendingPath(resultsDir, sessionId, runId), data);
+	const pending = resultPendingPath(resultsDir, sessionId, runId);
+	if (conflictsWithResult(pending, runId, sessionId, data)) {
+		throw new Error(`Async result conflict for '${runId}': another writer owns pending result '${pending}'.`);
+	}
+	writeAtomicJson(pending, data);
 	writeResultIndexForData(resultPath, data);
 	return { runId, sessionId, resultsDir };
 }
@@ -172,9 +199,9 @@ export function writePendingAsyncResultFile(resultPath: string, data: Record<str
 
 export function writeAsyncResultFile(resultPath: string, data: Record<string, unknown>): { state: "public" | "pending" } {
 	const { runId, sessionId, resultsDir } = writeIndexedPendingResultFile(resultPath, data);
-	return promotePendingResultFile(resultsDir, sessionId, runId, path.basename(resultPath), { logFailure: false }) === "promoted"
-		? { state: "public" }
-		: { state: "pending" };
+	const promotion = promotePendingResultFile(resultsDir, sessionId, runId, path.basename(resultPath), { logFailure: false });
+	if (promotion === "blocked") console.warn(`Async result conflict for '${runId}': preserving '${resultPath}' and leaving the next result pending.`);
+	return promotion === "promoted" ? { state: "public" } : { state: "pending" };
 }
 
 export function removeResultIndex(resultsDir: string, sessionId: string | undefined, runId: string | undefined, toolCallId?: string): void {
@@ -185,13 +212,6 @@ export function removeResultIndex(resultsDir: string, sessionId: string | undefi
 				fs.rmSync(indexPath, { force: true });
 			} catch {
 				// Index cleanup must not affect result delivery.
-			}
-		}
-		for (const pendingPath of resultPendingPaths(resultsDir, sessionId, runId)) {
-			try {
-				fs.rmSync(pendingPath, { force: true });
-			} catch {
-				// Pending cleanup must not affect result delivery.
 			}
 		}
 	}
@@ -236,12 +256,13 @@ function pendingResultExists(resultsDir: string, sessionId: string, runId: strin
 	return firstExistingResultFile(resultPendingPaths(resultsDir, sessionId, runId)) !== undefined;
 }
 
-function pendingResultPayloadMatches(filePath: string, sessionId: string, runId: string): boolean {
+function resultPayloadMatches(filePath: string, sessionId: string, runId: string, completionOwnerId?: string): boolean {
 	try {
 		const data = JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<string, unknown>;
-		return (nonEmptyString(data.runId) ?? nonEmptyString(data.id)) === runId && nonEmptyString(data.sessionId) === sessionId;
+		return (nonEmptyString(data.runId) ?? nonEmptyString(data.id)) === runId && nonEmptyString(data.sessionId) === sessionId
+			&& (completionOwnerId === undefined || data.completionOwnerId === completionOwnerId);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(`Ignoring invalid pending async result '${filePath}':`, error);
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(`Ignoring invalid async result '${filePath}':`, error);
 		return false;
 	}
 }
@@ -251,12 +272,18 @@ function assertPendingResultPayloadMatches(filePath: string, sessionId: string, 
 	return (nonEmptyString(data.runId) ?? nonEmptyString(data.id)) === runId && nonEmptyString(data.sessionId) === sessionId;
 }
 
-export function promotePendingResultFile(resultsDir: string, sessionId: string, runId: string, file = resultFileName(runId), options: { logFailure?: boolean } = {}): "none" | "promoted" | "pending" {
+export function promotePendingResultFile(resultsDir: string, sessionId: string, runId: string, file = resultFileName(runId), options: { logFailure?: boolean } = {}): "none" | "promoted" | "pending" | "blocked" {
 	if (file !== path.basename(file) || !file.endsWith(".json")) return "none";
 	const pendingPath = firstExistingResultFile(resultPendingPaths(resultsDir, sessionId, runId));
 	if (!pendingPath) return "none";
 	const resultPath = path.join(resultsDir, file);
 	try {
+		// Keep the public slot until its consumer finishes. A different writer
+		// may already have staged its own recoverable result in the pending slot.
+		if (existingResultFile(resultPath)) {
+			const pending = JSON.parse(fs.readFileSync(pendingPath, "utf-8")) as Record<string, unknown>;
+			if (conflictsWithResult(resultPath, runId, sessionId, pending)) return "blocked";
+		}
 		// POSIX rename replaces the destination atomically. Deleting it first lets a
 		// losing promoter unlink the result that another promoter just published.
 		fs.renameSync(pendingPath, resultPath);
@@ -285,10 +312,10 @@ interface ResultPayloadLocation {
 	state: "public" | "pending";
 }
 
-function pendingResultLocationForSessionRun(resultsDir: string, sessionId: string, runId: string, file = resultFileName(runId)): ResultPayloadLocation | undefined {
+function pendingResultLocationForSessionRun(resultsDir: string, sessionId: string, runId: string, file = resultFileName(runId), completionOwnerId?: string): ResultPayloadLocation | undefined {
 	if (file !== path.basename(file) || !file.endsWith(".json")) return undefined;
 	const pendingPath = firstExistingResultFile(resultPendingPaths(resultsDir, sessionId, runId));
-	if (!pendingPath || !pendingResultPayloadMatches(pendingPath, sessionId, runId)) return undefined;
+	if (!pendingPath || !resultPayloadMatches(pendingPath, sessionId, runId, completionOwnerId)) return undefined;
 	return { file, path: pendingPath, state: "pending" };
 }
 
@@ -298,13 +325,17 @@ export function fallbackResultPayloadPathForSessionRun(resultsDir: string, sessi
 	return pendingPath;
 }
 
-function resultPayloadLocationFromIndex(resultsDir: string, entry: ResultIndexEntry): ResultPayloadLocation | undefined {
+function resultPayloadLocationFromIndex(resultsDir: string, entry: ResultIndexEntry, completionOwnerId?: string): ResultPayloadLocation | undefined {
 	if (entry.file !== path.basename(entry.file) || !entry.file.endsWith(".json")) return undefined;
 	const pendingState = promotePendingResultFile(resultsDir, entry.sessionId, entry.runId, entry.file);
 	if (pendingState === "pending") {
 		return pendingResultLocationForSessionRun(resultsDir, entry.sessionId, entry.runId, entry.file);
 	}
 	const resultPath = path.join(resultsDir, entry.file);
+	if (pendingState === "blocked" && completionOwnerId && !resultPayloadMatches(resultPath, entry.sessionId, entry.runId, completionOwnerId)) {
+		const pending = pendingResultLocationForSessionRun(resultsDir, entry.sessionId, entry.runId, entry.file, completionOwnerId);
+		if (pending) return pending;
+	}
 	if (pendingState === "promoted" || existingResultFile(resultPath)) return { file: entry.file, path: resultPath, state: "public" };
 	return undefined;
 }
@@ -326,9 +357,42 @@ function readResultIndexForSessionRun(resultsDir: string, sessionId: string, run
 	return undefined;
 }
 
-export function resultPayloadPathForSessionRun(resultsDir: string, sessionId: string, runId: string): string | undefined {
+/** A new result may be queued behind another runner's undelivered file.
+ * Read the matching payload without publishing or claiming either result. */
+export function readRunnerResult(
+	resultsDir: string,
+	expected: { runId: string; sessionId?: string; runnerProcessInstanceId?: string },
+	options: { indexedOnly?: boolean } = {},
+): { path: string; data: Record<string, unknown> } | undefined {
+	const { sessionId, runId } = expected;
+	const read = (file: string) => {
+		try {
+			const data = JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
+			if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`Invalid async result '${file}'.`);
+			if (options.indexedOnly && data.sessionId !== sessionId) return undefined;
+			return matchesRunner(expected, data) ? { path: file, data } : undefined;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw error;
+		}
+	};
+	if (sessionId) {
+		const pending = firstExistingResultFile(resultPendingPaths(resultsDir, sessionId, runId));
+		if (pending) {
+			const match = read(pending);
+			if (match && match.data.sessionId === sessionId && (match.data.runId ?? match.data.id) === runId) return match;
+		}
+	}
+	if (options.indexedOnly) {
+		const entry = sessionId && readResultIndexForSessionRun(resultsDir, sessionId, runId);
+		if (!entry || entry.file !== resultFileName(runId)) return undefined;
+	}
+	return read(resultFilePath(resultsDir, runId));
+}
+
+export function resultPayloadPathForSessionRun(resultsDir: string, sessionId: string, runId: string, completionOwnerId?: string): string | undefined {
 	const entry = readResultIndexForSessionRun(resultsDir, sessionId, runId);
-	return (entry ? resultPayloadLocationFromIndex(resultsDir, entry) : undefined)?.path
+	return (entry ? resultPayloadLocationFromIndex(resultsDir, entry, completionOwnerId) : undefined)?.path
 		?? pendingResultLocationForSessionRun(resultsDir, sessionId, runId)?.path;
 }
 

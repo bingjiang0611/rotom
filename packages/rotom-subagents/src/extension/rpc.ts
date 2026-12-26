@@ -3,7 +3,8 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Compile } from "typebox/compile";
 import { resolveAsyncRunLocation } from "../runs/background/async-resume.ts";
-import { deliverStopRequest } from "../runs/background/control-channel.ts";
+import { deliverStopRequest, StopTargetChangedError } from "../runs/background/control-channel.ts";
+import { sameStopTarget, stopConflict } from "../runs/background/runner-identity.ts";
 import { reconcileAsyncRun } from "../runs/background/stale-run-reconciler.ts";
 import type { SubagentParamsLike } from "../runs/foreground/subagent-executor.ts";
 import { resolveCurrentSessionId } from "../shared/session-identity.ts";
@@ -404,6 +405,7 @@ function pingData(ctx: ExtensionContext | null) {
 			nonRecoveringSteer: true,
 			interrupt: true,
 			stop: true,
+			stopAttempt: { version: 1 },
 			resume: true,
 			snapshot: { version: SUBAGENT_RPC_SNAPSHOT_CAPABILITY_VERSION },
 			resultDelivery: { version: SUBAGENT_RPC_RESULT_DELIVERY_CAPABILITY_VERSION },
@@ -490,7 +492,12 @@ function stopAsyncRun(
 	options: RegisterSubagentRpcBridgeOptions,
 	ctx: ExtensionContext,
 ): { runId: string; asyncDir: string; previousState: string; state: "stopping"; message: string } {
-	const target = normalizeTargetParams(params, "stop");
+	const input = assertRecordParams(params, "stop");
+	const attemptId = input.attemptId;
+	if (attemptId !== undefined && (typeof attemptId !== "string" || !/^attempt-[0-9a-f]{24}$/.test(attemptId))) {
+		throw new SubagentRpcError("invalid_params", "RPC stop requires an exact attemptId when provided.");
+	}
+	const target = normalizeTargetParams(input, "stop");
 	assertSubagentParams({ action: "status", ...target }, "RPC stop target params");
 	const asyncDirRoot = options.asyncDirRoot ?? DIRS.async;
 	const resultsDir = options.resultsDir ?? DIRS.results;
@@ -511,6 +518,9 @@ function stopAsyncRun(
 	if (!currentSessionId || initialStatus.sessionId !== currentSessionId) {
 		throw new SubagentRpcError("not_found", `Async run '${initialRunId}' was not found in the active session.`);
 	}
+	if (location.resolvedId !== initialRunId) throw new SubagentRpcError("invalid_state", "Cannot stop an ambiguous runner.");
+	const conflict = stopConflict(initialStatus, options.state, attemptId);
+	if (conflict) throw new SubagentRpcError("invalid_state", conflict);
 
 	if (initialStatus.mode === "workflow" && initialStatus.state === "running") {
 		throw new SubagentRpcError("invalid_state", `Workflow ${initialRunId} is not controlled by this extension runtime; reload recovery cannot stop it safely.`);
@@ -527,6 +537,9 @@ function stopAsyncRun(
 	if (status.sessionId !== currentSessionId) {
 		throw new SubagentRpcError("not_found", `Async run '${runId}' was not found in the active session.`);
 	}
+	if (!sameStopTarget(initialStatus, status) || stopConflict(status, options.state, attemptId)) {
+		throw new SubagentRpcError("invalid_state", "Runner changed while resolving the stop request.");
+	}
 	if (status.state !== "running") {
 		throw new SubagentRpcError("invalid_state", `Async run ${runId} is ${status.state}; stop only supports running async runs.`);
 	}
@@ -534,12 +547,14 @@ function stopAsyncRun(
 	try {
 		deliverStopRequest({
 			asyncDir: location.asyncDir,
+			expectedStatus: status,
 			pid: status.pid,
 			kill: options.kill,
 			now: options.now,
 			source: "rpc-stop",
 		});
 	} catch (error) {
+		if (error instanceof StopTargetChangedError) throw new SubagentRpcError("invalid_state", error.message);
 		throw new SubagentRpcError("execution_failed", error instanceof Error ? error.message : String(error));
 	}
 

@@ -1,4 +1,4 @@
-import { sanitizeDisplayText, truncateDisplayText } from "../../shared/display-text.ts";
+import { firstPublicAgentName, firstPublicName, publicRunIdentity, sanitizeDisplayText, truncateDisplayText } from "../../shared/display-text.ts";
 import type { AsyncJobState, AsyncJobStep, NestedRunSummary, NestedStepSummary, SubagentRunMode, SubagentState } from "../../shared/types.ts";
 
 export const ASYNC_STATUS_SNAPSHOT_KIND = "pi-subagents.async-status-snapshot";
@@ -27,6 +27,10 @@ export interface AsyncStatusSnapshotNodeV1 {
 	id: string;
 	kind: AsyncStatusSnapshotKind;
 	label: string;
+	/** Independent public title (step label, phase, role name, or stable step ordinal). Never prompt text. */
+	displayTitle?: string;
+	/** Proven primary agent role for this node. */
+	agentName?: string;
 	state: AsyncStatusSnapshotState;
 	startedAt?: number;
 	updatedAt?: number;
@@ -123,6 +127,15 @@ function labelForAgents(agents: readonly string[] | undefined, fallback: string,
 	return truncateDisplayText(`${visible}${suffix}`, maxLength);
 }
 
+function publicAgentRoles(agents: readonly string[] | undefined, maxLength: number): string[] {
+	const roles: string[] = [];
+	for (const agent of agents ?? []) {
+		const role = firstPublicAgentName([agent], maxLength);
+		if (role && !roles.includes(role)) roles.push(role);
+	}
+	return roles;
+}
+
 function activityFor(source: {
 	activityState?: unknown;
 	currentTool?: unknown;
@@ -151,10 +164,15 @@ function appendBoundedChildren(children: AsyncStatusSnapshotNodeV1[], source: re
 function buildStepNode(step: AsyncJobStep | NestedStepSummary, index: number, depth: number, ctx: BuildContext): AsyncStatusSnapshotNodeV1 {
 	const state = normalizeState(step.status);
 	const updatedAt = publicTime(step.endedAt) ?? publicTime(step.lastActivityAt) ?? publicTime(step.startedAt);
+	const identity = publicRunIdentity([step], ctx.caps.maxStringLength);
+	const agentName = identity.agentName;
+	const displayTitle = identity.displayTitle ?? `Step ${index + 1}`;
 	const node: AsyncStatusSnapshotNodeV1 = {
 		id: publicText("workflowKey" in step && step.workflowKey ? step.workflowKey : "runId" in step && step.runId ? step.runId : `step:${index}`, `step:${index}`, ctx.caps.maxStringLength),
 		kind: "step",
-		label: publicText("label" in step && step.label ? step.label : step.agent, "step", ctx.caps.maxStringLength),
+		label: firstPublicName(["label" in step ? step.label : undefined, step.agent], ctx.caps.maxStringLength) ?? "step",
+		displayTitle,
+		...(agentName ? { agentName } : {}),
 		state,
 		...(publicTime(step.startedAt) !== undefined ? { startedAt: publicTime(step.startedAt) } : {}),
 		...(updatedAt !== undefined ? { updatedAt } : {}),
@@ -175,10 +193,19 @@ function buildStepNode(step: AsyncJobStep | NestedStepSummary, index: number, de
 function buildNestedNode(child: NestedRunSummary, index: number, depth: number, ctx: BuildContext): AsyncStatusSnapshotNodeV1 {
 	const state = normalizeState(child.state);
 	const updatedAt = publicTime(child.lastUpdate) ?? publicTime(child.endedAt) ?? publicTime(child.lastActivityAt) ?? publicTime(child.startedAt);
+	const roles = publicAgentRoles(child.agents, ctx.caps.maxStringLength);
+	const derived = publicRunIdentity(child.steps, ctx.caps.maxStringLength);
+	const agentName = derived.agentName ?? firstPublicAgentName([child.agent, roles[0]], ctx.caps.maxStringLength);
+	const displayTitle = derived.displayTitle
+		?? firstPublicAgentName([child.agent], ctx.caps.maxStringLength)
+		?? firstPublicName([roles.length > 1 ? roles.join(", ") : undefined], ctx.caps.maxStringLength)
+		?? agentName;
 	const node: AsyncStatusSnapshotNodeV1 = {
 		id: publicText(child.id, `nested:${index}`, ctx.caps.maxStringLength),
 		kind: kindForMode(child.mode),
 		label: child.agent ? publicText(child.agent, "subagent", ctx.caps.maxStringLength) : labelForAgents(child.agents, child.mode ?? "subagent", ctx.caps.maxStringLength),
+		...(displayTitle ? { displayTitle } : {}),
+		...(agentName ? { agentName } : {}),
 		state,
 		...(publicTime(child.startedAt) !== undefined ? { startedAt: publicTime(child.startedAt) } : {}),
 		...(updatedAt !== undefined ? { updatedAt } : {}),
@@ -200,10 +227,18 @@ function buildNestedNode(child: NestedRunSummary, index: number, depth: number, 
 function buildRunNode(job: AsyncJobState, ctx: BuildContext): AsyncStatusSnapshotNodeV1 {
 	const state = normalizeState(job.status);
 	const updatedAt = publicTime(job.updatedAt) ?? publicTime(job.startedAt);
+	const roles = publicAgentRoles(job.agents, ctx.caps.maxStringLength);
+	const derived = publicRunIdentity(job.steps, ctx.caps.maxStringLength);
+	const agentName = derived.agentName ?? firstPublicAgentName(roles, ctx.caps.maxStringLength);
+	const displayTitle = derived.displayTitle
+		?? firstPublicName([roles.length > 1 ? roles.join(", ") : undefined], ctx.caps.maxStringLength)
+		?? agentName;
 	const node: AsyncStatusSnapshotNodeV1 = {
 		id: publicText(job.asyncId, "async", ctx.caps.maxStringLength),
 		kind: kindForMode(job.mode),
 		label: labelForAgents(job.agents, job.mode ?? "subagent", ctx.caps.maxStringLength),
+		...(displayTitle ? { displayTitle } : {}),
+		...(agentName ? { agentName } : {}),
 		state,
 		...(publicTime(job.startedAt) !== undefined ? { startedAt: publicTime(job.startedAt) } : {}),
 		...(updatedAt !== undefined ? { updatedAt } : {}),

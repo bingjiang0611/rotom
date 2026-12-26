@@ -81,6 +81,73 @@ export function sanitizeDisplayText(value: string): string {
 	return output.join("");
 }
 
+export const REDACTED_PROMPT_PLACEHOLDER = "[prompt redacted]";
+
+/** Upper bound for any public task, step or agent name. */
+export const PUBLIC_NAME_MAX_LENGTH = 160;
+
+const COMPOSITE_AGENT_PREFIX = /^(?:chain|parallel):/u;
+
+export function isRedactedPromptPlaceholder(value: string): boolean {
+	return value.trim() === REDACTED_PROMPT_PLACEHOLDER;
+}
+
+/**
+ * First candidate that is safe single-line display text and not a redacted
+ * prompt placeholder. A placeholder never replaces a real task or agent name.
+ */
+export function firstPublicName(candidates: readonly unknown[], maxLength: number = PUBLIC_NAME_MAX_LENGTH): string | undefined {
+	for (const candidate of candidates) {
+		if (typeof candidate !== "string") continue;
+		const normalized = sanitizeDisplayText(candidate.slice(0, maxLength * 4));
+		if (normalized && !isRedactedPromptPlaceholder(normalized)) return truncateDisplayText(normalized, maxLength);
+	}
+	return undefined;
+}
+
+/** First safe single-agent role; a composite `chain:` or `parallel:` label is not one role. */
+export function firstPublicAgentName(candidates: readonly unknown[], maxLength: number = PUBLIC_NAME_MAX_LENGTH): string | undefined {
+	return firstPublicName(candidates.map((candidate) => {
+		if (typeof candidate !== "string") return candidate;
+		const normalized = sanitizeDisplayText(candidate.slice(0, maxLength * 4));
+		return COMPOSITE_AGENT_PREFIX.test(normalized) ? undefined : candidate;
+	}), maxLength);
+}
+
+export interface PublicIdentityStep {
+	agent?: unknown;
+	label?: unknown;
+	phase?: unknown;
+	status?: unknown;
+}
+export interface PublicRunIdentity {
+	displayTitle?: string;
+	agentName?: string;
+}
+
+/**
+ * Public run identity from its steps: the active running step first, otherwise
+ * the first step. Explicit label/phase wins, then a multi-role list, then one
+ * proven agent role. Prompt text and redacted placeholders never qualify.
+ */
+export function publicRunIdentity(steps: readonly PublicIdentityStep[] | undefined, maxLength: number = PUBLIC_NAME_MAX_LENGTH): PublicRunIdentity {
+	const list = steps ?? [];
+	const active = list.find((step) => step.status === "running") ?? list[0];
+	const roles: string[] = [];
+	for (const step of list) {
+		const role = firstPublicAgentName([step.agent], maxLength);
+		if (role && !roles.includes(role)) roles.push(role);
+	}
+	const agentName = firstPublicAgentName([active?.agent, roles[0]], maxLength);
+	const displayTitle = firstPublicName([active?.label, active?.phase], maxLength)
+		?? firstPublicName([roles.length > 1 ? roles.join(", ") : undefined], maxLength)
+		?? agentName;
+	return {
+		...(displayTitle ? { displayTitle } : {}),
+		...(agentName ? { agentName } : {}),
+	};
+}
+
 export function truncateDisplayText(value: string, maxLength: number): string {
 	if (maxLength <= 0) return "";
 	if (value.length <= maxLength) return value;

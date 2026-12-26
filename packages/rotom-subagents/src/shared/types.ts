@@ -1025,6 +1025,12 @@ export interface Details {
 	runId?: string;
 	/** Host tool-call id retained when it differs from the internal run id. */
 	toolCallId?: string;
+	/** Primary agent role of the launched run, when known. Never prompt text. */
+	agent?: string;
+	/** All agent roles in launch order, when known. */
+	agents?: string[];
+	/** Independent public task title (explicit label, phase, or role). Never prompt text. */
+	displayTitle?: string;
 	/** Run-level context summary. "mixed" when children resolved to different modes. */
 	context?: "fresh" | "fork" | "mixed";
 	results: SingleResult[];
@@ -1207,6 +1213,7 @@ export interface NestedStepSummary {
 export interface NestedRunSummary extends NestedRunAddress {
 	asyncDir?: string;
 	pid?: number;
+	runnerProcessInstanceId?: string;
 	sessionId?: string;
 	sessionFile?: string;
 	intercomTarget?: string;
@@ -1264,6 +1271,8 @@ export interface NestedRouteInfo {
 
 export interface AsyncStartedEvent {
 	lifecycleArtifactVersion?: SubagentLifecycleArtifactVersion;
+	runnerProcessInstanceId?: string;
+	attemptId?: string;
 	id?: string;
 	asyncDir?: string;
 	/** Parent-resolved launch directory, used as a trusted artifact root while this session is live. */
@@ -1276,6 +1285,8 @@ export interface AsyncStartedEvent {
 	mode?: SubagentRunMode;
 	agent?: string;
 	agents?: string[];
+	/** Independent public task title (explicit label, phase, or role). Never prompt text. */
+	displayTitle?: string;
 	/** Truncated first child task retained for backwards compatibility. */
 	task?: string;
 	/** Workflow-level caller task, falling back to the first child task. */
@@ -1372,6 +1383,8 @@ export interface ExternalProcessStatus {
 
 export interface AsyncStatus {
 	ownedExecutionScope?: "owned-process-groups-v2";
+	/** Present only when the launching parent and runner share the same attempt identity. */
+	runnerProcessInstanceId?: string;
 	lifecycleArtifactVersion?: SubagentLifecycleArtifactVersion;
 	runId: string;
 	/** Parent Pi process/window that owns local completion delivery. */
@@ -1515,6 +1528,8 @@ export type AsyncJobStep = NonNullable<AsyncStatus["steps"]>[number] & {
 
 export interface AsyncJobState {
 	asyncId: string;
+	runnerProcessInstanceId?: string;
+	queuedAt?: number;
 	asyncDir: string;
 	/** Host tool-call id retained when it differs from the internal run id. */
 	toolCallId?: string;
@@ -1700,6 +1715,7 @@ export interface WaitSubscriptionRecord {
 	sessionId: string;
 	targetKind: "async" | "foreground";
 	runId: string;
+	runnerProcessInstanceId?: string;
 	requestedId: string;
 	createdAt: number;
 	expiresAt: number;
@@ -1763,7 +1779,7 @@ export interface SubagentState {
 	poller: NodeJS.Timeout | null;
 	completionSeen: Map<string, number>;
 	/** Terminal result payloads observed by the result watcher, keyed by run id and pruned by the completion TTL. */
-	completedResults?: Map<string, { seenAt: number; completion: WaitCompletion }>;
+	completedResults?: Map<string, { seenAt: number; completion: WaitCompletion; sessionId?: string; runnerProcessInstanceId?: string }>;
 	watcher: FSWatcher | null;
 	watcherRestartTimer: ReturnType<typeof setTimeout> | null;
 	resultFileCoalescer: {

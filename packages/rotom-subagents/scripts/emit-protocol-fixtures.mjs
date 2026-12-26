@@ -70,12 +70,23 @@ export async function buildProtocolFixtures() {
 		fs.mkdirSync(resultsRoot, {mode: 0o700});
 		const startedAt = 1_767_000_000_000;
 
-		writeStatus({writePrivateAtomicJson, asyncRoot, id: FIXTURE_RUN, session: FIXTURE_SESSION, state: 'running', pid: process.pid, startedAt: startedAt + 1});
+		const fixtureStartedAt = startedAt + 1;
+		writeStatus({
+			writePrivateAtomicJson, asyncRoot, id: FIXTURE_RUN, session: FIXTURE_SESSION, state: 'running', pid: process.pid, startedAt: fixtureStartedAt,
+			steps: [{
+				agent: 'worker', status: 'running', description: '[prompt redacted]', startedAt: fixtureStartedAt,
+				modelAttempts: [
+					{model: 'fixture/model-a', success: false, error: 'fixture provider overloaded', usage: {input: 10, output: 4, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 1}},
+					{model: 'fixture/model-b', success: true, usage: {input: 12, output: 6, cacheRead: 2, cacheWrite: 0, cost: 0.002, turns: 1}},
+				],
+			}],
+		});
 		writeStatus({
 			writePrivateAtomicJson, asyncRoot, id: FIXTURE_WORKFLOW, session: FIXTURE_SESSION, state: 'running', mode: 'workflow', pid: process.pid, startedAt: startedAt + 2,
 			steps: [
-				{agent: 'scout', status: 'running', workflowKey: 'wf-scout', startedAt: startedAt + 3},
-				{agent: 'builder', status: 'queued', workflowKey: 'wf-builder', startedAt: startedAt + 4},
+				{agent: 'scout', status: 'running', workflowKey: 'wf-scout', label: 'Recon', description: '[prompt redacted]', startedAt: startedAt + 3,
+					modelAttempts: [{model: 'fixture/model-a', success: true, usage: {input: 8, output: 3, cacheRead: 0, cacheWrite: 0, cost: 0.001, turns: 1}}]},
+				{agent: 'builder', status: 'queued', workflowKey: 'wf-builder', description: '[prompt redacted]', startedAt: startedAt + 4},
 			],
 		});
 		writeStatus({writePrivateAtomicJson, asyncRoot, id: FIXTURE_FINISHED, session: FIXTURE_SESSION, state: 'complete', startedAt: startedAt + 5});
@@ -155,6 +166,7 @@ export async function buildProtocolFixtures() {
 					version: 1,
 					capabilities: {
 						methods: ['ping', 'status', 'spawn', 'steer', 'interrupt', 'stop', 'resume', 'snapshot', 'inspect'],
+						stop: true, stopAttempt: {version: 1},
 						snapshot: {version: 1}, resultDelivery: {version: 1}, inspect: {version: 1},
 						events: {delivery: ledgerModule.SUBAGENT_RPC_DELIVERY_EVENT},
 					},

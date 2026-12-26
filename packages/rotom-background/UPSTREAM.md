@@ -10,6 +10,8 @@
 
 A `bash` command still running after 120 seconds, or after its own `timeout` if that is shorter, moves to the background instead of blocking the turn or being killed. The process keeps running; its output so far and from then on goes to a log. When it exits, Pi gets one message with the exit code and the last log lines and is woken if idle. Jobs started in the same turn are reported together, and a failure is reported at once. `job_start` starts a job directly, optionally waking Pi when an output line matches `wake_on`; `job_status` and `job_stop` inspect and stop jobs. In `-p` and `--mode json` Pi waits for running jobs (30 minutes by default) before exiting. Jobs end with the session: shutdown kills each job's process group.
 
+Tool results and finish messages also carry structured metadata for hosts. `job_start`, and a bash command moved to the background, return `details.id`, `details.log` and `details.job` with `{ id, state: "running" | "exited" | "failed" | "killed", exitCode?, elapsed }`. The `background-job` finish message carries the same `details.job` in its terminal state. `exitCode` is present only when the process produced a numeric exit code (a signal kill or failure omits it), and `elapsed` uses the job-row format (`12s`, `1m30s`, `1h20m`). Tool and message text are unchanged.
+
 ## Retained upstream behavior
 
 Everything except the changes below: Pi's own bash definition is wrapped per call with the same shell path and command prefix, a bash replaced by another extension is left alone (jobs then run through it), settings under `background` in Pi's `settings.json` (`jobs`, `exitWait`, `key`) keep their meaning, and `ctrl+b` still moves a running command to the background.

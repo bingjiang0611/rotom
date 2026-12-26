@@ -24,6 +24,8 @@ export interface CompletionArchiveEntry {
 export interface CompletionArchive {
 	version: 1;
 	runId: string;
+	runnerProcessInstanceId?: string;
+	sessionId?: string;
 	createdAt: number;
 	entries: CompletionArchiveEntry[];
 }
@@ -31,6 +33,7 @@ export interface CompletionArchive {
 export interface CompletionReplayRecord {
 	version: 1;
 	runId: string;
+	runnerProcessInstanceId?: string;
 	sessionId: string;
 	completedAt: number;
 	expiresAt: number;
@@ -112,7 +115,11 @@ export function writeCompletionArchive(resultsDir: string, runId: string, data: 
 			entries.push({ source: "result-tail", text: bounded.text, ...(bounded.truncated ? { truncated: true } : {}) });
 		}
 	}
-	const archive: CompletionArchive = { version: ARCHIVE_VERSION, runId, createdAt, entries };
+	const archive: CompletionArchive = {
+		version: ARCHIVE_VERSION, runId, createdAt, entries,
+		runnerProcessInstanceId: nonEmptyString(data.runnerProcessInstanceId),
+		sessionId: nonEmptyString(data.sessionId),
+	};
 	const archivePath = completionArchivePath(resultsDir, runId);
 	writePrivateAtomicJson(archivePath, archive);
 	return archivePath;
@@ -179,7 +186,10 @@ function parseArchive(value: unknown): CompletionArchive | undefined {
 			...(entry.truncated === true ? { truncated: true } : {}),
 		}];
 	});
-	return { version: ARCHIVE_VERSION, runId: archive.runId, createdAt: archive.createdAt, entries };
+	return {
+		version: ARCHIVE_VERSION, runId: archive.runId, createdAt: archive.createdAt, entries,
+		runnerProcessInstanceId: archive.runnerProcessInstanceId, sessionId: archive.sessionId,
+	};
 }
 
 /** Persist a terminal completion before its one-shot result file is removed. */
@@ -192,11 +202,12 @@ export function writeCompletionReplay(input: {
 	now: number;
 	ttlMs: number;
 }): CompletionReplayRecord {
-	const archivePath = writeCompletionArchive(input.resultsDir, input.runId, input.data, input.now);
+	const archivePath = writeCompletionArchive(input.resultsDir, input.runId, { ...input.data, sessionId: input.sessionId }, input.now);
 	const completion = { ...input.completion, archivePath };
 	const record: CompletionReplayRecord = {
 		version: REPLAY_VERSION,
 		runId: input.runId,
+		runnerProcessInstanceId: nonEmptyString(input.data.runnerProcessInstanceId),
 		sessionId: input.sessionId,
 		completedAt: input.now,
 		expiresAt: input.now + input.ttlMs,

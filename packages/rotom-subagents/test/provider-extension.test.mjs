@@ -88,58 +88,91 @@ test('provider paths must be absolute canonical files; standalone callers keep t
   process.env.ROTOM_SUBAGENT_QODER_EXTENSION = provider;
 });
 
-test('real child Pi loads the product Qoder provider with ambient extensions disabled, offline', {timeout: 60000}, () => {
+test('real child Pi loads the product Qoder provider with ambient extensions disabled, offline', {timeout: 60000}, async () => {
   const piRoot = path.join(repo, 'rotom/runtime/pi/node_modules/@earendil-works/pi-coding-agent');
   const manifest = JSON.parse(fs.readFileSync(path.join(piRoot, 'package.json')));
   const cli = path.join(piRoot, manifest.bin.pi);
   assert.ok(fs.statSync(cli).isFile());
   const machineId = randomUUID(), uid = 'fixture', org = '';
+  const fingerprint = createHmac('sha256', machineId).update(JSON.stringify(['rotom-qoder-browser-v1', uid, org])).digest('hex');
   fs.mkdirSync(process.env.PI_CODING_AGENT_DIR, {recursive: true});
   fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'auth.json'), JSON.stringify({qoder: {
     type: 'oauth', qoderAuthVersion: 1, access: 'fixture-access', refresh: 'fixture-refresh',
     expires: Date.now() + 3600000, refreshExpires: Date.now() + 86400000, machineId, uid, org,
-    fingerprint: createHmac('sha256', machineId).update(JSON.stringify(['rotom-qoder-browser-v1', uid, org])).digest('hex'),
+    fingerprint,
   }}), {mode: 0o600});
   const guard = path.join(root, 'no-network.mjs');
-  fs.writeFileSync(guard, "globalThis.fetch = () => { throw new Error('Network forbidden in provider launch regression'); };\n");
+  fs.writeFileSync(guard, "globalThis.fetch = () => { console.error('Network forbidden'); throw new Error('Network forbidden in provider launch regression'); };\n");
   const input = {...reviewer, baseArgs: ['--list-models', 'qoder'], task: '', deferTask: true, sessionEnabled: false, inheritProjectContext: false, inheritSkills: false};
   // Pi 1.5 shuts a managed child down during session_start when PI_SUBAGENT_CHILD=1
   // arrives without the fd 3 owner lifeline; a real launch always hands one over.
   const run = (built, input, env = {}) => {
     try {
-      return spawnSync(process.execPath, ['--import', guard, cli, ...built.args], {
+      const result = spawnSync(process.execPath, ['--import', guard, cli, ...built.args], {
         cwd: root, encoding: 'utf8', timeout: 30000, input,
         ...(env[OWNER_LIFELINE_ENV] ? {stdio: ['pipe', 'pipe', 'pipe', 'pipe']} : {}),
-        env: {PATH: process.env.PATH, HOME: root, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR, ...built.env, ...env},
+        env: {PATH: process.env.PATH, HOME: root, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR, ...built.env, ...env, PI_OFFLINE: '1'},
       });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stderr, /Network forbidden|Failed to load extension/);
+      return result;
     } finally { fs.rmSync(built.tempDir, {recursive: true, force: true}); }
   };
+  const expectEmpty = built => {
+    const {stdout} = run(built);
+    assert.match(stdout, /^No models available\b/);
+    assert.doesNotMatch(stdout, /^qoder\s+\S+/m);
+  };
+
+  const {FileModelsStore} = await import(path.join(piRoot, 'dist/core/models-store.js'));
+  const {parseCatalog} = await import('../../../rotom/extensions/qoder/catalog.mjs');
+  const {catalogModel} = await import('../../../rotom/extensions/qoder/model-catalog.mjs');
+  const store = new FileModelsStore(path.join(process.env.PI_CODING_AGENT_DIR, 'models-store.json'));
+  const supported = ['dfmodel', 'gmodel_latest', 'kmodel_latest', 'ultimate'];
+  // Include obsolete and unreviewed entries in the on-disk metadata. The child
+  // must revalidate the catalog for this account before showing any model.
+  const saveCatalog = (scope, disabled) => {
+    const metadata = {version: 1, assistant: [...supported, 'lite', 'performance', 'future-model'].map(key => ({
+      key, display_name: key, source: 'system', enable: key !== disabled, format: 'openai', is_reasoning: true,
+      thinking_config: {enabled: {efforts: {medium: {is_default: true}, high: {}}}},
+    }))};
+    const models = parseCatalog(metadata).filter(entry => entry.enabled).map(entry => catalogModel(entry));
+    return store.write('qoder', {scope, checkedAt: Date.now(), models, metadata});
+  };
+  // Even a matching account catalog cannot provide Qoder without the extension.
+  await saveCatalog(fingerprint);
   delete process.env.ROTOM_SUBAGENT_QODER_EXTENSION;
-  const before = run(buildPiArgs(input));
-  assert.ifError(before.error);
-  assert.doesNotMatch(before.stdout, /qoder\s+lite/);
+  expectEmpty(buildPiArgs(input));
   process.env.ROTOM_SUBAGENT_QODER_EXTENSION = provider;
+  await store.delete('qoder');
   const built = buildPiArgs(input);
   assert.ok(built.args.includes('--no-extensions'));
   assert.equal(built.args[built.args.indexOf('--model') + 1], 'qoder/ultimate:high');
   assert.equal(built.args[built.args.indexOf('--tools') + 1], reviewer.tools.join(','));
-  const result = run(built);
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /qoder\s+lite/);
-  assert.match(result.stdout, /qoder\s+performance/);
-  assert.doesNotMatch(result.stderr, /Network forbidden|Failed to load extension/);
-  // Resolve the screenshot's exact model without sending any inference request.
-  const rpc = run(
-    buildPiArgs({...input, baseArgs: ['--mode', 'rpc']}),
-    '{"id":"probe","type":"get_state"}\n',
-    {[OWNER_LIFELINE_ENV]: '3'},
-  );
-  assert.ifError(rpc.error);
-  assert.equal(rpc.status, 0, rpc.stderr);
-  const state = rpc.stdout.trim().split('\n').map(line => JSON.parse(line)).find(event => event.id === 'probe');
-  assert.equal(state.success, true);
-  assert.equal(state.data.model.provider, 'qoder');
-  assert.equal(state.data.model.id, 'ultimate');
-  assert.equal(state.data.thinkingLevel, 'high');
+  expectEmpty(built);
+  await saveCatalog('a'.repeat(64));
+  expectEmpty(buildPiArgs(input));
+
+  // RPC waits for session_start to finish restoring the account catalog.
+  // --list-models can read before the extension's asynchronous refresh settles.
+  for (const disabled of ['dfmodel', undefined]) {
+    await saveCatalog(fingerprint, disabled);
+    const rpc = run(
+      buildPiArgs({...input, baseArgs: ['--mode', 'rpc']}),
+      '{"id":"list","type":"get_available_models"}\n{"id":"probe","type":"get_state"}\n',
+      {[OWNER_LIFELINE_ENV]: '3'},
+    );
+    const events = rpc.stdout.trim().split('\n').map(line => JSON.parse(line));
+    const list = events.find(event => event.id === 'list');
+    assert.equal(list?.success, true);
+    const listed = list.data.models.filter(model => model.provider === 'qoder').map(model => model.id).sort();
+    assert.deepEqual(listed, supported.filter(id => id !== disabled));
+    // The explicit high effort must survive even though the catalog defaults to medium.
+    const state = events.find(event => event.id === 'probe');
+    assert.equal(state?.success, true);
+    assert.equal(state.data.model.provider, 'qoder');
+    assert.equal(state.data.model.id, 'ultimate');
+    assert.equal(state.data.thinkingLevel, 'high');
+  }
 });

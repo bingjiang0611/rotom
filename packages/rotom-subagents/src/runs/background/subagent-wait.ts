@@ -66,6 +66,7 @@ import {
 import { formatDuration, shortenPath } from "../../shared/formatters.ts";
 import { formatTimeLimitFact } from "../shared/time-budget.ts";
 import { collectWaitCompletions } from "./wait-completions.ts";
+import type { ArmWaitSubscriptionInput } from "./wait-subscriptions.ts";
 import { formatResumeFirstFailedRunsNote } from "./resume-guidance.ts";
 import { assertExecutionStore } from "../../shared/execution-store.ts";
 import { readStatus } from "../../shared/utils.ts";
@@ -123,7 +124,7 @@ export interface SubagentWaitDeps {
 	/** Internal auto-drain mode surfaces failed terminal subagent runs as errors. */
 	failOnFailedRuns?: boolean;
 	/** Arm a durable exact-target wait subscription in a long-lived interactive runtime. */
-	subscribe?: (input: { targetKind: "async" | "foreground"; runId: string; requestedId: string; timeoutMs: number }) => { token: string; expiresAt: number };
+	subscribe?: (input: ArmWaitSubscriptionInput) => { token: string; expiresAt: number };
 	/** Injectable provider protocol surfaces for deterministic tests. */
 	backgroundWork?: {
 		snapshot(sessionId: string, nowMs: number): BackgroundWorkSnapshot;
@@ -337,6 +338,7 @@ export function activeRunsForSession(params: SubagentWaitParams, deps: SubagentW
 			}
 			runs.push(summarizeAsyncStatus(job.asyncDir, {
 				runId: job.asyncId, sessionId: job.sessionId, mode: job.mode ?? "single",
+				runnerProcessInstanceId: job.runnerProcessInstanceId,
 				state: "queued", startedAt: job.startedAt ?? (deps.now?.() ?? Date.now()),
 				...(job.pid !== undefined ? { pid: job.pid } : {}),
 				...(job.cwd ? { cwd: job.cwd } : {}),
@@ -344,6 +346,12 @@ export function activeRunsForSession(params: SubagentWaitParams, deps: SubagentW
 				...(job.timeoutMs !== undefined ? { timeoutMs: job.timeoutMs } : {}),
 				...(job.deadlineAt !== undefined ? { deadlineAt: job.deadlineAt } : {}),
 			}));
+		}
+	}
+	for (const run of runs) {
+		const job = deps.state.asyncJobs.get(run.id);
+		if (job && job.sessionId === run.sessionId && job.runnerProcessInstanceId !== run.runnerProcessInstanceId) {
+			throw new Error("Wait target has conflicting runners; completion remains unconfirmed.");
 		}
 	}
 	const scoped = EXECUTION_STORE.scope ? runs.filter((run) => scopedClosurePending(run, deps)) : runs;
@@ -645,7 +653,10 @@ export async function waitForSubagents(
 				return result("Non-blocking wait subscriptions require a long-lived interactive subagent runtime; this runtime can only use blocking subagent_wait calls.", true);
 			}
 			try {
-				const registration = deps.subscribe({ targetKind: selected.kind, runId: selected.id, requestedId: params.id, timeoutMs });
+				const registration = deps.subscribe({
+					targetKind: selected.kind, runId: selected.id, requestedId: params.id, timeoutMs,
+					...(selected.kind === "async" ? { runnerProcessInstanceId: selected.run.runnerProcessInstanceId } : {}),
+				});
 				return result(`Armed wait subscription ${registration.token} for exact ${selected.kind} run ${selected.id}. Returning immediately; this session will be woken on completion, failure, attention, reconciliation failure, or timeout. Inspect armed subscriptions with subagent({ action: "status" }).`);
 			} catch (error) {
 				return result(error instanceof Error ? error.message : String(error), true);
@@ -664,7 +675,9 @@ export async function waitForSubagents(
 			: "No active async runs or registered provider work in this session. Nothing to wait for.");
 	}
 	const waitParams = params.id ? { ...params, id: active[0]!.id } : params;
-	const initialAsyncIds = new Set(active.map((run) => run.id));
+	const initialRunners = new Map(active.map((run) => [run.id, run.runnerProcessInstanceId]));
+	const initialAsyncIds = new Set(initialRunners.keys());
+	const targetChanged = (run: AsyncRunSummary) => initialRunners.has(run.id) && initialRunners.get(run.id) !== run.runnerProcessInstanceId;
 	const initialProviderIds = new Set(providerActive.map(backgroundWorkIdentity));
 	const initialProviderNames = new Set(providerActive.map((item) => item.provider));
 	const initialCount = initialAsyncIds.size + initialProviderIds.size;
@@ -688,6 +701,7 @@ export async function waitForSubagents(
 		if (deps.state.currentSessionId !== ownerSessionId) {
 			return result("Wait stopped because the active session changed; originating work and completion remain unconfirmed. Do not retry or launch a replacement.", true);
 		}
+		if (active.some(targetChanged)) return result("Wait target changed; completion remains unconfirmed.", true);
 		if (terminalMode && active.some((run) => initialAsyncIds.has(run.id) && run.error)) {
 			return result("An active run has unresolved control/error state; execution and completion remain unconfirmed. Inspect status; do not retry or launch a replacement.", true);
 		}
@@ -746,7 +760,7 @@ export async function waitForSubagents(
 	}
 	try {
 		const allNow = runsForIds(initialAsyncIds, deps);
-		if ([...initialAsyncIds].some((id) => !allNow.some((run) => run.id === id))) {
+		if (allNow.some(targetChanged) || [...initialAsyncIds].some((id) => !allNow.some((run) => run.id === id))) {
 			return result("An initially tracked run disappeared without an authoritative terminal record; completion remains unconfirmed. Do not retry or launch a replacement.", true);
 		}
 		if (terminalMode && allNow.some((run) => run.state === "paused")) {

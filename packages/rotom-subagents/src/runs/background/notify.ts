@@ -17,12 +17,25 @@ import {
 	resolveCompletionBatchConfig,
 } from "./completion-batcher.ts";
 import { SUBAGENT_ASYNC_COMPLETE_EVENT, SUBAGENT_FOREGROUND_COMPLETE_EVENT, TEMP_ROOT_DIR, type ParallelHandoffReference, type ScheduleOrigin, type SubagentState } from "../../shared/types.ts";
+import { firstPublicAgentName, firstPublicName, PUBLIC_NAME_MAX_LENGTH } from "../../shared/display-text.ts";
 import { isUnexplainedProcessSignal } from "../shared/process-signal.ts";
+
+const MAX_NOTIFY_TITLE_LENGTH = PUBLIC_NAME_MAX_LENGTH;
 
 export interface SubagentNotifyDetails {
 	agent: string;
 	status: "completed" | "failed" | "paused" | "stopped";
 	source?: "async" | "foreground";
+	/** Canonical run id for host-side task matching. */
+	runId?: string;
+	/** Child-scoped id when the producer distinguishes it from the canonical run id. */
+	childId?: string;
+	/** Attempt identity when the producer proved it from durable run evidence. */
+	attemptId?: string;
+	/** Independent safe public title; never prompt text. */
+	displayTitle?: string;
+	/** Proven primary agent role; a composite chain/parallel label is not one role. */
+	agentName?: string;
 	taskInfo?: string;
 	resultPreview: string;
 	durationMs?: number;
@@ -33,9 +46,32 @@ export interface SubagentNotifyDetails {
 	scheduleOrigin?: ScheduleOrigin;
 }
 
+/** Correlation-only reference for one item of a grouped completion notification. */
+export interface SubagentNotifyItemRef {
+	agent: string;
+	status: SubagentNotifyDetails["status"];
+	runId?: string;
+	childId?: string;
+	attemptId?: string;
+	displayTitle?: string;
+	agentName?: string;
+	source?: "async" | "foreground";
+}
+
+export interface SubagentNotifyGroupDetails {
+	items: SubagentNotifyItemRef[];
+}
+
 export interface CompletionNotification {
 	[key: string]: unknown;
 	id?: string | null;
+	/** Canonical run id when the producer can distinguish it from a child-scoped id. */
+	runId?: string;
+	/** Attempt identity from durable run evidence. */
+	attemptId?: string;
+	displayTitle?: string;
+	label?: string;
+	agentName?: string;
 	source?: "async" | "foreground";
 	agent?: string | null;
 	success?: boolean;
@@ -48,6 +84,9 @@ export interface CompletionNotification {
 	stopped?: boolean;
 	turnBudgetExceeded?: boolean;
 	results?: Array<{
+		agent?: string;
+		label?: string;
+		displayTitle?: string;
 		status?: string;
 		success?: boolean;
 		exitCode?: number | null;
@@ -197,12 +236,29 @@ function sendCompletion(pi: Pick<ExtensionAPI, "sendMessage">, items: PendingCom
 	const details = items.map((item) => item.details);
 	const content = details.length === 1 ? formatSingleCompletion(details[0]!) : formatGroupedCompletion(details);
 	const display = details.some((detail) => detail.source === "foreground" || detail.status !== "completed" || detail.scheduleOrigin !== undefined);
+	// Structured correlation only: grouped items carry no result text; the message
+	// body already holds the bounded preview.
+	const messageDetails: SubagentNotifyDetails | SubagentNotifyGroupDetails = details.length === 1
+		? details[0]!
+		: {
+			items: details.map((detail) => ({
+				agent: detail.agent,
+				status: detail.status,
+				...(detail.runId ? { runId: detail.runId } : {}),
+				...(detail.childId ? { childId: detail.childId } : {}),
+				...(detail.attemptId ? { attemptId: detail.attemptId } : {}),
+				...(detail.displayTitle ? { displayTitle: detail.displayTitle } : {}),
+				...(detail.agentName ? { agentName: detail.agentName } : {}),
+				...(detail.source ? { source: detail.source } : {}),
+			})),
+		};
 	try {
 		pi.sendMessage(
 			{
 				customType: "subagent-notify",
 				content,
 				display,
+				details: messageDetails,
 			},
 			{ triggerTurn: items.some((item) => item.triggerTurn) },
 		);
@@ -299,8 +355,21 @@ export function boundCompletionPreview(text: string, runId: string, options: Com
 export function buildCompletionDetails(result: CompletionNotification, previewOptions: CompletionPreviewOptions = {}): SubagentNotifyDetails {
 	const agent = result.agent ?? "unknown";
 	const rawSummary = typeof result.summary === "string" ? result.summary : "";
-	const runId = typeof result.id === "string" && result.id ? result.id : typeof result.runId === "string" ? result.runId : agent;
-	const summary = boundCompletionPreview(rawSummary, runId, previewOptions);
+	const notificationId = typeof result.id === "string" && result.id ? result.id : undefined;
+	const notificationRunId = typeof result.runId === "string" && result.runId ? result.runId : notificationId;
+	const childId = notificationId && notificationId !== notificationRunId ? notificationId : undefined;
+	const runId = notificationRunId ?? agent;
+	const previewId = childId ?? runId;
+	const attemptId = typeof result.attemptId === "string" && result.attemptId ? result.attemptId : undefined;
+	const results = Array.isArray(result.results) ? result.results : [];
+	const firstResult = results[0];
+	const agentName = firstPublicAgentName([result.agentName, firstResult?.agent, result.agent], MAX_NOTIFY_TITLE_LENGTH);
+	const displayTitle = firstPublicName([result.displayTitle], MAX_NOTIFY_TITLE_LENGTH)
+		?? firstPublicAgentName([result.label], MAX_NOTIFY_TITLE_LENGTH)
+		?? firstPublicName([firstResult?.displayTitle], MAX_NOTIFY_TITLE_LENGTH)
+		?? firstPublicAgentName([firstResult?.label], MAX_NOTIFY_TITLE_LENGTH)
+		?? agentName;
+	const summary = boundCompletionPreview(rawSummary, previewId, previewOptions);
 	const stopped = result.stopped === true
 		|| result.state === "stopped"
 		|| (result.success !== true && result.exitCode !== 0 && isUnexplainedProcessSignal(result))
@@ -337,6 +406,11 @@ export function buildCompletionDetails(result: CompletionNotification, previewOp
 	return {
 		agent,
 		status,
+		...(notificationRunId ? { runId: notificationRunId } : {}),
+		...(childId ? { childId } : {}),
+		...(attemptId ? { attemptId } : {}),
+		...(displayTitle ? { displayTitle } : {}),
+		...(agentName ? { agentName } : {}),
 		...(scheduleOrigin ? { scheduleOrigin } : {}),
 		...(result.source ? { source: result.source } : {}),
 		...(taskInfo ? { taskInfo } : {}),

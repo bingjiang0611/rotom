@@ -26,7 +26,7 @@ if (mode === 'types') {
  args = [path.join(fixtures, 'fixtures/typecheck-owned-candidate.mjs'), source, packageRoot];
 } else {
  let files;
- if (mode === 'unit') files = ['source.test.mjs','execution-store.test.mjs','wait.test.mjs','provider-extension.test.mjs','browser-extension.test.mjs','status.test.mjs','retired-runtime.test.mjs','runner-drain.test.mjs','notify.test.mjs','session-liveness.test.mjs','task-snapshot.test.mjs','task-rpc.test.mjs','lifecycle-replay.test.mjs','protocol-fixtures.test.mjs'].map(n => path.join(packageRoot, 'test', n));
+ if (mode === 'unit') files = ['source.test.mjs','execution-store.test.mjs','wait.test.mjs','provider-extension.test.mjs','browser-extension.test.mjs','status.test.mjs','retired-runtime.test.mjs','runner-drain.test.mjs','notify.test.mjs','session-liveness.test.mjs','async-status-snapshot.test.mjs','workflow-result.test.mjs','task-snapshot.test.mjs','task-rpc.test.mjs','lifecycle-replay.test.mjs','protocol-fixtures.test.mjs'].map(n => path.join(packageRoot, 'test', n));
  if (mode === 'sdk') files = [path.join(packageRoot, 'test/sdk.test.mjs')];
  if (mode === 'compat') {
   const source = snapshot(work);
