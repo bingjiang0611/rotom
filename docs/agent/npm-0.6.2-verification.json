@@ -1,0 +1,85 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "piVersion": "1.12.0-rotom.1",
+  "sourceCommit": "de9ed4e29b4062d27263740a0d9fba0de1a79dc5",
+  "version": "0.6.2",
+  "sha256": "81effcd91581805bd53513a44c0e207863c448f5f0ec69d46d3dd526c8a2fa0f",
+  "shasum": "841abbc1b1d6bacba07c9507c86b88c1bbb7a1de",
+  "integrity": "sha512-AAzBwMJVyn44kIjiXzyLl+RSZnsQZ7sjnIXCR07IOhs2qkiwvTDI3L1DYXRL5ZNb6xwQ00W1xraBNd8pn37s+w==",
+  "tag": "latest",
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.6.2.tgz",
+  "compressedBytes": 37705487,
+  "unpackedBytes": 163095051,
+  "fileCount": 20348,
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-27T10:26:56.006Z",
+  "publishedAt": "2026-12-27T10:24:40.038Z",
+  "publishMethod": "manual handoff, before automated publishing",
+  "checks": {
+    "environment": "macOS arm64, Node 24.18.0, npm 12.2.0, Python 3.14.6, isolated HOME and no global Pi",
+    "treePrivacyAudit": "PASS in pack:release",
+    "historyPrivacyAudit": {
+      "scope": "public single-branch clone at sourceCommit",
+      "commits": 886,
+      "objects": 27388,
+      "findings": 0,
+      "note": "Initial single-pass audit exceeded the cumulative budget. Rechecked in two disjoint partitions with the original limits and exact reviewed-archive ledger."
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 20349,
+      "bytesChecked": 200800538,
+      "findings": 0
+    },
+    "checkPi": "PASS",
+    "distributionPassed": 39,
+    "fresh": {
+      "files": 20348,
+      "missing": 0,
+      "extra": 0,
+      "different": 0,
+      "dirty": false,
+      "commit": "de9ed4e29b4062d27263740a0d9fba0de1a79dc5"
+    },
+    "upgradeFrom": "0.6.1 (verified against registry)",
+    "upgrade": {
+      "files": 20348,
+      "missing": 0,
+      "extra": 0,
+      "different": 0,
+      "dirty": false,
+      "commit": "de9ed4e29b4062d27263740a0d9fba0de1a79dc5"
+    },
+    "uninstall": "PASS",
+    "installedSmoke": {
+      "defaultTools": 15,
+      "fullTools": 34,
+      "lifecycleErrors": 0
+    },
+    "checkPersonal": {
+      "corePassed": 817,
+      "goalPassed": 121,
+      "backgroundPassed": 11,
+      "providers": {
+        "qoderPassed": 324,
+        "piAiPassed": 136,
+        "offlineSmokesPassed": 7
+      },
+      "runtimeContractGate": "PASS"
+    },
+    "environmentCorrections": [
+      "The initial tree check used Python 3.9 and flagged two upstream proxy syntax examples. Reproduced the parser difference and used Python 3.14 for the successful build.",
+      "The original maintenance smoke lacked typebox. Restored maintenance files from sourceCommit beside the installed bytes, then checked both tool surfaces and all package files.",
+      "Provided Pillow to the isolated Python environment for the three offline vision probes."
+    ],
+    "supplemental": "The legacy catalog-refresh-smoke fixture still expects the removed auto route and older failure semantics. A separate offline probe using gmodel_latest, contract anchors and same-account stale reuse passed 10 checks. The original fixture remains outdated."
+  },
+  "notVerified": [
+    "live model traffic",
+    "Linux runtime",
+    "machine upgrades",
+    "OIDC publish"
+  ]
+}
