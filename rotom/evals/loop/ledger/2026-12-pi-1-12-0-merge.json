@@ -1,0 +1,15 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-27-pi-1-12-0-merge",
+		"date": "2026-12-27",
+		"title": "Merge Pi 1.12.0 and align Action Fusion with native path resolution",
+		"hypothesis": "Counting setup after spawn should make shell timeout messages accurate. Reserving all possible edit targets and checking the actual written path should keep fused commands safe when an edit falls back to another spelling.",
+		"change": "mechanism",
+		"measurement": "Offline Pi build and regression suites, including both issue 11613 cases, native path lookups, Codemode, compaction and SoL-Pi Action Fusion. No live model requests.",
+		"result": "The fork uses semver 7.8.6 and starts the shell clock on return from spawn. A fused edit reports its chosen path before writing. Rotom retains its edit preview, error details and batch reads.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/pi-1.12-migration.md"
+	}
+]

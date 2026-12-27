@@ -1,6 +1,6 @@
 export const VERIFIED_PI_PACKAGE = "@earendil-works/pi-coding-agent";
-export const DISTRIBUTION_PI_VERSION = "1.10.0-rotom.1";
-export const DISTRIBUTION_PI_BUILD_SHA256 = "c7341c1dd94f71c1b69d42cb691fba549995e35d4542fb33ad734a9bac855127";
+export const DISTRIBUTION_PI_VERSION = "1.12.0-rotom.1";
+export const DISTRIBUTION_PI_BUILD_SHA256 = "a31bf59b475cf157266137fd1f1a6bf1b51077272adbf5168221d0228d1726b2";
 export const MINIMUM_NODE_VERSION = "24.0.0";
 
 export const VERIFIED_THIRD_PARTY_PACKAGES = {
@@ -10,7 +10,7 @@ export const VERIFIED_THIRD_PARTY_PACKAGES = {
 	"@narumitw/pi-goal": { version: "0.54.4-rotom.14", integrity: "sha512-OKNye6z2ZUlwq9gxC4X6nm4jmAvEl/vkqC4GEFqmtyGqKHHkdjKUU58539+mWhejr+zcld3ueUrWWJk9LAsEsA==", archive: "vendor/narumitw-pi-goal-0.54.4-rotom.14.tgz" },
 	"pi-context-view": { version: "0.8.3", integrity: "sha512-gkeblBXXwz0uxhCSWa4RrMU64E3TYHr8vSyM10wcIkOAKaL8zoO6ob4bE9s+KjFfNVZ7WcPClSDnOOo2BjyhUw==" },
 	"pi-background": { version: "0.4.8-rotom.5", integrity: "sha512-1FjLvFK0WTd5r9aZ/xQCjQUhO2p9Kj5zXn6HK1EXNgvikBBPW/DI+EYIOMjq+YB6s9RQqml5M45xzEBs2Ioz4w==", archive: "vendor/pi-background-0.4.8-rotom.5.tgz" },
-	"sol-pi": { version: "0.1.1-rotom.9", integrity: "sha512-PyJ0zYkExm4B0HuMFUFw9E2mQdDwBopX/1uk689Yk+R5yKqzqy162ROBcV5l4KWIZ79xsKXphQ9L52YVtmSJ3Q==", archive: "vendor/sol-pi-0.1.1-rotom.9.tgz" },
+	"sol-pi": { version: "0.1.1-rotom.10", integrity: "sha512-DBpS91vEipfDdr2J+7Y5L1J82JMfNsJTMPUvnb7P23ZV4Ojz7SOhzPct8rwApwMogDSvL4tpLdbWx+1q0l+NSA==", archive: "vendor/sol-pi-0.1.1-rotom.10.tgz" },
 };
 
 export const RESOURCE_DESCRIPTORS_V1 = [

@@ -115,9 +115,9 @@ export async function executeMutationThenRun<TDetails>(
 
 interface FusedMutationOptions<TDetails> {
 	toolCallId: string;
-	absolutePath: string;
+	absolutePath: string | readonly string[];
 	thenRun: ThenRunInput | undefined;
-	mutate: () => Promise<AgentToolResult<TDetails>>;
+	mutate: (onResolvedPath: (path: string) => void) => Promise<AgentToolResult<TDetails>>;
 	bashOptions: BashToolOptions | undefined;
 	signal: AbortSignal | undefined;
 	ctx: ToolExecuteContext;
@@ -148,8 +148,10 @@ export async function runFusedMutation<TDetails>({
 }: FusedMutationOptions<TDetails>): Promise<{ result: AgentToolResult<TDetails>; status: ThenRunStatus }> {
 	return withFusedFileQueue(absolutePath, async () => {
 		let mutationResult: AgentToolResult<TDetails>;
+		// A multi-spelling edit must identify which candidate Pi actually wrote.
+		let target = typeof absolutePath === "string" ? absolutePath : absolutePath.length === 1 ? absolutePath[0] : undefined;
 		try {
-			mutationResult = await mutate();
+			mutationResult = await mutate((path) => { target = path; });
 		} catch (error) {
 			if (thenRun !== undefined) {
 				throw thenRunSkippedError(error);
@@ -168,7 +170,8 @@ export async function runFusedMutation<TDetails>({
 		}
 
 		try {
-			await assertUnchangedBeforeCommand(absolutePath);
+			if (!target) throw new Error(`${THEN_RUN_SKIPPED} No mutation target; the command was not run.`);
+			await assertUnchangedBeforeCommand(target);
 		} catch (error) {
 			return { result: appendFollowup(mutationResult, errorText(error), "skipped"), status: "skipped" };
 		}

@@ -3,7 +3,7 @@
 ## 当前合同
 
 - 源码：`packages/rotom-pi/`，上游 revision 和导入差异见 `FORK.json`，维护流程见 `ROTOM-FORK.md`。不复制上游 Git 历史或维护者安装；录制会话 fixture 已替换/省略。
-- runtime：`rotom/runtime/pi/`，八包版本 `1.10.0-rotom.1`，来源摘要与各归档 integrity 见 `fork-build.json`，由 product config 锚定。保留上游包名、普通聊天/图片 API、配置/会话格式与 MIT 许可证；上游分类器、虚拟模型路由与内置 MCP 均保留。
+- runtime：`rotom/runtime/pi/`，八包版本 `1.12.0-rotom.1`，来源摘要与各归档 integrity 见 `fork-build.json`，由 product config 锚定。保留上游包名、普通聊天/图片 API、配置/会话格式与 MIT 许可证；上游分类器、虚拟模型路由与内置 MCP 均保留。
 - 构建：`cd rotom && npm run build:pi`，从 Git 可见源码清单复制到隔离 staging，按 lock 新安装并 offline build；不复制 ignored state、node_modules 或旁边的 Pi checkout。fork 内部包从本地归档安装，其他依赖锁定公共 registry。
 - 打包：`npm run check:pi && npm run test:distribution`，再 `npm run pack:release -- /absolute/output-directory`。源码/构建器漂移需重建；构建期验证 archive/lock/source/version，启动期验证元数据、installed package identity、capability 和 canonical 路径，不回退官方/全局/旁路 Pi。vendor tgz 仅用于隔离 npm ci，不进入发行包。启动检查不是 installed 文件完整性验证；本地文件修改不能靠 package identity 检出。`rotom update` 以 registry SRI 验证整个下载产物（包含 installed 文件），不重新安装嵌套 lock。
 - 安装：用 `scripts/install-release.sh` 安装新版本目录并只切换命令链接。升级走新的 rotom 发行包；不要用 Pi 自更新命令替换内置 fork。`ROTOM_PI` 仍为显式维护覆盖。
@@ -16,6 +16,10 @@
 会话只在正式阈值处提交。扩展的 `session_before_compact` 仍可拦截或替换摘要。注册该钩子的扩展必须同时注册同步的 `session_compaction_precompute`，确认允许提前发送摘要请求并返回 `true`。否则该会话保留按需压缩。检查可用 `event.sessionManager.getBranch()` 读取当前分支，不能改动会话。扩展可以保存 `event.isBackgroundRequest` 函数，在请求回调中判断是否属于预生成。带显式 token 预算的活跃 Goal、预算耗尽时的收尾和虚拟路由模型保留按需压缩。
 
 预生成沿用原切点，复用前检查分支、上下文编辑、模型、设置和压后空间。切换分支、重载、停止、手动压缩或溢出恢复都会使候选失效。后台摘要各请求的已报告用量由 `usage` 条目单独记录，`kind` 为 `compaction_precompute`。已采用的摘要标有 `compaction.details.precomputed`，其 `compaction.usage` 留空以免重复计费。用量记录本身不会进入模型上下文。
+
+## Pi 1.12.0 对齐
+
+从 1.10.0 合入 1.11.0 和 1.12.0。Bash 从进程创建返回时计时，文件名保留开头的 `@` 和 Unicode 空格。路径回退与 SoL-Pi 的衔接、依赖和验证见 [Pi 1.12.0 对齐](pi-1.12-migration.md)。
 
 ## Pi 1.10.0 对齐
 

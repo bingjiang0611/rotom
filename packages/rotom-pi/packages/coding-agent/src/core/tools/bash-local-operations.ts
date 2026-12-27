@@ -4,6 +4,7 @@ import { constants as osConstants } from "node:os";
 import { spawn } from "child_process";
 import { waitForChildProcess } from "../../utils/child-process.ts";
 import {
+	cacheShellConfig,
 	getShellConfig,
 	getShellEnv,
 	killProcessTree,
@@ -110,6 +111,8 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 					windowsHide: true,
 				},
 			);
+			// The shell is running as soon as spawn returns, including during setup and onSpawn.
+			const startedAt = performance.now();
 			if (commandFromStdin) {
 				child.stdin?.on("error", () => {});
 				child.stdin?.end(command);
@@ -118,7 +121,6 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 				trackDetachedChildPid(child.pid);
 				onSpawn?.(child.pid);
 			}
-			const startedAt = performance.now();
 			let shellExitedAfterMs: number | undefined;
 			child.once("exit", () => {
 				shellExitedAfterMs = performance.now() - startedAt;
@@ -139,7 +141,7 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 						// Also when the shell already exited: on Unix the group kill still reaches background
 						// processes holding the pipes. Windows cannot find them once the shell pid is gone.
 						if (child.pid) killProcessTree(child.pid);
-					}, timeoutMs);
+					}, timeoutMs - (performance.now() - startedAt));
 				}
 				// Stream stdout and stderr.
 				child.stdout?.on("data", onData);
@@ -184,5 +186,5 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
  * standard local shell behavior while wrapping or rewriting commands.
  */
 export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
-	return createLocalShellOperations("bash", () => getShellConfig(options?.shellPath));
+	return createLocalShellOperations("bash", cacheShellConfig(() => getShellConfig(options?.shellPath)));
 }

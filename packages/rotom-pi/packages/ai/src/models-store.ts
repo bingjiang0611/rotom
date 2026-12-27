@@ -16,6 +16,11 @@ export interface ModelsStoreEntry {
 	scope?: string;
 	/** Provider-owned JSON metadata needed to restore the catalog; credentials must never be stored here. */
 	metadata?: unknown;
+	/**
+	 * Where the provider fetched the catalog from, for a provider whose source can change between runs (Radius: its
+	 * gateway's origin). Stored verbatim; the provider ignores a catalog of another source.
+	 */
+	source?: string;
 }
 
 export interface ModelsStoreOperationOptions {

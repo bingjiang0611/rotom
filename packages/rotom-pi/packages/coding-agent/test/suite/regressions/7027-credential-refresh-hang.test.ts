@@ -142,6 +142,14 @@ describe("post-login model discovery", () => {
 		const availableModels = vi
 			.spyOn(session.modelRuntime, "getAvailableSnapshot")
 			.mockReturnValue(cachedIds.map((id) => ({ ...model, provider: providerId, id })));
+		if (providerId === "test-gateway") {
+			session.modelRuntime.registerNativeProvider({
+				...session.modelRuntime.getProvider(model.provider)!,
+				id: providerId,
+				getDefaultModelId: () => undefined,
+				refreshModels: async () => {},
+			});
+		}
 		let finishRefresh = () => {};
 		vi.spyOn(session.modelRuntime, "refresh").mockImplementation(
 			(options) =>
@@ -173,8 +181,10 @@ describe("post-login model discovery", () => {
 			...context,
 			setModel,
 			currentModel,
-			async discover(ids: string[]) {
+			async discover(ids: string[], defaultId?: string) {
 				availableModels.mockReturnValue(ids.map((id) => ({ ...model, provider: providerId, id })));
+				const provider = session.modelRuntime.getProvider(providerId);
+				if (provider?.getDefaultModelId) vi.spyOn(provider, "getDefaultModelId").mockReturnValue(defaultId);
 				finishRefresh();
 				await vi.advanceTimersByTimeAsync(0);
 			},
@@ -189,7 +199,7 @@ describe("post-login model discovery", () => {
 		const login = await startLogin();
 		await login.discover(models);
 		expect(login.setModel).toHaveBeenCalledWith(expect.objectContaining({ provider: "radius", id: selected }), {
-			persist: true,
+			persist: false,
 		});
 		expect(login.showError).not.toHaveBeenCalled();
 	});
@@ -213,6 +223,44 @@ describe("post-login model discovery", () => {
 		await login.discover(["balanced"]);
 		expect(login.showError).toHaveBeenCalledWith(
 			"Logged in to Radius, but selecting its default model failed: selection failed. Use /model to select a model.",
+		);
+	});
+
+	it.each([
+		{ providerId: "radius", bundled: "deepseek-v4.1-flash" },
+		{ providerId: "test-gateway", bundled: "bundled" },
+	])("waits for the $providerId account default even when $bundled is available", async ({ providerId, bundled }) => {
+		const login = await startLogin(providerId, "oauth", [bundled]);
+		await login.discover([bundled, "team/recommended"], "team/recommended");
+		expect(login.setModel).toHaveBeenCalledWith(expect.objectContaining({ id: "team/recommended" }), {
+			persist: false,
+		});
+	});
+
+	it("honors a saved choice before the login recommendation", async () => {
+		const login = await startLogin("test-gateway");
+		login.session.settingsManager.setDefaultModelAndProvider("test-gateway", "bundled");
+		await login.discover(["team/recommended", "bundled"], "team/recommended");
+		expect(login.setModel).toHaveBeenCalledWith(expect.objectContaining({ id: "bundled" }), {
+			persist: false,
+		});
+	});
+
+	it("restores a session model that first becomes available at login", async () => {
+		const login = await startLogin("test-gateway");
+		login.session.sessionManager.appendModelChange("test-gateway", "previous");
+		login.session.settingsManager.setDefaultModelAndProvider("test-gateway", "saved");
+		await login.discover(["saved", "previous", "recommended"], "recommended");
+		expect(login.setModel).toHaveBeenCalledWith(expect.objectContaining({ id: "previous" }), { persist: false });
+	});
+
+	it("limits login selection to the custom gateway", async () => {
+		const login = await startLogin("test-gateway");
+		login.session.settingsManager.setDefaultModelAndProvider("another-gateway", "other");
+		await login.discover(["other", "team/recommended"], "team/recommended");
+		expect(login.setModel).toHaveBeenCalledWith(
+			expect.objectContaining({ provider: "test-gateway", id: "team/recommended" }),
+			{ persist: false },
 		);
 	});
 

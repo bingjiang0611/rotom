@@ -184,6 +184,9 @@ export const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
 	"timeout",
 	"terminated",
 
+	// Claude 5.6 can retry a valid request whose output failed strict schema enforcement.
+	"schema_enforcement_failed",
+
 	// WebSocket transports can report close/error text instead of HTTP/fetch text.
 	"websocket.?closed",
 	"websocket.?error",

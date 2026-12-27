@@ -69,6 +69,17 @@ export function registerBashToolTransportCases(): void {
 			expect(getShellConfigSpy).toHaveBeenCalledWith("/custom/bash");
 		});
 
+		// On Windows only: there a lookup may start where.exe and git; on Unix it stays an access() call per command.
+		it("should look the shell up once per operations instance on Windows, per command elsewhere", async () => {
+			const getShellConfigSpy = vi
+				.spyOn(shellModule, "getShellConfig")
+				.mockReturnValue({ shell: process.execPath, args: ["-e", ""] });
+			const ops = createLocalBashOperations();
+			await ops.exec("first", testDir, { onData: () => {} });
+			await ops.exec("second", testDir, { onData: () => {} });
+			expect(getShellConfigSpy).toHaveBeenCalledTimes(process.platform === "win32" ? 1 : 2);
+		});
+
 		it("should send commands over stdin when shell resolution requires it", async () => {
 			vi.spyOn(shellModule, "getShellConfig").mockReturnValue({
 				shell: process.execPath,
@@ -185,7 +196,7 @@ export function registerBashToolTransportCases(): void {
 			expect(output).not.toContain("line-2001");
 			expect(output).toContain("line-4000");
 			expect(output).toMatch(/\[Showing beginning and end of 4000 lines .* Full output: /);
-			expect(output).not.toContain("4001");
+			expect(output).not.toContain("line-4001");
 		});
 
 		// #12062: a short line followed by one line far past the limit returned no output at all.

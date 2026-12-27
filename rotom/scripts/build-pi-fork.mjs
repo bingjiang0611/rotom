@@ -85,15 +85,76 @@ async function buildFork() {
 		// Full upstream offline build also checks development-only workspace dependencies;
 		// only the declared CLI/SDK runtime packages are distributed below.
 		console.log(run(["run", "build:offline"], tree));
+		// Pi 1.11 splits coding-agent tests into shared and isolated projects. The root
+		// Vitest config routes each file to its project and applies the filters to both.
+		const codingTests = async (...files) => {
+			const paths = files.map(file => `packages/coding-agent/test/${file}`);
+			// Vitest silently drops an unmatched filter if another filter matched.
+			for (const path of paths) await lstat(resolve(tree, path));
+			console.log(run(["exec", "--offline", "--", "vitest", "run", ...paths], tree));
+		};
 		console.log(run(["test", "--", "test/context-estimate.test.ts", "test/openai-completions-empty-tools.test.ts", "test/bedrock-thinking-payload.test.ts", "test/mistral-raw-stop-reason.test.ts", "test/retry.test.ts", "test/model-cost-tiers.test.ts", "test/models-runtime.test.ts", "test/model-data-validation.test.ts"], resolve(tree, "packages/ai")));
 		console.log(run(["test", "--", "test/identity.test.ts", "test/telemetry.test.ts", "test/transcript-tool-changes.test.ts", "test/telemetry-options.test.ts", "test/classifier-models.test.ts"], resolve(tree, "packages/ai")));
 		console.log(run(["test", "--", "test/agent-loop.test.ts"], resolve(tree, "packages/agent")));
-		console.log(run(["test", "--", "test/suite/agent-session-background-compaction.test.ts", "test/suite/agent-session-compaction.test.ts", "test/suite/regressions/compaction-failure-backoff.test.ts"], resolve(tree, "packages/coding-agent")));
+		await codingTests(
+			"suite/agent-session-background-compaction.test.ts",
+			"suite/agent-session-compaction.test.ts",
+			"suite/regressions/compaction-failure-backoff.test.ts",
+		);
 		console.log(run(["test", "--", "test/sandbox.test.ts"], resolve(tree, "packages/codemode")));
-		console.log(run(["test", "--", "test/tool-search.test.ts", "test/codemode-renderer.test.ts", "test/tool-execution-component.test.ts", "test/nested-tool-calls.test.ts", "test/session-manager/tool-duration.test.ts", "test/suite/agent-session-boundaries.test.ts", "test/suite/regressions/6363-agent-settled-event.test.ts"], resolve(tree, "packages/coding-agent")));
+		await codingTests(
+			"codemode-renderer.test.ts",
+			"tool-execution-component.test.ts",
+			"nested-tool-calls.test.ts",
+			"session-manager/tool-duration.test.ts",
+			"suite/agent-session-boundaries.test.ts",
+			"suite/regressions/6363-agent-settled-event.test.ts",
+		);
 		console.log(run(["test", "--", "test/model-types.test.ts", "test/providers.test.ts", "test/images-models.test.ts", "test/model-data-validation.test.ts", "test/image-model-data.test.ts"], resolve(tree, "packages/ai")));
-		console.log(run(["test", "--", "test/model-selector.test.ts", "test/scoped-models-selector.test.ts", "test/suite/agent-session-model-extension.test.ts", "test/suite/regressions/3217-scoped-model-order.test.ts", "test/suite/regressions/5217-compaction-reason.test.ts", "test/suite/regressions/7209-model-selector-filter-resets-selection.test.ts", "test/suite/regressions/7153-scoped-models-refresh.test.ts", "test/suite/regressions/7027-credential-refresh-hang.test.ts", "test/compaction.test.ts", "test/rotom-startup.test.ts", "test/rpc-startup-ui.test.ts", "test/rpc-prompt-response-semantics.test.ts", "test/rpc-jsonl.test.ts", "test/footer-width.test.ts", "test/interactive-mode-status.test.ts", "test/suite/regressions/5943-session-start-notify.test.ts", "test/rotom-product.test.ts", "test/version-check.test.ts", "test/interactive-mode-startup-input.test.ts", "test/rotom-builtins.test.ts", "test/suite/agent-session-codemode.test.ts", "test/suite/agent-session-tool-orchestration.test.ts", "test/compaction-summary-reasoning.test.ts", "test/suite/agent-session-compaction-model-overrides.test.ts", "test/tools.test.ts", "test/bash-internal-env.test.ts", "test/session-context-edit.test.ts", "test/model-capabilities.test.ts", "test/model-runtime-images.test.ts", "test/remote-catalog-provider.test.ts", "test/llama-extension.test.ts"], resolve(tree, "packages/coding-agent")));
-		console.log(run(["test", "--", "test/suite/regressions/11227-recovery-omits-tool-results.test.ts", "test/interactive-mode-extension-dialogs.test.ts", "test/sdk-client-identity.test.ts"], resolve(tree, "packages/coding-agent")));
+		await codingTests(
+			"model-selector.test.ts",
+			"scoped-models-selector.test.ts",
+			"suite/agent-session-model-extension.test.ts",
+			"suite/regressions/3217-scoped-model-order.test.ts",
+			"suite/regressions/5217-compaction-reason.test.ts",
+			"suite/regressions/7209-model-selector-filter-resets-selection.test.ts",
+			"suite/regressions/7153-scoped-models-refresh.test.ts",
+			"suite/regressions/7027-credential-refresh-hang.test.ts",
+			"compaction.test.ts",
+			"rotom-startup.test.ts",
+			"rpc-startup-ui.test.ts",
+			"rpc-prompt-response-semantics.test.ts",
+			"rpc-jsonl.test.ts",
+			"footer-width.test.ts",
+			"interactive-mode-status.test.ts",
+			"suite/regressions/5943-session-start-notify.test.ts",
+			"rotom-product.test.ts",
+			"version-check.test.ts",
+			"interactive-mode-startup-input.test.ts",
+			"rotom-builtins.test.ts",
+			"suite/agent-session-codemode.test.ts",
+			"suite/agent-session-tool-orchestration.test.ts",
+			"compaction-summary-reasoning.test.ts",
+			"suite/agent-session-compaction-model-overrides.test.ts",
+			"tools.test.ts",
+			"bash-internal-env.test.ts",
+			"session-context-edit.test.ts",
+			"model-capabilities.test.ts",
+			"model-runtime-images.test.ts",
+			"remote-catalog-provider.test.ts",
+			"llama-extension.test.ts",
+			"file-mutation-queue.test.ts",
+			"path-utils.test.ts",
+			"suite/regressions/11613-bash-shell-exit-time.test.ts",
+			"suite/regressions/11613-bash-timeout-after-shell-exit.test.ts",
+			"interactive-mode-compaction.test.ts",
+			"model-runtime-classifiers.test.ts",
+		);
+		await codingTests(
+			"suite/regressions/11227-recovery-omits-tool-results.test.ts",
+			"interactive-mode-extension-dialogs.test.ts",
+			"sdk-client-identity.test.ts",
+		);
 		const names = new Map();
 		for (const directory of PI_PACKAGES) {
 			const pkg = JSON.parse(await readFile(resolve(tree, "packages", directory, "package.json"), "utf8"));

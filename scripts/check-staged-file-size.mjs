@@ -109,13 +109,23 @@ if (files.length > 0) {
 	)
 		.trim()
 		.split("\n");
+	// Approved Pi v1.12.0 import, including Rotom's merged sources. Pin the
+	// complete staged subtree so even a one-byte follow-up gets the usual check.
+	const piRoot = "packages/rotom-pi/";
+	const reviewedPiTree = "a2543c27bff2ecf2fe80e91b879a6be1598c5a61";
+	let reviewedPi;
 	const oversized = files.flatMap((file, index) => {
 		const bytes = Number(sizes[index]);
 		if (!Number.isSafeInteger(bytes) || bytes < 0)
 			throw new Error(
 				`Cannot read staged blob size: ${JSON.stringify(file.path)}`,
 			);
-		return bytes > maxBytes ? [{ ...file, bytes }] : [];
+		if (bytes <= maxBytes) return [];
+		if (file.path.startsWith(piRoot)) {
+			reviewedPi ??= git(["write-tree", `--prefix=${piRoot}`]).trim() === reviewedPiTree;
+			if (reviewedPi) return [];
+		}
+		return [{ ...file, bytes }];
 	});
 	if (oversized.length > 0) {
 		console.error(

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeStrictJsonSchema } from "@earendil-works/pi-ai/api/constrained-sampling";
-import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import { type BashOperations, initTheme } from "@earendil-works/pi-coding-agent";
 import { componentText, plainTheme } from "./helpers.ts";
 import {
 	bashReturnsNonZeroExit,
@@ -19,6 +19,8 @@ import {
 	useTempDirs,
 } from "./action-fusion-helpers.ts";
 
+// The native write renderer highlights code using Pi's global theme.
+initTheme();
 const nonZeroExitIsResult = await bashReturnsNonZeroExit();
 const { createTempDir, cleanup } = useTempDirs();
 

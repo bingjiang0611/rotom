@@ -10,6 +10,7 @@
 | `bash compact` | 同样保留首末错误、非零状态、完整文件；直接和结构化输出都 ≤80 个原始输出行、≤8 KiB（仅正文允许另有上述说明）。分别用“行多字节少”“行少字节多”触发，防止只碰到其中一个阈值；短输出不应无故截断。 |
 | 进度条 | 默认与 compact 的模型正文均含最后一帧和其后的正常行，不含已被覆盖的帧或 CR/ANSI 控制序列。原始日志仍须无损。 |
 | 别名 | 原样派发 `bash {cmd}`、`read/write {file_path}`、`edit {file_path, edits}`、`edit {path, old_string, new_string}` 和三个别名的组合；验真实输出/磁盘。另测规范 `command`、`path`、多项 `edits` 及旧有 `oldText/newText`，不允许退化。 |
+| 特殊路径 / SoL-Pi | 只有 `@meeting notes.md` 存在时，用全角空格拼写编辑，补丁和后续命令都应指向实际文件。再用全角空格写入同名新文件，前导 `@` 与全角空格须保留，原文件内容不变。 |
 | Background | 短超时后，`bash` 先交还 job id，夹具此时尚未获准结束；同一作业继续运行并以 23 退出，验完成通知、`job_status`、原始日志文件和 POSIX 权限。 |
 
 ## 复跑

@@ -85,6 +85,13 @@ describe("staged file budget", () => {
 		assert.ok(result.stderr.includes("Update imports and tests"));
 	});
 
+	it("checks oversized Pi files outside the reviewed import snapshot", () => {
+		stage("packages/rotom-pi/packages/agent/src/types.ts", "x".repeat(20_001));
+		const result = check();
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /types\.ts/);
+	});
+
 	it("checks index contents in both partial-staging directions, not unstaged files", () => {
 		stage("partial.ts", "small");
 		file("partial.ts", "x".repeat(20_001));

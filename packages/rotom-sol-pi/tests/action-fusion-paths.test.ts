@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import * as pi from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { homedir } from "node:os";
 import { fakeToolContext, type ToolExecuteContext } from "./helpers.ts";
@@ -14,6 +15,9 @@ import { normalizeWindowsShellPath, resolveToolPath } from "../src/sol-pi/extens
 import { createActionFusionExtension, type ActionFusionOptions } from "../src/sol-pi/extensions/action-fusion/index.ts";
 
 const tempDirs: string[] = [];
+// The pinned Pi 1.3 devDependency strips @ and replaces Unicode spaces. The
+// product fork exposes its literal path resolver and edit candidates.
+const literalPaths = "readCandidates" in pi;
 
 async function createTempDir(): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "action-fusion-paths-"));
@@ -53,7 +57,7 @@ describe("Action Fusion file URL paths", () => {
 		const target = resolve(tmpdir(), name);
 		const url = pathToFileURL(target).href;
 		expect(resolveToolPath(cwd, url)).toBe(target);
-		expect(resolveToolPath(cwd, `@${url}`)).toBe(target);
+		expect(resolveToolPath(cwd, `@${url}`)).toBe(literalPaths ? resolve(cwd, `@${url}`) : target);
 	});
 
 	it("converts Git Bash, MSYS, Cygwin, and WSL drive paths on Windows", () => {
@@ -76,21 +80,23 @@ describe("Action Fusion file URL paths", () => {
 	});
 
 	it.each([
-		["/c/work/a\u00a0b.txt", "C:\\work\\a b.txt"],
-		["/mnt/d/work/a\u202fb.txt", "D:\\work\\a b.txt"],
-		["/cygdrive/e/work/a\u3000b.txt", "E:\\work\\a b.txt"],
+		["/c/work/a\u00a0b.txt", "C:\\work\\a\u00a0b.txt"],
+		["/mnt/d/work/a\u202fb.txt", "D:\\work\\a\u202fb.txt"],
+		["/cygdrive/e/work/a\u3000b.txt", "E:\\work\\a\u3000b.txt"],
 	])("composes Unicode, optional @, and Windows drive normalization for %s", (input, nativePath) => {
 		const cwd = join(tmpdir(), "action-fusion-cwd");
 		withPlatform("win32", () => {
-			for (const prefix of ["", "@"]) {
-				expect(resolveToolPath(cwd, `${prefix}${input}`)).toBe(resolve(cwd, nativePath));
-			}
+			const drivePath = resolve(cwd, literalPaths ? nativePath : nativePath.replace(/\s/u, " "));
+			expect(resolveToolPath(cwd, input)).toBe(drivePath);
+			expect(resolveToolPath(cwd, `@${input}`)).toBe(literalPaths ? resolve(cwd, `@${input}`) : drivePath);
 		});
 	});
 
 	it("composes Unicode, optional @, and Windows home expansion", () => {
 		withPlatform("win32", () => {
-			expect(resolveToolPath("/work", "@~\\a\u00a0b.txt")).toBe(resolve(homedir(), "a b.txt"));
+			expect(resolveToolPath("/work", "@~\\a\u00a0b.txt")).toBe(
+				literalPaths ? resolve("/work", "@~\\a\u00a0b.txt") : resolve(homedir(), "a b.txt"),
+			);
 		});
 	});
 
@@ -112,15 +118,15 @@ describe("Action Fusion file URL paths", () => {
 		const cwd = join(tmpdir(), "action-fusion-cwd");
 		const target = join(cwd, "target.txt");
 		expect(resolveToolPath(cwd, "target.txt")).toBe(target);
-		expect(resolveToolPath(cwd, "@target.txt")).toBe(target);
+		expect(resolveToolPath(cwd, "@target.txt")).toBe(literalPaths ? join(cwd, "@target.txt") : target);
 		expect(resolveToolPath(cwd, target)).toBe(target);
 	});
 
 	it.each(["\u00A0", "\u2000", "\u200A", "\u202F", "\u205F", "\u3000"])(
-		"normalizes Unicode space %s like Pi's built-in file tools",
+		"resolves Unicode space %s like Pi's built-in write tool",
 		(space) => {
 			const cwd = join(tmpdir(), "action-fusion-cwd");
-			expect(resolveToolPath(cwd, `target${space}file.txt`)).toBe(join(cwd, "target file.txt"));
+			expect(resolveToolPath(cwd, `target${space}file.txt`)).toBe(join(cwd, `target${literalPaths ? space : " "}file.txt`));
 		},
 	);
 
@@ -129,7 +135,7 @@ describe("Action Fusion file URL paths", () => {
 		{ name: "write", prefix: "@" }, { name: "edit", prefix: "@" },
 	])("runs then_run after a real $name through an escaped $prefix file URL", async ({ name, prefix }) => {
 		const cwd = await createTempDir();
-		const target = join(cwd, "space and #hash %.txt");
+		const target = join(cwd, literalPaths ? `${prefix}space and #hash %.txt` : "space and #hash %.txt");
 		if (name === "edit") await writeFile(target, "before\n");
 		const commands: string[] = [];
 		const tools = loadTools({
@@ -141,7 +147,7 @@ describe("Action Fusion file URL paths", () => {
 			} } },
 		});
 		const input = {
-			path: `${prefix}${pathToFileURL(target).href}`,
+			path: literalPaths ? pathToFileURL(target).href : `${prefix}${pathToFileURL(target).href}`,
 			...(name === "write" ? { content: "after\n" } : { edits: [{ oldText: "before", newText: "after" }] }),
 			then_run: { command: "check target" },
 		};
@@ -156,7 +162,7 @@ describe("Action Fusion file URL paths", () => {
 
 	it.each(["write", "edit"])("runs then_run after a real %s through a Unicode-space path", async (name) => {
 		const cwd = await createTempDir();
-		const target = join(cwd, `${name} space.txt`);
+		const target = join(cwd, `${name}${literalPaths && name === "write" ? "\u00A0" : " "}space.txt`);
 		if (name === "edit") await writeFile(target, "before\n");
 		const commands: string[] = [];
 		const tools = loadTools({
@@ -181,6 +187,20 @@ describe("Action Fusion file URL paths", () => {
 		expect(await readFile(target, "utf8")).toBe("after\n");
 	});
 
+	it.each(["write", "edit"])("guards the actual @ and full-width space target for %s", async (name) => {
+		const cwd = await createTempDir();
+		const path = "@会議\u3000メモ.md";
+		const target = join(cwd, literalPaths ? path : "会議 メモ.md");
+		if (name === "edit") await writeFile(target, "before");
+		const result = await loadTools().get(name)!.execute("literal", {
+			path,
+			...(name === "write" ? { content: "after" } : { edits: [{ oldText: "before", newText: "after" }] }),
+			then_run: { command: "printf GUARDED" },
+		}, undefined, undefined, context(cwd));
+		expect(result.details).toMatchObject({ actionFusion: { followup: "succeeded" } });
+		expect(await readFile(target, "utf8")).toBe("after");
+	});
+
 	it("executes a real bash follow-up after writing through a file URL", async () => {
 		const cwd = await createTempDir();
 		const target = join(cwd, "real-command.txt");
@@ -195,7 +215,7 @@ describe("Action Fusion file URL paths", () => {
 		expect(await readFile(target, "utf8")).toBe("written\n");
 	});
 
-	it("serializes a file URL and ordinary path to the same file through then_run", async () => {
+	it.each(["write", "edit"])("serializes a file URL %s and ordinary path to the same file through then_run", async (name) => {
 		const cwd = await createTempDir();
 		const target = join(cwd, "shared file.txt");
 		const events: string[] = [];
@@ -217,18 +237,22 @@ describe("Action Fusion file URL paths", () => {
 			} } },
 		});
 		const write = tools.get("write")!;
-		const first = write.execute("url", { path: pathToFileURL(target).href, content: "first", then_run: { command: "block" } }, undefined, undefined, context(cwd));
+		if (name === "edit") await writeFile(target, "initial");
+		const input = name === "edit"
+			? { path: pathToFileURL(literalPaths ? join(cwd, "shared\u3000file.txt") : target).href, edits: [{ oldText: "initial", newText: "first" }] }
+			: { path: pathToFileURL(target).href, content: "first" };
+		const first = tools.get(name)!.execute("url", { ...input, then_run: { command: "block" } }, undefined, undefined, context(cwd));
 		// Propagate an early failure instead of waiting forever for the command.
 		await Promise.race([started, first]);
 		const second = write.execute("ordinary", { path: target, content: "second" }, undefined, undefined, context(cwd));
 		try {
 			await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
-			expect(events).toEqual(["write:first", "command:start"]);
+			expect(events).toEqual(name === "write" ? ["write:first", "command:start"] : ["command:start"]);
 		} finally {
 			releaseCommand();
 			await Promise.all([first, second]);
 		}
-		expect(events).toEqual(["write:first", "command:start", "command:end", "write:second"]);
+		expect(events).toEqual([...(name === "write" ? ["write:first"] : []), "command:start", "command:end", "write:second"]);
 		expect(await readFile(target, "utf8")).toBe("second");
 	});
 

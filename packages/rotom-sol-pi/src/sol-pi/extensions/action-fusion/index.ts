@@ -29,7 +29,7 @@ import {
 	type WriteToolOptions,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolveToolPath } from "./file-queue.ts";
+import { editPaths, resolveToolPath } from "./file-queue.ts";
 import { isNestedToolCallId, renderSolPiTool, showSolPiSavings } from "../../tui.ts";
 import { createThenRunSchema, normalizeThenRun, runFusedMutation, type ThenRunInput, type ThenRunStatus } from "./then-run.ts";
 
@@ -124,14 +124,22 @@ export function createActionFusionExtension(options: ActionFusionOptions = {}): 
 				const { then_run, ...editInput } = input as typeof input & { then_run?: ThenRunInput | string };
 				const thenRun = then_run === undefined ? undefined : normalizeThenRun(then_run);
 				if (then_run !== undefined && thenRun === undefined) throw new Error("Invalid then_run: expected a command string or { command, timeout? }.");
+				const candidates = editPaths(ctx.cwd, input.path);
 				const { result, status } = await runFusedMutation({
 					toolCallId,
-					absolutePath: resolveToolPath(ctx.cwd, input.path),
+					absolutePath: candidates,
 					thenRun,
 					bashOptions: options.bashOptions,
 					signal,
 					ctx,
-					mutate: () => baseEdit(ctx.cwd).execute(toolCallId, editInput, signal, onUpdate, ctx),
+					mutate: (onResolvedPath) => {
+						// Bind the callback to this call, never a cached definition shared by concurrent edits.
+						const editOptions = { ...options.editOptions, onResolvedPath };
+						const edit = candidates.length > 1 && thenRun
+							? createEditToolDefinition(ctx.cwd, editOptions)
+							: baseEdit(ctx.cwd);
+						return edit.execute(toolCallId, editInput, signal, onUpdate, ctx);
+					},
 				});
 				announceSavings(status, toolCallId, ctx);
 				return result;

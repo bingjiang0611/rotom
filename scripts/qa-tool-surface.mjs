@@ -105,6 +105,18 @@ async function measure(run) {
       console.log(`${failed.length ? 'FAIL' : 'PASS'} ${name}${failed.length ? ': ' + failed.join(', ') : ''}`);
     }
 
+    const literal = '@meeting notes.md';
+    const spaced = '@meeting\u3000notes.md';
+    writeFileSync(literal, 'original\n');
+    const fallback = await call('fusion-fallback', 'edit', edit(spaced, [replace('original', 'changed')],
+      { command: `grep -x changed ${quoted(literal)} && touch fallback-ran` }));
+    record('fusion-fallback', fallback, { success: !fallback.isError, ran: existsSync('fallback-ran'),
+      actualPath: fallback.details?.patch?.includes(literal) && !existsSync(spaced) });
+    const exact = await call('fusion-literal', 'write', { path: spaced, content: 'literal\n',
+      then_run: { command: `grep -x literal ${quoted(spaced)} && touch literal-ran` } });
+    record('fusion-literal', exact, { success: !exact.isError, ran: existsSync('literal-ran'),
+      separate: readFileSync(literal, 'utf8') === 'changed\n' && existsSync(spaced) });
+
     const small = 'precise.txt';
     writeFileSync(small, headers + 'OLD-ONE\nkeep\nOLD-TWO\n');
     const s = await call('edit-small', 'edit', edit(small, [replace('OLD-ONE', 'NEW-ONE'), replace('OLD-TWO', 'NEW-TWO')]));

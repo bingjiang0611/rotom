@@ -8,6 +8,8 @@ import { registerEditToolFuzzyMatchingCases } from "./tools-cases-edit-fuzzy.ts"
 import { registerFindToolCases } from "./tools-cases-find.ts";
 import { registerGrepToolCases } from "./tools-cases-grep.ts";
 import { registerLsToolCases } from "./tools-cases-ls.ts";
+import { registerToolPathProbeCases } from "./tools-cases-paths-custom.ts";
+import { registerToolUnicodePathCases } from "./tools-cases-paths-unicode.ts";
 import { registerReadToolCases } from "./tools-cases-read.ts";
 import { registerWriteToolCases } from "./tools-cases-write.ts";
 
@@ -22,6 +24,8 @@ describe("Coding Agent Tools", () => {
 	registerLsToolCases();
 });
 
+registerToolUnicodePathCases();
+registerToolPathProbeCases();
 registerToolCwdResolutionCases();
 registerEditToolFuzzyMatchingCases();
 registerEditToolCrlfHandlingCases();
