@@ -27,7 +27,7 @@ Browser relay 的协议 kind、native host id 与显示品牌已统一为 rotom�
 - 允许按任务需要修改或 fork Pi、使用私有 Extension API；相关改动要说明兼容性影响并完成对应验证。Pi 源码或构建器改动后必须 `npm run build:pi`，`check:pi` 通过才算可交付。
 - launcher 保留业务 cwd 和用户 argv；仓库根不能冒充用户项目。
 - `rotom helper update` 是 rotom 自有子命令：首参 `helper` 由 launcher 处理，不透传 Pi、不启动会话。
-- **npm publish 是不可逆外部写入**：只有用户明确授权精确 version 与 dist-tag 才进入发布流程，缺任一项就停下询问；npm 认证与 publish 命令由用户在自己的前台终端执行，Agent 不接触密码、OTP 或 token。分别核验冻结产物、registry 下载字节和目标机器的新进程。已有分版本安装时保留旧会话，跳过 helper 的全局安装步骤。详见 [npm 发布与安装](docs/agent/contracts/npm-release.md)。
+- **npm 发布是不可逆外部写入**。必须有用户明确授权的精确 version 与 dist-tag。稳定版优先按 [npm 发布与安装](docs/agent/contracts/npm-release.md) 触发公开 main 的 GitHub Actions，通过 npm Trusted Publishing 发布验收通过的原包。Agent 不读取 npm 凭据，不在本机执行登录和发布。手工路径只由用户在前台终端执行。发布授权不包含安装或重启会话。
 
 ### 2. 运行时资源必须可证明 — [完整合同](docs/agent/contracts/runtime-resources.md)
 

@@ -1,0 +1,179 @@
+name: npm-release
+run-name: ${{ inputs.mode }} ${{ inputs.version }} ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare only, publish an accepted candidate, or resume registry verification
+        type: choice
+        options: [prepare, publish, verify]
+        required: true
+        default: prepare
+      version:
+        description: Exact release version in rotom/package.json
+        type: string
+        required: true
+      tag:
+        description: Explicit npm dist-tag
+        type: string
+        required: true
+      sha:
+        description: Full frozen main commit
+        type: string
+        required: true
+      candidate:
+        description: Successful prepare run ID (required for publish and verify)
+        type: string
+        required: false
+
+permissions: {}
+concurrency:
+  group: rotom-npm-release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  DIST_TAG: ${{ inputs.tag }}
+  EXPECTED_SHA: ${{ inputs.sha }}
+  CANDIDATE: ${{ inputs.candidate }}
+  MODE: ${{ inputs.mode }}
+
+jobs:
+  guard:
+    if: >-
+      github.repository == 'bingjiang0611/rotom' && github.ref == 'refs/heads/main' &&
+      github.actor == 'bingjiang0611' && github.triggering_actor == 'bingjiang0611' &&
+      github.run_attempt == 1 && github.sha == inputs.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.18.0
+          package-manager-cache: false
+      - run: node scripts/npm-release-ci.mjs guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  prepare:
+    needs: guard
+    if: inputs.mode == 'prepare'
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.18.0
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Prepare isolated tools and a clean public clone
+        run: |
+          npm install --global npm@12.2.0 --ignore-scripts --no-audit --no-fund
+          for tool in fd rg; do
+            command -v "$tool" >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install "${tool/rg/ripgrep}"
+          done
+          git clone --single-branch --branch main https://github.com/bingjiang0611/rotom.git .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          echo "RELEASE_DIR=$(realpath "$RUNNER_TEMP")/acceptance/candidate" >> "$GITHUB_ENV"
+      - run: bash scripts/npm-release-prepare.sh
+      - run: node scripts/npm-release-ci.mjs seal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-candidate
+          path: ${{ env.RELEASE_DIR }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: guard
+    if: inputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: npm-production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.18.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/candidate
+          run-id: ${{ inputs.candidate }}
+          github-token: ${{ github.token }}
+      - name: Publish the verified tarball once using OIDC
+        env:
+          RELEASE_DIR: ${{ runner.temp }}/candidate
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/empty.npmrc
+        run: |
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          node scripts/npm-release-ci.mjs preflight
+          cd "$RELEASE_DIR"
+          npm publish ./rotom.tgz --access public --ignore-scripts --tag "$DIST_TAG" --registry=https://registry.npmjs.org
+
+  record:
+    needs: [guard, publish]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' &&
+      (inputs.mode == 'verify' || (inputs.mode == 'publish' && needs.publish.result != 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.18.0
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/candidate
+          run-id: ${{ inputs.candidate }}
+          github-token: ${{ github.token }}
+      - name: Verify registry bytes before recording and tagging
+        env:
+          RELEASE_DIR: ${{ runner.temp }}/candidate
+        run: |
+          node scripts/npm-release-ci.mjs record
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node scripts/install-git-hooks.mjs
+          git add -- "docs/agent/npm-$VERSION-verification.json"
+          git diff --cached --check
+          git commit -m "docs(release): verify rotom $VERSION on npm"
+          git tag -a "v$VERSION" -m "rotom $VERSION ($DIST_TAG)"
+          git fetch origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_SHA"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
+          record=$(git rev-parse HEAD)
+          test "$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)" = "$record"
+          git fetch origin main
+          git merge-base --is-ancestor "$record" FETCH_HEAD
