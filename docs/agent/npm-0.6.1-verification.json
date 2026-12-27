@@ -1,0 +1,129 @@
+{
+  "state": "published",
+  "package": "@bingjiang0611/rotom",
+  "version": "0.6.1",
+  "piVersion": "1.10.0-rotom.1",
+  "sourceCommit": "367150fdab2ca0f15dfdd745774938249c8ba710",
+  "tag": "latest",
+  "sha256": "91023812a452ef6bc1e5d12227099cb2ef6656fc2a0330af9fe67de0e9d28ec5",
+  "shasum": "96d33fa7ae2ef97e4200fe45fbadc102d420d7c8",
+  "integrity": "sha512-z/UmtsAe1GZk1EPhyYkkwh2t6GgC0YRa+24vwXd7+P3HmC+DXH0fwTen5uOXOyCxI7VHryLOrt5IRx+wL8+kZQ==",
+  "fileCount": 20319,
+  "compressedBytes": 37588042,
+  "unpackedBytes": 162522188,
+  "tarball": "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-0.6.1.tgz",
+  "successfulFinalPacks": 1,
+  "registryVerified": true,
+  "verifiedAt": "2026-12-27T09:51:03Z",
+  "checks": {
+    "checkPi": "PASS on mac1 with Node 24.18.0",
+    "distribution": {
+      "passed": 39,
+      "failed": 0
+    },
+    "treePrivacyAudit": {
+      "status": "PASS",
+      "note": "Integrated into pack:release; the single successful pack exited 0 on the clean frozen clone."
+    },
+    "artifactPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 20320,
+      "bytesChecked": 200110230,
+      "findingCount": 0
+    },
+    "historyPrivacyAudit": {
+      "status": "PASS",
+      "filesChecked": 18331,
+      "bytesChecked": 689030743,
+      "commitsChecked": 6,
+      "findingCount": 0,
+      "scope": "range 9d01418579c160047af6cd658642aef5e21ea6ef..367150fdab2ca0f15dfdd745774938249c8ba710"
+    },
+    "isolatedInstall": {
+      "artifactFilesChecked": 20319,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "buildInfoCommit": "367150fdab2ca0f15dfdd745774938249c8ba710",
+      "buildInfoDirty": false
+    },
+    "isolatedUpgrade": {
+      "from": "0.6.0",
+      "to": "0.6.1",
+      "versionReadback": "0.6.1",
+      "buildInfoCommit": "367150fdab2ca0f15dfdd745774938249c8ba710",
+      "artifactFilesChecked": 20319,
+      "missing": 0,
+      "different": 0,
+      "extra": 0,
+      "uninstallPassed": true
+    },
+    "defaultSmoke": {
+      "extensions": 8,
+      "activeToolCount": 15,
+      "deferredToolsEnabled": true,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "fullSmoke": {
+      "extensions": 8,
+      "activeToolCount": 34,
+      "deferredToolsEnabled": false,
+      "lifecycleErrors": 0,
+      "fauxProviderCalls": 2
+    },
+    "checkPersonal": "PASS: 816/816 product tests, 121/121 Goal tests, 11/11 Background tests, 9/9 provider cases (compiledPiMatchesSource=true, inputsStable=true); runtimeContractGate PASS; deterministicGate PASS; referenceObservationGate DRIFT against the immutable older reference."
+  },
+  "machines": [
+    {
+      "machine": "mac1",
+      "from": "0.6.0-local.bc6bce6c",
+      "version": "0.6.1",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "367150fdab2ca0f15dfdd745774938249c8ba710",
+      "sha256": "91023812a452ef6bc1e5d12227099cb2ef6656fc2a0330af9fe67de0e9d28ec5",
+      "method": "scripts/install-release.sh into a new release directory",
+      "activeSymlink": "~/.nvm/versions/node/v24.18.0/bin/rotom -> ~/.local/share/rotom/releases/0.6.1/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20319,
+      "missing": 0,
+      "different": 0,
+      "extra": 0
+    },
+    {
+      "machine": "mac2",
+      "from": "0.5.5",
+      "version": "0.6.1",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "367150fdab2ca0f15dfdd745774938249c8ba710",
+      "sha256": "91023812a452ef6bc1e5d12227099cb2ef6656fc2a0330af9fe67de0e9d28ec5",
+      "method": "verified tgz copied over SSH, then scripts/install-release.sh into a new release directory",
+      "activeSymlink": "/Users/test/.local/bin/rotom -> /Users/test/.local/share/rotom/releases/0.6.1/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20319,
+      "missing": 0,
+      "different": 0,
+      "extra": 0
+    },
+    {
+      "machine": "mac3",
+      "from": "0.6.0",
+      "version": "0.6.1",
+      "piVersion": "1.10.0-rotom.1",
+      "sourceCommit": "367150fdab2ca0f15dfdd745774938249c8ba710",
+      "sha256": "91023812a452ef6bc1e5d12227099cb2ef6656fc2a0330af9fe67de0e9d28ec5",
+      "method": "verified tgz copied over SSH, then scripts/install-release.sh into a new release directory",
+      "activeSymlink": "/Users/test/.local/bin/rotom -> /Users/test/.local/share/rotom/releases/0.6.1/node_modules/rotom/bin/rotom",
+      "oldInstallationPreserved": true,
+      "artifactFilesChecked": 20319,
+      "missing": 0,
+      "different": 0,
+      "extra": 0
+    }
+  ],
+  "unverified": [
+    "Live Chrome extension reload confirmation inside Chrome UI on any machine",
+    "Live macOS Computer Use helper binary replacement (existing helper processes left running per contract)",
+    "Real-provider live session on the newly installed 0.6.1 release beyond isolated smokes"
+  ]
+}
