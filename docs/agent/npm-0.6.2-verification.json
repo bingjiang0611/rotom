@@ -76,10 +76,30 @@
     ],
     "supplemental": "The legacy catalog-refresh-smoke fixture still expects the removed auto route and older failure semantics. A separate offline probe using gmodel_latest, contract anchors and same-account stale reuse passed 10 checks. The original fixture remains outdated."
   },
+  "installation": {
+    "date": "2026-12-27",
+    "method": "Versioned installation from the registry-verified archive. Only the launcher symlink changed. Previous releases were retained.",
+    "node": "24.18.0",
+    "allHosts": {
+      "rotom": "0.6.2",
+      "pi": "1.12.0-rotom.1",
+      "sourceCommit": "de9ed4e29b4062d27263740a0d9fba0de1a79dc5",
+      "dirty": false,
+      "installedFilesPerHost": 20348,
+      "missing": 0,
+      "different": 0,
+      "checks": ["archive SHA-256", "build-info", "fresh interactive shell --version --verbose", "isolated offline RPC get_state"]
+    },
+    "hosts": {
+      "mac1": "0.6.1 to 0.6.2. The existing 0.6.1 process was left running.",
+      "mac2": "0.6.1 to 0.6.2. No previous versioned Rotom process observed.",
+      "mac3": "0.6.1 to 0.6.2. The existing 0.5.3 process was left running."
+    }
+  },
   "notVerified": [
     "live model traffic",
     "Linux runtime",
-    "machine upgrades",
+    "live background work in existing sessions",
     "OIDC publish"
   ]
 }
