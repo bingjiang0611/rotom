@@ -13,7 +13,7 @@ if [[ ${1:-} != isolated ]]; then
     NPM_CONFIG_CACHE="$work/cache" NPM_CONFIG_USERCONFIG="$work/user.npmrc" \
     NPM_CONFIG_GLOBALCONFIG="$work/global.npmrc" NPM_CONFIG_UPDATE_NOTIFIER=false \
     NPM_CONFIG_REGISTRY=https://registry.npmjs.org \
-    EXPECTED_SHA="$EXPECTED_SHA" VERSION="$VERSION" RELEASE_DIR="$RELEASE_DIR" bash "$0" isolated
+    MODE="$MODE" EXPECTED_SHA="$EXPECTED_SHA" VERSION="$VERSION" RELEASE_DIR="$RELEASE_DIR" bash "$0" isolated
 fi
 if command -v pi; then echo "Global Pi found" >&2; exit 1; fi
 test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -27,12 +27,17 @@ file="$RELEASE_DIR/rotom.tgz"
 mv "$RELEASE_DIR/bingjiang0611-rotom-$VERSION.tgz" "$file"
 
 # Use the exact registry tarball and independently verify its bytes before upgrading.
-old=$(node --input-type=module -e '
+if [[ $MODE == rehearse ]]; then
+  # The official latest and the disposable CI build have distinct commit stamps.
+  old=$VERSION
+else
+  old=$(node --input-type=module -e '
   import {preflightRelease} from "./scripts/npm-release-handoff.mjs";
   import {checkAdvance} from "./scripts/npm-release-ci.mjs";
   const {currentTag} = await preflightRelease(process.argv[1],"latest");
   checkAdvance(process.env.VERSION,currentTag);
   console.log(currentTag)' "$file")
+fi
 curl -fsS --max-time 180 "https://registry.npmjs.org/@bingjiang0611/rotom/-/rotom-$old.tgz" -o "$work/old.tgz"
 node scripts/npm-release-handoff.mjs verify "$work/old.tgz" latest
 flags=(--ignore-scripts --no-audit --no-fund --replace-registry-host=never)

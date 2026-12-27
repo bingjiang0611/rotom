@@ -18,8 +18,9 @@ export function validateRequest({version, tag, sha, mode, candidate}, manifest) 
 	assert.match(version, stable);
 	assert.match(tag, /^[a-z][a-z0-9_-]{0,31}$/u);
 	assert.match(sha, /^[a-f0-9]{40}$/u);
-	assert.ok(["prepare", "publish", "verify"].includes(mode));
-	if (mode === "prepare") assert.equal(candidate, "");
+	assert.ok(["prepare", "rehearse", "publish", "verify"].includes(mode));
+	if (mode === "rehearse") assert.equal(tag, "latest");
+	if (mode === "prepare" || mode === "rehearse") assert.equal(candidate, "");
 	else assert.match(candidate, /^[1-9]\d{0,19}$/u);
 	assert.equal(manifest.name, PACKAGE_NAME);
 	assert.equal(manifest.version, version);
@@ -66,10 +67,11 @@ export function matchCandidate({version, tag, sha, candidate}, proof, artifact, 
 	assert.ok(Number.isSafeInteger(proof.unpackedBytes) && proof.unpackedBytes > 0);
 }
 
-function requireHead({sha, version}) {
+function requireHead({sha, version, mode}) {
 	assert.equal(git("rev-parse", "HEAD"), sha);
 	assert.equal(git("status", "--porcelain"), "");
-	assert.equal(git("ls-remote", remote, "refs/heads/main", "refs/tags/v" + version), sha + "\trefs/heads/main",
+	const tags = mode === "rehearse" ? [] : ["refs/tags/v" + version];
+	assert.equal(git("ls-remote", remote, "refs/heads/main", ...tags), sha + "\trefs/heads/main",
 		"main moved or the release tag already exists");
 	assert.ok(existsSync("docs/releases/" + version + ".md"), "missing release notes");
 }
@@ -91,7 +93,7 @@ async function main(command) {
 	validateRequest(request, read("rotom/package.json"));
 	requireHead(request);
 	if (command === "guard") {
-		if (mode !== "prepare") validateRun(github("actions/runs/" + candidate), request);
+		if (mode === "verify" || mode === "publish") validateRun(github("actions/runs/" + candidate), request);
 		if (mode === "publish") {
 			const previous = github("deployments?environment=npm-production&sha=" + sha);
 			assert.deepEqual(previous, [], "Previous deployment exists. Use verify, never repeat publish.");
@@ -101,6 +103,7 @@ async function main(command) {
 			assert.equal(root.status, 200);
 			const metadata = await root.json();
 			assert.equal(metadata.name, PACKAGE_NAME);
+			if (mode === "rehearse") return assert.equal(metadata["dist-tags"].latest, version);
 			assert.ok(!Object.hasOwn(metadata.versions, version), "version already published");
 			if (tag === "latest") checkAdvance(version, metadata["dist-tags"].latest);
 		}

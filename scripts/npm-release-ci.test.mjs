@@ -16,6 +16,9 @@ const run = {
 test("dispatch requires explicit tag and exact frozen public manifest", () => {
 	validateRequest(request, manifest);
 	validateRequest({...request, mode:"prepare", candidate:""}, manifest);
+	validateRequest({...request, mode:"rehearse", candidate:""}, manifest);
+	assert.throws(() => validateRequest({...request, mode:"rehearse"}, manifest));
+	assert.throws(() => validateRequest({...request, mode:"rehearse", tag:"next", candidate:""}, manifest));
 	validateRequest({...request, mode:"verify"}, manifest);
 	for (const change of [{sha:"main"}, {version:"1.2.3/../x"}, {candidate:""}, {candidate:"-1"}, {candidate:"42\n"},
 		{mode:"prepare"}, {mode:"retry"}, {tag:""}, {tag:"--access"}, {tag:"latest\n"}, {tag:"x; echo"}]) {
@@ -31,7 +34,8 @@ test("candidate must be an original successful owner dispatch for this SHA, work
 	validateRun(run, request);
 	for (const change of [{id:124}, {run_attempt:2}, {actor:{login:"other"}}, {conclusion:"failure"}, {event:"pull_request"},
 		{head_branch:"topic"}, {head_repository:{full_name:"other/rotom"}}, {head_sha:"c".repeat(40)},
-		{display_title:"prepare " + version + " next"}, {path:".github/workflows/other.yml"}]) {
+		{display_title:"prepare " + version + " next"}, {display_title:"rehearse " + version + " latest"},
+		{path:".github/workflows/other.yml"}]) {
 		assert.throws(() => validateRun({...run, ...change}, request));
 	}
 });

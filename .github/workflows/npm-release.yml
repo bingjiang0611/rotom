@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Prepare only, publish an accepted candidate, or resume registry verification
+        description: Rehearse with latest, prepare a new release, publish or resume verification
         type: choice
-        options: [prepare, publish, verify]
+        options: [prepare, rehearse, publish, verify]
         required: true
         default: prepare
       version:
@@ -64,7 +64,7 @@ jobs:
 
   prepare:
     needs: guard
-    if: inputs.mode == 'prepare'
+    if: inputs.mode == 'prepare' || inputs.mode == 'rehearse'
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -88,7 +88,9 @@ jobs:
           echo "RELEASE_DIR=$(realpath "$RUNNER_TEMP")/acceptance/candidate" >> "$GITHUB_ENV"
       - run: bash scripts/npm-release-prepare.sh
       - run: node scripts/npm-release-ci.mjs seal
+        if: inputs.mode == 'prepare'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.mode == 'prepare'
         with:
           name: npm-candidate
           path: ${{ env.RELEASE_DIR }}

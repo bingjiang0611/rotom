@@ -11,7 +11,7 @@ const git = (...args) => execFileSync("git", args, {encoding:"utf8"}).trim();
 const sha = git("rev-parse", "HEAD");
 const request = {version, tag, sha, mode, candidate: existing};
 assert.equal(rest.length, 0);
-assert.ok(["prepare", "publish", "verify"].includes(mode), "usage: node scripts/npm-release.mjs prepare|publish|verify VERSION TAG [PREPARE_RUN_ID]");
+assert.ok(["rehearse", "prepare", "publish", "verify"].includes(mode), "usage: node scripts/npm-release.mjs rehearse|prepare|publish|verify VERSION TAG [PREPARE_RUN_ID]");
 validateRequest(mode === "publish" && !existing ? {...request, mode:"prepare"} : request,
 	JSON.parse(readFileSync("rotom/package.json", "utf8")));
 
@@ -33,7 +33,12 @@ function dispatch(action, candidate = "") {
 	const run = api("actions/runs/" + id);
 	assert.equal(run.conclusion, "success");
 	assert.equal(run.head_sha, sha);
-	if (action === "prepare") {
+	if (action === "rehearse") {
+		const {jobs} = api("actions/runs/" + id + "/jobs");
+		assert.ok(jobs.some(job => job.name === "prepare" && job.conclusion === "success"));
+		assert.ok(jobs.filter(job => ["publish","record"].includes(job.name)).every(job => job.conclusion === "skipped"));
+		assert.equal(api("actions/runs/" + id + "/artifacts").total_count, 0);
+	} else if (action === "prepare") {
 		validateRun(run, {...request, candidate:id});
 		const {artifacts} = api("actions/runs/" + id + "/artifacts");
 		assert.ok(artifacts.some(file => file.name === "npm-candidate" && !file.expired), "missing accepted package");
@@ -48,5 +53,5 @@ function dispatch(action, candidate = "") {
 	return id;
 }
 
-const candidate = existing || dispatch("prepare");
-if (mode !== "prepare") dispatch(mode, candidate);
+if (mode === "publish") dispatch("publish", existing || dispatch("prepare"));
+else dispatch(mode, existing);

@@ -6,11 +6,13 @@ npm publish 是不可逆外部写入。只有用户明确授权精确 version �
 
 ## 稳定版首选 GitHub Actions
 
+对于已公开且是 latest 的版本，运行 `node scripts/npm-release.mjs rehearse VERSION latest` 检查托管环境。它安装公开版，再用当前提交的同版本临时包覆盖并核对文件。它没有发布和写仓库权限，不上传候选，结果不能用于发布。此检查不代替新版本的跨版本升级验收。
+
 下面第 1、2 步同样适用。冻结后，从该提交的干净工作区执行。以下命令里的 VERSION 和 TAG 用已授权的实际值替换。脚本用本机 gh 身份触发工作流，npm 身份只在 GitHub 托管的发布任务里通过 OIDC 获取。普通 push、PR 和 Git 标签不触发发布。
 
 - 一次配置。先将 [npm-release.yml](../../../.github/workflows/npm-release.yml) 合入公开 main。GitHub 环境 `npm-production` 只允许 main 分支，禁止管理员绕过。用户在 npm 包设置的 Trusted Publisher 选择 GitHub Actions，填写 `bingjiang0611`、`rotom`、`npm-release.yml`、`npm-production`，允许直接 publish。无需单独管理 dist-tag 的权限，无需 npm token。只在用户确认绑定后使用发布入口。
 - 一次发版。执行 `node scripts/npm-release.mjs publish VERSION TAG`。入口先分发 prepare，再用该次返回的精确 run ID 分发 publish。只接受稳定三段版本，且新版本须高于当前 latest。标签用小写字母开头，可含数字、下划线和短横线。保护工作流文件和发布脚本，变更后先单独演练。
-- 分段执行。仅演练用 `node scripts/npm-release.mjs prepare VERSION TAG`。这一步无 OIDC 或写仓库权限。已有成功候选时用 `node scripts/npm-release.mjs publish VERSION TAG PREPARE_RUN_ID`，不可重新构建。工作流只接受维护者本人从 main 发起的首次手工运行，校验公开 SHA、来源工作流、验收结论、版本、标签、构建印记与包摘要。候选在 Actions 中保留 14 天。进入正式发布前先确保 main 未移动。
+- 分段执行。准备尚未发布的候选用 `node scripts/npm-release.mjs prepare VERSION TAG`。这一步无 OIDC 或写仓库权限。已有成功候选时用 `node scripts/npm-release.mjs publish VERSION TAG PREPARE_RUN_ID`，不可重新构建。工作流只接受维护者本人从 main 发起的首次手工运行，校验公开 SHA、来源工作流、验收结论、版本、标签、构建印记与包摘要。候选在 Actions 中保留 14 天。进入正式发布前先确保 main 未移动。
 - 构建与验收。prepare 在 macOS 独立 clone 完成第 3、4 步。历史对象以 0.5.4 审计基线分两组，每组使用现有审计器和原上限，合计覆盖此 clone 的全部 refs。打包器另审计当前树和实际 tgz。安装后的维护测试仅补齐缺少的受控文件。只有 publish 任务获得 `id-token: write`，该任务不安装产品依赖，不执行包脚本。
 - 核验与恢复。publish 提交一次。仅 record 任务有写仓库权限，按第 7–9 步核验，成功才提交记录和注解标签并原子推送。CI 无登录态的 npm 审核页面，遇到可见性延迟会限时轮询。若提交结果不明，先只读核验，禁止重新发布、重跑工作流或另起手工发布。同一 SHA 已有生产部署时拒绝再次提交。仍在原 SHA 时用 `node scripts/npm-release.mjs verify VERSION TAG PREPARE_RUN_ID` 继续核验和补记录，不会调用 publish。主线已移动或候选已过期时，先人工核对冻结证据和 registry，避免覆盖后续提交。任何本机安装都须另行授权。
 
