@@ -6,6 +6,7 @@ import {
 } from "./alt-screen-search.ts";
 import { AltScreenFlashContainer } from "./components/alt-screen-flash.ts";
 import { ScrollView } from "./components/scroll-view.ts";
+import { getRenderedLineCopyInfo, type RenderedLineCopyInfo } from "./copy-lines.ts";
 import { getKeybindings } from "./keybindings.ts";
 import { isKeyRelease } from "./keys.ts";
 import {
@@ -1472,17 +1473,55 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 			if (!box?.scrollContentLines) return undefined;
 			sourceLines = box.scrollContentLines;
 		}
-		const lines: string[] = [];
+		const lineInfos = getRenderedLineCopyInfo(sourceLines);
+		let text = "";
+		let first = true;
+		let previous: { info: RenderedLineCopyInfo; reachedContentEnd: boolean } | undefined;
 		for (let row = selection.start.row; row <= selection.end.row; row++) {
 			const line = sourceLines[row] ?? "";
 			const columns = this.getSelectionColumns(line, row, selection);
-			lines.push(
-				stripTerminalSequences(
+			const info = lineInfos?.[row];
+			let fragment = "";
+			let selectedInfo: RenderedLineCopyInfo | undefined;
+			if (info) {
+				const contentColumns = {
+					start: Math.max(columns.start, info.contentStart),
+					end: Math.min(columns.end, info.contentEnd),
+				};
+				if (contentColumns.end > contentColumns.start) {
+					fragment = stripTerminalSequences(
+						sliceByColumn(line, contentColumns.start, contentColumns.end - contentColumns.start, true),
+					).trimEnd();
+					selectedInfo = info;
+				}
+			} else {
+				fragment = stripTerminalSequences(
 					sliceByColumn(line, columns.start, Math.max(0, columns.end - columns.start), true),
-				).trimEnd(),
-			);
+				).trimEnd();
+			}
+			if (!first) {
+				if (
+					selectedInfo !== undefined &&
+					previous !== undefined &&
+					selectedInfo.continuation &&
+					previous.reachedContentEnd &&
+					selectedInfo.sourceLine === previous.info.sourceLine &&
+					columns.start <= selectedInfo.contentStart &&
+					selectedInfo.sourceStart >= previous.info.sourceEnd
+				) {
+					const gap = selectedInfo.sourceLine.slice(previous.info.sourceEnd, selectedInfo.sourceStart);
+					if (gap) text += gap;
+				} else {
+					text += "\n";
+				}
+			}
+			text += fragment;
+			first = false;
+			previous = selectedInfo
+				? { info: selectedInfo, reachedContentEnd: columns.end >= selectedInfo.contentEnd }
+				: undefined;
 		}
-		const text = lines.join("\n");
+		text = text.replace(/\n+$/, "");
 		return text.length === 0 ? undefined : text;
 	}
 

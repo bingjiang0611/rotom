@@ -1,3 +1,4 @@
+import { padRenderedLineCopyInfo } from "../copy-lines.ts";
 import {
 	type ChildLines,
 	type Component,
@@ -134,6 +135,7 @@ export class Box implements Component {
 
 		// Update cache
 		flattenLines(result);
+		padRenderedLineCopyInfo(childLines, result, { left: this.paddingX, top: this.paddingY });
 		this.cache = { childLines, width, lines: result };
 
 		return result;

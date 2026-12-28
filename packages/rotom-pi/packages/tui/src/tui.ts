@@ -3,6 +3,7 @@
  */
 
 import { performance } from "node:perf_hooks";
+import { joinRenderedLineCopyInfo } from "./copy-lines.ts";
 import { isKeyRelease, matchesKey } from "./keys.ts";
 import type { Terminal } from "./terminal.ts";
 import {
@@ -411,8 +412,10 @@ export class ChildLines {
 	joinLines(): readonly string[] {
 		if (!this.joined) {
 			const lines: string[] = new Array(this.height);
-			appendEntries(this.entries, lines, 0);
+			const leafLines: Array<readonly string[]> = [];
+			appendEntries(this.entries, lines, 0, leafLines);
 			this.joined = lines;
+			joinRenderedLineCopyInfo(leafLines, lines);
 		}
 		return this.joined;
 	}
@@ -538,13 +541,19 @@ function entryHeight(entry: ChildEntry): number {
 }
 
 /** Copy the lines of `entries` into `into` from `at` on, through nested containers; returns the next index. */
-function appendEntries(entries: readonly ChildEntry[], into: string[], at: number): number {
+function appendEntries(
+	entries: readonly ChildEntry[],
+	into: string[],
+	at: number,
+	leafLines?: Array<readonly string[]>,
+): number {
 	for (const entry of entries) {
 		if (entry.kind === "nested") {
-			at = appendEntries(entry.childLines.entries, into, at);
+			at = appendEntries(entry.childLines.entries, into, at, leafLines);
 			continue;
 		}
 		const part = entry.lines;
+		leafLines?.push(part);
 		for (let index = 0; index < part.length; index++) into[at++] = part[index]!;
 	}
 	return at;

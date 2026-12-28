@@ -76,6 +76,7 @@ export {
 	type StackOptions,
 	VStack,
 } from "./components/v-stack.ts";
+export { copyRenderedLineCopyInfo, type RenderedLineCopyInfo } from "./copy-lines.ts";
 // Editor component interface (for custom editors)
 export type { EditorComponent } from "./editor-component.ts";
 // Fuzzy matching

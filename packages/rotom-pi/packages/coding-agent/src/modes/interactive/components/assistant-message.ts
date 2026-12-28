@@ -2,6 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
 	type Component,
 	Container,
+	copyRenderedLineCopyInfo,
 	Markdown,
 	type MarkdownTheme,
 	MouseRegion,
@@ -115,6 +116,7 @@ export class AssistantMessageComponent extends Container {
 			const zoned = [...lines];
 			zoned[0] = OSC133_ZONE_START + zoned[0];
 			zoned[zoned.length - 1] = OSC133_ZONE_END + OSC133_ZONE_FINAL + zoned[zoned.length - 1];
+			copyRenderedLineCopyInfo(lines, zoned);
 			this.zoneLines = { source: lines, lines: zoned };
 		}
 		return this.zoneLines.lines;

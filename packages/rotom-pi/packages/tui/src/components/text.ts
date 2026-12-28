@@ -1,3 +1,4 @@
+import { mapWrappedLinesToSource, setRenderedLineCopyInfo } from "../copy-lines.ts";
 import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, flattenLines, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
 
@@ -73,6 +74,7 @@ export class Text implements Component {
 
 		// Wrap text (this preserves ANSI codes but does NOT pad)
 		const wrappedLines = wrapTextWithAnsi(normalizedText, contentWidth);
+		const wrappedInfos = mapWrappedLinesToSource(normalizedText, wrappedLines, paddingX);
 
 		// Add margins and background to each line
 		const leftMargin = " ".repeat(paddingX);
@@ -104,6 +106,12 @@ export class Text implements Component {
 
 		const result = [...emptyLines, ...contentLines, ...emptyLines];
 		flattenLines(result);
+		const resultInfos = [
+			...new Array<undefined>(this.paddingY).fill(undefined),
+			...wrappedInfos,
+			...new Array<undefined>(this.paddingY).fill(undefined),
+		];
+		setRenderedLineCopyInfo(result, resultInfos);
 
 		// Update cache
 		this.cachedText = this.text;

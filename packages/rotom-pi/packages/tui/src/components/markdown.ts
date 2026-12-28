@@ -1,5 +1,6 @@
 import { Lexer, Marked, type Token, Tokenizer, type TokenizerExtension, type Tokens, type TokensList } from "marked";
 import markedCjkFriendly from "marked-cjk-friendly";
+import { mapWrappedLinesToSource, type RenderedLineCopyInfo, setRenderedLineCopyInfo } from "../copy-lines.ts";
 import { renderLatex } from "../latex.ts";
 import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.ts";
 import type { Component } from "../tui.ts";
@@ -392,6 +393,7 @@ interface RenderedBlock {
 	width: number;
 	nextTokenType: string | undefined;
 	lines: string[];
+	infos: Array<RenderedLineCopyInfo | undefined>;
 	/** Highlighted lines of the block's code, keyed by language and source; they survive a resize or new spacing. */
 	highlightedCode: Map<string, string[]>;
 }
@@ -506,17 +508,21 @@ export class Markdown implements Component {
 		const blocks = new Map<string, RenderedBlock>();
 		this.blocks = new WeakRef(blocks);
 		const contentLines: string[] = [];
+		const contentInfos: Array<RenderedLineCopyInfo | undefined> = [];
 		for (let i = 0; i < tokens.length; i++) {
 			const token = tokens[i];
 			const nextTokenType = tokens[i + 1]?.type;
 			const reused = reuseBlocks ? (blocks.get(token.raw) ?? previousBlocks?.get(token.raw)) : undefined;
-			const block = reused ?? { width: -1, nextTokenType, lines: [], highlightedCode: new Map() };
+			const block = reused ?? { width: -1, nextTokenType, lines: [], infos: [], highlightedCode: new Map() };
 			if (block.width !== width || block.nextTokenType !== nextTokenType) {
 				this.renderBlock(block, token, nextTokenType, width, contentWidth);
 			}
 			if (reuseBlocks) blocks.set(token.raw, block);
 			for (const line of block.lines) {
 				contentLines.push(line);
+			}
+			for (const info of block.infos) {
+				contentInfos.push(info);
 			}
 		}
 
@@ -532,6 +538,11 @@ export class Markdown implements Component {
 
 		// Combine top padding, content, and bottom padding
 		const result = emptyLines.concat(contentLines, emptyLines);
+		setRenderedLineCopyInfo(result, [
+			...new Array<RenderedLineCopyInfo | undefined>(this.paddingY).fill(undefined),
+			...contentInfos,
+			...new Array<RenderedLineCopyInfo | undefined>(this.paddingY).fill(undefined),
+		]);
 
 		// Update cache
 		this.cachedText = this.text;
@@ -554,6 +565,7 @@ export class Markdown implements Component {
 		const rightMargin = " ".repeat(this.paddingX);
 		const bgFn = this.defaultTextStyle?.bgColor;
 		const lines: string[] = [];
+		const infos: Array<RenderedLineCopyInfo | undefined> = [];
 		// Image lines skip wrapping, so split them here: hard breaks after an image must stay separate rows.
 		const tokenLines = this.renderToken(token, contentWidth, nextTokenType).flatMap((line) =>
 			isImageLine(line) ? line.split("\n") : [line],
@@ -561,9 +573,13 @@ export class Markdown implements Component {
 		for (const line of tokenLines) {
 			if (isImageLine(line)) {
 				lines.push(line);
+				infos.push(undefined);
 				continue;
 			}
-			for (const wrappedLine of wrapTextWithAnsi(line, contentWidth)) {
+			const wrappedLines = wrapTextWithAnsi(line, contentWidth);
+			const wrappedInfos = mapWrappedLinesToSource(line, wrappedLines, this.paddingX);
+			for (let index = 0; index < wrappedLines.length; index++) {
+				const wrappedLine = wrappedLines[index]!;
 				const lineWithMargins = leftMargin + wrappedLine + rightMargin;
 				if (bgFn) {
 					lines.push(applyBackgroundToLine(lineWithMargins, width, bgFn));
@@ -572,11 +588,13 @@ export class Markdown implements Component {
 					const paddingNeeded = Math.max(0, width - visibleWidth(lineWithMargins));
 					lines.push(lineWithMargins + " ".repeat(paddingNeeded));
 				}
+				infos.push(wrappedInfos[index]);
 			}
 		}
 		this.blockHighlightedCode = undefined;
 		flattenLines(lines);
 		block.lines = lines;
+		block.infos = infos;
 		block.width = width;
 		block.nextTokenType = nextTokenType;
 	}

@@ -40,6 +40,12 @@ const oversizedByDecision = new Set([
 	// failed-compaction backoff lives in its own module and only hooks in here. Splitting the
 	// upstream class would fork it from Pi for every future merge. The user asked for this fix.
 	"packages/rotom-pi/packages/coding-agent/src/core/agent-session.ts",
+	// 2026-12-28: upstream TUI selection copies screen rows. Source-line copy metadata lives in
+	// copy-lines.ts; Text/Markdown and TuiAltScreen only record and consume it. Splitting these
+	// upstream files would fork them further from Pi for a small selection-copy fix.
+	"packages/rotom-pi/packages/tui/src/components/markdown.ts",
+	"packages/rotom-pi/packages/tui/src/tui.ts",
+	"packages/rotom-pi/packages/tui/src/tui-alt-screen.ts",
 	// 2026-12-05: the Chrome MV3 relay service worker (about 159 KB) already delegates new
 	// domain logic into focused sibling modules (e.g. observation-ranking.js) and keeps only
 	// orchestration wiring here. Maintainer approved keeping it exempt from forced slicing.
