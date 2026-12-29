@@ -123,12 +123,15 @@ export function createObservabilityExtensionV1() {
 		pi.on("turn_start", (event, ctx) => recorder?.turnStart(event, ctx));
 		pi.on("session_compaction_precompute", (event) => {
 			isBackgroundSummary = event.isBackgroundRequest;
+			if (recorder) event.observe?.(recorder.compaction.observer());
 			return true;
 		});
 		pi.on("before_provider_headers", (_event, ctx) => {
 			if (recorder && !isBackgroundSummary()) recorder.providerStart(ctx, toolSurfaceMetrics(pi));
 		});
-		pi.on("after_provider_response", (event) => recorder?.providerResponse(event.status));
+		pi.on("after_provider_response", (event) => {
+			if (!isBackgroundSummary()) recorder?.providerResponse(event.status);
+		});
 		pi.on("message_update", (event) => recorder?.messageUpdate(event));
 		pi.on("message_end", (event, ctx) => recorder?.messageEnd(event.message, ctx));
 		pi.on("tool_execution_start", (event, ctx) => recorder?.toolStart(event, ctx));
@@ -139,7 +142,7 @@ export function createObservabilityExtensionV1() {
 		pi.on("agent_settled", () => recorder?.settled());
 		pi.on("session_before_compact", (event) => recorder?.compactionStart(event));
 		pi.on("session_compact", (event) => recorder?.compactionEnd(event, false));
-		pi.on("session_compact_failed", (event) => recorder?.compactionEnd(event, true));
+		pi.on("session_compact_failed", (event, ctx) => recorder?.compactionEnd(event, true, ctx));
 		pi.on("session_shutdown", async (event) => {
 			frictionState = { enabled: false };
 			await recorder?.shutdown(event.reason);

@@ -30,6 +30,8 @@ async function startToolTurn({
 	const releaseSummary = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
 	const summaries: Array<{ context: TranscriptContext; signal?: AbortSignal }> = [];
 	const continuations: TranscriptContext[] = [];
+	const updates: Array<{ phase: string; reason?: string; totalTokens?: number }> = [];
+	const after: Array<number | undefined> = [];
 	const harness = await createHarness({
 		models,
 		settings: {
@@ -49,7 +51,21 @@ async function startToolTurn({
 				},
 			},
 		],
-		extensionFactories,
+		extensionFactories: [
+			(pi) => {
+				pi.on("session_before_compact", () => undefined);
+				pi.on("session_compaction_precompute", (event) => {
+					event.observe?.((update) => {
+						updates.push(update);
+					});
+					return true;
+				});
+				pi.on("session_compact", (event) => {
+					after.push(event.estimatedTokensAfter);
+				});
+			},
+			...(extensionFactories ?? []),
+		],
 	});
 	const respond: FauxResponseStep = (context, options) => {
 		if (getCurrentTools(context.messages).length > 0) {
@@ -106,6 +122,8 @@ async function startToolTurn({
 		continuations,
 		checkpoints,
 		checkUsage,
+		updates,
+		after,
 		getModel: harness.getModel,
 		run,
 		releaseTool,
@@ -171,6 +189,16 @@ describe("background compaction", () => {
 			expect(checkpoints()).toHaveLength(1);
 			expect(checkpoints()[0].details).toMatchObject({ precomputed: true });
 			expect(checkpoints()[0].tokensBefore).toBeGreaterThan(40000);
+			expect(turn.after).toEqual([eventsOfType("compaction_end")[0].result?.estimatedTokensAfter]);
+			expect(turn.after[0]).toBeGreaterThan(0);
+			const phases = turn.updates.map((update) => update.phase);
+			expect(phases.filter((phase) => phase !== "usage")).toEqual(
+				state === "ready"
+					? ["start", "request", "ready", "take", "end"]
+					: ["start", "request", "take", "ready", "end"],
+			);
+			expect(turn.updates.find((update) => update.phase === "usage")?.totalTokens).toBeGreaterThan(0);
+			expect(turn.updates.at(-1)?.reason).toBe("selected");
 			expect(turn.continuations).toHaveLength(1);
 			const messages = turn.continuations[0].messages.filter((message) => message.role !== "system");
 			expect(messages.map((message) => message.role)).toEqual(["user", "user", "assistant", "toolResult", "user"]);
@@ -184,6 +212,27 @@ describe("background compaction", () => {
 			turn.checkUsage();
 		},
 	);
+
+	it("isolates failing observers from the summary and usage accounting", async () => {
+		const turn = await startToolTurn({
+			extensionFactories: [
+				(pi) => {
+					pi.on("session_before_compact", () => undefined);
+					pi.on("session_compaction_precompute", (event) => {
+						event.observe?.(() => {
+							throw new Error("observer failure");
+						});
+						return true;
+					});
+				},
+			],
+		});
+		turn.releaseSummary.resolve(fauxAssistantMessage("usable"));
+		turn.releaseTool.resolve();
+		await turn.run;
+		expect(turn.checkpoints()[0].summary).toContain("usable");
+		turn.checkUsage();
+	});
 
 	it("allows another tool call and settles the run without waiting or starting another summary", async () => {
 		const turn = await startToolTurn({ result: "small", secondTool: true });
@@ -295,6 +344,7 @@ describe("background compaction", () => {
 		turn.releaseSummary.resolve(fauxAssistantMessage("obsolete"));
 		expect(turn.checkpoints()).toHaveLength(0);
 		expect(turn.session.getLastAssistantText()).toBe(target === "model" ? "finished" : "old answer");
+		expect(turn.updates.at(-1)).toEqual({ phase: "end", reason: target });
 	});
 
 	it("does not let one extension opt in on behalf of a different compaction hook", async () => {
@@ -348,6 +398,7 @@ describe("background compaction", () => {
 		turn.releaseTool.resolve();
 		await turn.run;
 		expect(hook).toHaveBeenCalledWith("threshold");
+		expect(turn.updates.at(-1)?.reason).toBe(choice === "cancel" ? "cancelled" : "extension");
 		expect(turn.checkpoints().map((entry) => entry.summary)).toEqual(
 			choice === "cancel" ? [] : ["extension summary"],
 		);
@@ -378,6 +429,11 @@ describe("background compaction", () => {
 			expect(turn.checkpoints()).toHaveLength(1);
 			expect(turn.checkpoints()[0].summary).toContain("fresh summary");
 			expect(turn.checkpoints()[0].summary).not.toContain("obsolete");
+			// The retained tail can immediately enter the band for the next candidate.
+			expect(turn.updates.filter((update) => update.phase === "end")).toEqual([
+				{ phase: "end", reason: reason === "edit" ? "stale" : reason === "error" ? "error" : "oversized" },
+			]);
+			if (reason === "oversized tail") expect(turn.updates.filter((u) => u.phase === "start")).toHaveLength(2);
 			if (reason === "edit") expect(JSON.stringify(turn.summaries.slice(1))).toContain("new task");
 			expect(turn.eventsOfType("compaction_end")).toHaveLength(1);
 			expect(turn.session.getLastAssistantText()).toBe("finished");

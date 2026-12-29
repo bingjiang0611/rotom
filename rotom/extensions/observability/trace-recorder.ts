@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { CompactionMetrics } from "./compaction-metrics.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LOCAL_TRACE_SCHEMA_V1, boundedTag, finiteNumber, record, type TraceAttributes, type TraceStatus } from "./trace-schema.ts";
 import { assistantAttributes, contextUsageAttributes, modelAttributes, providerErrorAttributes, statusFromAssistant, summaryCallAttributes, usageAttributes } from "./model-metadata.ts";
@@ -40,10 +41,9 @@ export class LocalTraceRecorderV1 {
 	private prefillSpan?: ActiveSpan;
 	private streamPhaseSpan?: ActiveSpan;
 	private streamPhase?: "reasoning" | "generation";
+	readonly compaction: CompactionMetrics;
 	private compactionSpan?: ActiveSpan;
 	private compactionRequestStarts = 0;
-	private compactionSequence = 0;
-	private activeCompactionSequence?: number;
 	private pendingCompactionSequence?: number;
 	private readonly toolSpans = new Map<string, { span: ActiveSpan; updates: number; capabilityGroup?: string }>();
 	private previousToolSchemaDigest?: string;
@@ -52,6 +52,7 @@ export class LocalTraceRecorderV1 {
 		this.writer = writer;
 		this.sessionId = sessionId;
 		this.sessionSpan = this.startSpan("pi.session.runtime", undefined, startAttributes);
+		this.compaction = new CompactionMetrics(writer, { ...this.sessionSpan, sessionId });
 	}
 
 	private startSpan(name: string, parent?: ActiveSpan, attributes: TraceAttributes = {}): ActiveSpan {
@@ -324,38 +325,36 @@ export class LocalTraceRecorderV1 {
 	compactionStart(event: any): void {
 		this.finishProvider("unknown", { "pi.ai.request.end_reason": "compaction_started" });
 		if (this.compactionSpan) this.endSpan(this.compactionSpan, "unknown", {
-			...(this.activeCompactionSequence !== undefined ? { "pi.compaction.sequence": this.activeCompactionSequence } : {}),
+			"pi.compaction.sequence": this.compaction.sequence,
 		});
-		const sequence = ++this.compactionSequence;
-		this.activeCompactionSequence = sequence;
+		this.compaction.start(event.branchEntries?.at(-1)?.id);
 		this.compactionRequestStarts = 0;
 		this.compactionSpan = this.startSpan("pi.session.compaction", this.operationSpan ?? this.sessionSpan, {
-			"pi.compaction.sequence": sequence,
+			"pi.compaction.sequence": this.compaction.sequence,
 			"pi.compaction.reason": boundedTag(event.reason, 32) ?? "unknown",
 			"pi.compaction.will_retry": event.willRetry === true,
 			...(finiteNumber(event.preparation?.tokensBefore) !== undefined ? { "pi.compaction.tokens_before": finiteNumber(event.preparation.tokensBefore)! } : {}),
 		});
 	}
 
-	compactionEnd(event: any, failed: boolean): void {
+	compactionEnd(event: any, failed: boolean, ctx?: ExtensionContext): void {
 		if (!this.compactionSpan) return;
+		const metrics = this.compaction.end(event, failed, ctx);
 		const status: TraceStatus = failed ? (event.aborted === true ? "aborted" : "error") : "ok";
-		const sequence = this.activeCompactionSequence;
 		const errorAttributes = status === "error" ? this.failureAttributes(event.errorMessage) : {};
 		this.finishProvider(status, { ...errorAttributes, ...usageAttributes(event.compactionEntry?.usage) });
 		this.endSpan(this.compactionSpan, status, {
 			...errorAttributes,
-			...(sequence !== undefined ? { "pi.compaction.sequence": sequence } : {}),
+			"pi.compaction.sequence": this.compaction.sequence,
 			"pi.compaction.reason": boundedTag(event.reason, 32) ?? "unknown",
 			"pi.compaction.will_retry": event.willRetry === true,
 			"pi.compaction.from_extension": event.fromExtension === true,
-			"pi.compaction.precomputed": !failed && !event.fromExtension && event.compactionEntry?.details?.precomputed === true,
+			...metrics,
 			"pi.compaction.request_starts": this.compactionRequestStarts,
 			...summaryCallAttributes(event.summaryCalls),
 		});
-		if (!failed && sequence !== undefined) this.pendingCompactionSequence = sequence;
+		if (!failed) this.pendingCompactionSequence = this.compaction.sequence;
 		this.compactionSpan = undefined;
-		this.activeCompactionSequence = undefined;
 	}
 
 	settled(): void { this.finishOperation(this.operationStatus); }
@@ -413,13 +412,14 @@ export class LocalTraceRecorderV1 {
 	}
 
 	async shutdown(reason: string): Promise<void> {
+		const metrics = this.compaction.shutdown();
 		if (this.compactionSpan) {
 			this.finishProvider("aborted");
 			this.endSpan(this.compactionSpan, "aborted", {
-				...(this.activeCompactionSequence !== undefined ? { "pi.compaction.sequence": this.activeCompactionSequence } : {}),
+				...metrics,
+				"pi.compaction.sequence": this.compaction.sequence,
 			});
 			this.compactionSpan = undefined;
-			this.activeCompactionSequence = undefined;
 		}
 		if (this.operationSpan) this.finishOperation("aborted");
 		this.endSpan(this.sessionSpan, "ok", { "pi.session.shutdown_reason": boundedTag(reason, 32) ?? "unknown" });

@@ -10,6 +10,31 @@ import { type CompactionSettings, estimateTokens } from "./context-estimation.ts
 
 const background = new AsyncLocalStorage<boolean>();
 
+type Disposition =
+	| "selected"
+	| "error"
+	| "timeout"
+	| "oversized"
+	| "stale"
+	| "model"
+	| "thinking"
+	| "branch"
+	| "overflow"
+	| "extension"
+	| "cancelled"
+	| "disabled"
+	| "reload"
+	| "manual"
+	| "abort";
+
+type Observation =
+	| { phase: "start"; tokensBefore: number; model: string; provider: string }
+	| { phase: "request" | "take" | "ready" }
+	| { phase: "usage"; totalTokens: number }
+	| { phase: "end"; reason: Disposition };
+
+type Observer = (update: Observation) => void;
+
 /** A synchronous, read-only admission check. A before-compact interceptor may own
  * summarization or forbid it altogether. Never send history ahead of such a hook
  * unless the extension explicitly supports it. The normal hook still runs at commit. */
@@ -18,19 +43,27 @@ export interface CompactionPrecomputeEvent {
 	sessionManager: Pick<SessionManager, "getBranch">;
 	/** Test the current async request, even if a foreground request is in flight too. */
 	isBackgroundRequest: () => boolean;
+	/** Per-candidate metadata only. No updates if another extension vetoes admission. */
+	observe?: (observer: Observer) => void;
 }
 
 declare module "../extensions/types.ts" {
+	interface SessionCompactEvent {
+		/** Estimate of the committed projection, not the next provider's input usage. */
+		estimatedTokensAfter?: number;
+	}
+
 	interface ExtensionAPI {
 		on(event: "session_compaction_precompute", handler: (event: CompactionPrecomputeEvent) => boolean): () => void;
 	}
 }
 
-function admitted(extensions: Extension[], branch: SessionEntry[]): boolean {
+function admitted(extensions: Extension[], branch: SessionEntry[], observers: Observer[]): boolean {
 	const event: CompactionPrecomputeEvent = {
 		type: "session_compaction_precompute",
 		sessionManager: { getBranch: () => branch },
 		isBackgroundRequest: () => background.getStore() === true,
+		observe: (observer) => observers.push(observer),
 	};
 	for (const extension of extensions) {
 		if (!extension.handlers.get("session_before_compact")?.length) continue;
@@ -64,6 +97,7 @@ interface Origin {
 interface Candidate extends Origin {
 	controller: AbortController;
 	result: Promise<CompactionResult | undefined>;
+	report: Observer;
 }
 
 /** Cap the head start on large windows, and leave most of a small window intact. */
@@ -126,10 +160,11 @@ function fits(result: CompactionResult, { manager, settings, model }: Context): 
 export class PrecomputedCompaction {
 	private candidate?: Candidate;
 
-	clear(): void {
+	clear(reason: Disposition): void {
 		const pending = this.candidate;
 		this.candidate = undefined;
 		pending?.controller.abort();
+		pending?.report({ phase: "end", reason });
 	}
 
 	start(
@@ -142,7 +177,20 @@ export class PrecomputedCompaction {
 		const { manager, settings, stream } = context;
 		const branch = manager.getBranch();
 		const plan = prepareCompaction(branch, settings);
-		if (!plan || !inBand(plan.tokensBefore, context) || !admitted(context.extensions, branch)) return;
+		const observers: Observer[] = [];
+		if (!plan || !inBand(plan.tokensBefore, context) || !admitted(context.extensions, branch, observers)) return;
+
+		const report: Observer = (update) => {
+			for (const observer of observers) {
+				try {
+					const result: unknown = observer({ ...update });
+					if (result instanceof Promise) void result.catch(() => {});
+				} catch {
+					// Instrumentation cannot veto work or interrupt accounting.
+				}
+			}
+			if (update.phase === "end") observers.length = 0;
+		};
 
 		const origin = compactionOrigin(context, branch);
 		const { length, anchor, sessionId } = origin;
@@ -152,10 +200,12 @@ export class PrecomputedCompaction {
 		// a completed half of a split turn. Do not add the cost again at adoption.
 		const metered: StreamFn = async (model, transcript, options) => {
 			signal.throwIfAborted();
+			report({ phase: "request" });
 			const response = await stream(model, transcript, options);
 			void response
 				.result()
 				.then(({ usage }) => {
+					report({ phase: "usage", totalTokens: usage.totalTokens });
 					if (manager.getSessionId() === sessionId && manager.getBranch()[length - 1]?.id === anchor) {
 						record(usage);
 					}
@@ -165,16 +215,36 @@ export class PrecomputedCompaction {
 		};
 		// A failed attempt occupies its slot until the normal threshold. Retrying
 		// on every tool call can otherwise multiply a long session's cost.
+		report({
+			phase: "start",
+			tokensBefore: plan.tokensBefore,
+			model: context.model.id,
+			provider: context.model.provider,
+		});
 		const request = background.run(true, () => summarize(plan, signal, metered));
-		const result = raceWithAbortSignal(request, signal).catch(() => undefined);
-		this.candidate = { ...origin, controller, result };
+		const result = raceWithAbortSignal(request, signal).then(
+			(value) => {
+				report({ phase: "ready" });
+				return value;
+			},
+			() => {
+				report({ phase: "end", reason: signal.aborted ? "timeout" : "error" });
+				return undefined;
+			},
+		);
+		this.candidate = { ...origin, controller, result, report };
 	}
 
 	async take(current: Context, tokensBefore: number): Promise<CompactionResult | undefined> {
 		const pending = this.candidate;
 		if (!pending || !isCurrentCompaction(pending, current)) return undefined;
+		pending.report({ phase: "take" });
 		const result = await pending.result;
-		if (!result || pending.controller.signal.aborted || !fits(result, current)) return undefined;
+		if (!result || pending.controller.signal.aborted) return undefined;
+		if (!fits(result, current)) {
+			pending.report({ phase: "end", reason: "oversized" });
+			return undefined;
+		}
 		const details = typeof result.details === "object" ? result.details : undefined;
 		return { ...result, tokensBefore, details: { ...details, precomputed: true } };
 	}

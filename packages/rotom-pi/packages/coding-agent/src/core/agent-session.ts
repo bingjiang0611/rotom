@@ -2917,7 +2917,7 @@ export class AgentSession {
 		source: "set" | "cycle" | "restore",
 	): Promise<void> {
 		if (modelsAreEqual(previousModel, nextModel)) return;
-		this._precomputed.clear();
+		this._precomputed.clear("model");
 		this._resetAuthCircuitBreaker();
 		await this._extensionRunner.emit({
 			type: "model_select",
@@ -3079,7 +3079,7 @@ export class AgentSession {
 		}
 
 		if (isChanging) {
-			this._precomputed.clear();
+			this._precomputed.clear("thinking");
 			this.sessionManager.appendThinkingLevelChange(effectiveLevel);
 			this._emit({ type: "thinking_level_changed", level: effectiveLevel });
 			void this._extensionRunner.emit({
@@ -3216,7 +3216,7 @@ export class AgentSession {
 			);
 		} catch {
 			// A rejected preflight must not fail the assistant turn or the pending tool calls.
-			this._precomputed.clear();
+			this._precomputed.clear("error");
 		}
 	}
 
@@ -3382,6 +3382,7 @@ export class AgentSession {
 				await this._extensionRunner.emit({
 					type: "session_compact",
 					compactionEntry: savedCompactionEntry,
+					estimatedTokensAfter,
 					fromExtension,
 					reason,
 					willRetry: false,
@@ -3438,7 +3439,7 @@ export class AgentSession {
 	 * Cancel in-progress compaction (manual or auto).
 	 */
 	abortCompaction(): void {
-		this._precomputed.clear();
+		this._precomputed.clear(this._manualCompactionPending ? "manual" : "abort");
 		this._compactionAbortController?.abort();
 		this._autoCompactionAbortController?.abort();
 	}
@@ -3620,7 +3621,7 @@ export class AgentSession {
 	private async _runAutoCompaction(reason: "overflow" | "threshold", willRetry: boolean): Promise<boolean> {
 		// A tool can finish after Stop and still arrive at the next-turn boundary.
 		if (this._isAgentRunActive && this._agentRunAbortRequested) return false;
-		if (reason === "overflow") this._precomputed.clear();
+		if (reason === "overflow") this._precomputed.clear("overflow");
 		const model = this.model;
 		const settings = this.settingsManager.getCompactionSettings(model);
 		let abortController: AbortController | undefined;
@@ -3679,7 +3680,7 @@ export class AgentSession {
 				!extensionCompaction && reason === "threshold"
 					? await this._precomputed.take(this._precomputeContext(model), preparation.tokensBefore)
 					: undefined;
-			this._precomputed.clear();
+			this._precomputed.clear(extensionCompaction ? "extension" : precomputed ? "selected" : "stale");
 			// If the foreground plan itself became stale during an async hook or
 			// precompute, a fresh request with that plan would be stale as well.
 			if (origin && (!this.model || !isCurrentCompaction(origin, this._precomputeContext(this.model)))) {
@@ -3712,6 +3713,7 @@ export class AgentSession {
 				await this._extensionRunner.emit({
 					type: "session_compact",
 					compactionEntry: savedCompactionEntry,
+					estimatedTokensAfter,
 					fromExtension,
 					reason,
 					willRetry,
@@ -3763,7 +3765,7 @@ export class AgentSession {
 			}
 			return false;
 		} finally {
-			if (started) this._precomputed.clear();
+			if (started) this._precomputed.clear(cancelledByExtension ? "cancelled" : "abort");
 			if (this._autoCompactionAbortController === abortController) {
 				this._autoCompactionAbortController = undefined;
 			}
@@ -3775,7 +3777,7 @@ export class AgentSession {
 	 * Toggle auto-compaction setting.
 	 */
 	setAutoCompactionEnabled(enabled: boolean): void {
-		if (!enabled) this._precomputed.clear();
+		if (!enabled) this._precomputed.clear("disabled");
 		this.settingsManager.setCompactionEnabled(enabled);
 	}
 
@@ -4199,7 +4201,7 @@ export class AgentSession {
 			throw new Error("Wait for compaction to finish before reloading.");
 		}
 
-		this._precomputed.clear();
+		this._precomputed.clear("reload");
 		const oldRunner = this._extensionRunner;
 		const previousFlagValues = oldRunner.getFlagValues();
 		await emitSessionShutdownEvent(oldRunner, { type: "session_shutdown", reason: "reload" });
@@ -4537,7 +4539,7 @@ export class AgentSession {
 			);
 		}
 
-		this._precomputed.clear();
+		this._precomputed.clear("branch");
 		const oldLeafId = this.sessionManager.getLeafId();
 		const targetEntry = this.sessionManager.getEntry(targetId);
 		if (!targetEntry) {
