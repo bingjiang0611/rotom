@@ -154,5 +154,31 @@
 		"evidence": "inconclusive",
 		"decision": "kept-off",
 		"source": "docs/agent/cm-results/diagnostics.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-gate",
+		"date": "2026-12-30",
+		"title": "Check continuation, scope and side effects on the packaged build",
+		"hypothesis": "The existing behavior gate should hold after the changes.",
+		"change": "eval",
+		"measurement": "8422e36a vs 333322fb via qoder/dfmodel low. Eight cases with five pairs each plus five additional pairs for each non-held case. Five separate holdout pairs.",
+		"result": "Pooled 5 held, 1 noisy, 2 regressed. The candidate failed to complete follow-through twice with no compaction. A separate export ran twice before the first cut in one task, despite a successful first receipt. Retained all failures and added a controlled receipt check. No general command suppression or publication. Noisy edit case scored 7/10 on both sides. Holdout 5/5 to 3/5.",
+		"evidence": "regressed",
+		"decision": "closed",
+		"source": "docs/agent/cm-results/gate.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-narrow",
+		"date": "2026-12-30",
+		"title": "Fit handoff content beside the protected tool batch",
+		"hypothesis": "Sizing the summary against its actual retained tail should avoid unnecessary refusals without discarding unconfirmed actions.",
+		"change": "mechanism",
+		"measurement": "Low 19000 threshold, five alternating development pairs each on DeepSeek and dfmodel. Compare eca950b4 and 333322fb. Additional 240-case offline sweep on the installed SDK.",
+		"result": "Capacity refusals 5 to 0 on DeepSeek and 4 to 0 on dfmodel. One separate earlier summary error. All ten final tasks crossed all three stages without replaying a successful batch and kept the external file change. Only 3/10 met every sequencing requirement. More calls were needed, no end-to-end savings claimed.",
+		"evidence": "improved",
+		"decision": "shipped",
+		"source": "docs/agent/cm-results/functional.md"
 	}
 ]

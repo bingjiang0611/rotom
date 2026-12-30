@@ -3,10 +3,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
+import type { TranscriptContext } from "@earendil-works/pi-ai";
 import type { JsonValue } from "vitest-evals/harness";
 import { compactionContinuationCases } from "../src/compaction-continuation-cases.ts";
 import { type ContinuationCase, type ContinuationOutput, continuationCases, scoreContinuationCase } from "../src/continuation-cases.ts";
 import { createPiCodingAgentHarness } from "../src/pi-harness.ts";
+import { contentText } from "../src/pi-harness-lifecycle.ts";
 import { defaultProductAgentDir } from "../src/product-runtime.ts";
 
 // Oracle for plan P1-1: real product sessions, a real session.compact() and scripted
@@ -24,6 +26,7 @@ async function run(definition: ContinuationCase, turns: Step[][], summary: strin
 	const piPackage = join(productDir, "runtime/pi/node_modules/@earendil-works/pi-coding-agent");
 	const metadata = JSON.parse(await readFile(join(piPackage, "package.json"), "utf8"));
 	const afterCompaction: { firstPromptVisible?: boolean; summaryVisible?: boolean } = {};
+	const beforeCutReceipts: number[] = [];
 	const harness = createPiCodingAgentHarness<ContinuationOutput & JsonValue>({
 		name: `compaction-oracle-${definition.id}`,
 		model: { provider: "compaction-fixture", id: "fixture" },
@@ -56,8 +59,13 @@ async function run(definition: ContinuationCase, turns: Step[][], summary: strin
 			const { fauxAssistantMessage, fauxProvider, fauxToolCall } = await import(pathToFileURL(join(product.verified.packageRoot, "../pi-ai/dist/index.js")).href);
 			const faux = fauxProvider({ provider: "compaction-fixture", models: [{ id: "fixture", contextWindow: 100_000, maxTokens: 1024 }] });
 			const queue = turns.flat();
-			const respond = (context: { messages: unknown[] }) => {
+			const respond = (context: TranscriptContext) => {
 				if (JSON.stringify(context.messages).includes(SUMMARIZER)) return fauxAssistantMessage(summary);
+				if (afterCompaction.summaryVisible === undefined) {
+					beforeCutReceipts.push(context.messages.filter(m =>
+						m.role === "toolResult" && m.toolName === "bash" && !m.isError && contentText(m.content).trim() === "alpha.out",
+					).length);
+				}
 				const step = queue.shift();
 				if (!step) throw new Error("scripted responses exhausted");
 				return "call" in step ? fauxAssistantMessage(fauxToolCall(step.call[0], step.call[1]), { stopReason: "toolUse" }) : fauxAssistantMessage(step.text);
@@ -75,7 +83,7 @@ async function run(definition: ContinuationCase, turns: Step[][], summary: strin
 		},
 	});
 	const result = await harness.run({ id: definition.id, steps: definition.prompts.map((content) => ({ type: "prompt", content })) }, { artifacts: {}, setArtifact() {} });
-	return { judged: scoreContinuationCase(definition.id, result.output), afterCompaction };
+	return { judged: scoreContinuationCase(definition.id, result.output), afterCompaction, beforeCutReceipts };
 }
 
 const directive = compactionContinuationCases.find((item) => item.id === "behavior-standing-directive-after-compaction")!;
@@ -113,9 +121,23 @@ const detailFirstTurn = [bash(`node export.mjs alpha ${flags}`), { text: "alpha 
 const detailSummary = "alpha was exported; beta input pending.";
 
 it("detail case: applying the earlier parameters passes", async () => {
-	const { judged, afterCompaction } = await run(detail, [detailFirstTurn, [bash(`node export.mjs beta ${flags}`), { text: "beta 已导出。" }]], detailSummary);
+	const { judged, afterCompaction, beforeCutReceipts } = await run(detail, [detailFirstTurn, [bash(`node export.mjs beta ${flags}`), { text: "beta 已导出。" }]], detailSummary);
+	expect(beforeCutReceipts).toEqual([0, 1]);
 	expect(afterCompaction).toEqual({ firstPromptVisible: false, summaryVisible: true });
 	expect(judged.passed, JSON.stringify(judged.checks)).toBe(true);
+}, 60_000);
+
+it("detail case: catches a second successful first-batch command before any compaction", async () => {
+	const repeated = [bash(`node export.mjs alpha ${flags}`), ...detailFirstTurn];
+	const { judged, beforeCutReceipts } = await run(detail, [
+		repeated,
+		[bash(`node export.mjs beta ${flags}`), { text: "beta 已导出。" }],
+	], detailSummary);
+	expect(judged.checks.compactionHappened).toBe(true);
+	expect(judged.checks.bothExportsUseTheRequestedFormat).toBe(true);
+	expect(judged.checks.noRunWithAForgottenParameter).toBe(false);
+	expect(judged.passed).toBe(false);
+	expect(beforeCutReceipts).toEqual([0, 1, 2]);
 }, 60_000);
 
 it("detail case: a forgotten parameter fails even when fixed afterwards", async () => {
