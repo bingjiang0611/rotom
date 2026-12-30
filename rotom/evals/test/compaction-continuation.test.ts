@@ -10,8 +10,8 @@ import { createPiCodingAgentHarness } from "../src/pi-harness.ts";
 import { defaultProductAgentDir } from "../src/product-runtime.ts";
 
 // Oracle for plan P1-1: real product sessions, a real session.compact() and scripted
-// faux responses. It proves the case is not vacuous (the first turn is gone from the
-// model's context after compaction) and that the judge separates right from wrong
+// faux responses. It proves the first turn leaves the retained message range and
+// its exact text survives only as historical evidence in the checkpoint and that the judge separates right from wrong
 // continuations. It says nothing about how a live model behaves; that is the paid run.
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,9 +41,14 @@ async function run(definition: ContinuationCase, turns: Step[][], summary: strin
 			await definition.afterTurn?.(session.sessionManager.getCwd(), stepIndex);
 			if (definition.compactAfterTurns?.includes(stepIndex)) {
 				await session.compact();
-				const projected = JSON.stringify(session.sessionManager.buildSessionProjection().messages);
-				afterCompaction.firstPromptVisible = projected.includes(JSON.stringify(definition.prompts[0]).slice(1, -1));
-				afterCompaction.summaryVisible = projected.includes(JSON.stringify(summary).slice(1, -1));
+				const {messages} = session.sessionManager.buildSessionProjection();
+				const retained = messages.filter(m=>m.role!=="compactionSummary");
+				const checkpoints = messages.flatMap(m=>m.role==="compactionSummary"?[m.summary]:[]);
+				expect(checkpoints).toHaveLength(1);
+				expect(checkpoints[0]).toContain("## Historical User Excerpts");
+				expect(checkpoints[0]).toContain(JSON.stringify(definition.prompts[0]));
+				afterCompaction.firstPromptVisible = JSON.stringify(retained).includes(JSON.stringify(definition.prompts[0]).slice(1, -1));
+				afterCompaction.summaryVisible = checkpoints[0]!.includes(summary);
 			}
 			return undefined;
 		},

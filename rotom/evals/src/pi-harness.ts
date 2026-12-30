@@ -88,6 +88,8 @@ export type PiCodingAgentHarnessOptions = {
 	/** Read-only eval probes may need to observe events before a product handler cancels them. */
 	inlineExtensionsFirst?: boolean;
 	setupWorkspace?: (context: PiEvalWorkspaceContext) => void | Promise<void>;
+	/** Configure an isolated scenario using the actual selected window before the first prompt. */
+	beforeSteps?: (session: AgentSession) => void | Promise<void>;
 	/** Optional bounded continuation after a successful prompt; the caller owns the bound. */
 	continuePrompt?: (context: { session: AgentSession; stepIndex: number; signal?: AbortSignal }) => string | undefined | Promise<string | undefined>;
 	modelRuntimeFactory?: (context: {
@@ -357,6 +359,7 @@ async function runPiCodingAgent<TOutput extends JsonValue>(
 			signal?.addEventListener("abort", abort, { once: true });
 			try {
 				signal?.throwIfAborted();
+				await options.beforeSteps?.(evalSession);
 				const steps = normalizeSteps(input);
 				let response: string | undefined;
 				const continuation = options.continuePrompt;
