@@ -154,6 +154,12 @@ export function shouldCompact(contextTokens: number, contextWindow: number, sett
 	return contextTokens > contextWindow - settings.reserveTokens;
 }
 
+/** Both the cut and the final checkpoint must fit beside the current system message. */
+export function checkpointBudget(messages: AgentMessage[], window: number, settings: CompactionSettings): number {
+	const system = getCurrentSystemMessage(messages);
+	return window - settings.reserveTokens - (system ? estimateTokens(system) : 0);
+}
+
 const ESTIMATED_IMAGE_CHARS = 4800;
 
 function estimateTextAndImageContentChars(content: string | Array<{ type: string; text?: string }>): number {

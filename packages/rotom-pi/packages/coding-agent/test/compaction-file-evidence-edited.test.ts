@@ -20,6 +20,7 @@ const result = (s: SessionManager, id = "w") =>
 	});
 
 async function save(s: SessionManager) {
+	s.appendMessage(fauxAssistantMessage("Results reviewed."));
 	const tail = ask(s);
 	const plan = prepareCompaction(s.getBranch(), settings)!;
 	const summary = await compact(plan, model, undefined, undefined, undefined, undefined, undefined, () => {
@@ -103,6 +104,7 @@ describe("checkpoint evidence after context edits", () => {
 		ask(s);
 		const original = s.appendMessage(fauxAssistantMessage(write(path)));
 		result(s);
+		s.appendMessage(fauxAssistantMessage("Results reviewed."));
 		const tail = ask(s);
 		s.appendContextEdit(original, { content: [write("replacement.ts")] });
 		const plan = prepareCompaction(s.getBranch(), settings)!;

@@ -1,6 +1,101 @@
-import { createAssistantMessageEventStream, fauxAssistantMessage } from "@earendil-works/pi-ai";
+import {
+	createAssistantMessageEventStream,
+	fauxAssistantMessage,
+	fauxToolCall,
+	getCurrentTools,
+} from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createHarness } from "./harness.ts";
+
+it.each([24576, 32768, 64000])(
+	"fits the default retained tail to a %i model without changing the user's settings",
+	async (contextWindow) => {
+		const h = await createHarness({
+			models: [{ id: "window", contextWindow, maxTokens: 2048 }],
+			tools: [],
+			settings: { compaction: { enabled: false }, retry: { enabled: false } },
+		});
+		onTestFinished(h.cleanup);
+		for (let i = 0; i < 25; i++) {
+			h.sessionManager.appendMessage({ role: "user", content: `row-${i}${"o".repeat(3900)}`, timestamp: i });
+			h.sessionManager.appendMessage(fauxAssistantMessage("short"));
+		}
+		const settings = h.settingsManager.getCompactionSettings(h.session.model);
+		h.setResponses([fauxAssistantMessage("## Goal\nContinue."), fauxAssistantMessage("## Goal\nContinue.")]);
+		const result = await h.session.compact();
+		expect(result.estimatedTokensAfter).toBeLessThan(contextWindow - settings.reserveTokens);
+		expect(h.sessionManager.getBranch().filter((e) => e.type === "compaction")).toHaveLength(1);
+		const count = h.session.messages.filter((m) => m.role === "user").length;
+		expect(count).toBeGreaterThan(0);
+		if (contextWindow === 64000) expect(count).toBe(21);
+		expect(h.settingsManager.getCompactionSettings(h.session.model)).toEqual(settings);
+	},
+);
+
+it.each([false, true])(
+	"keeps an entire undelivered tool batch before the next request (boundary notice %s)",
+	async (notice) => {
+		const markers = ["ONLY-FIRST-RECEIPT", "ONLY-SECOND-RECEIPT"];
+		const h = await createHarness({
+			models: [{ id: "window", contextWindow: 5000, maxTokens: 1024 }],
+			tools: [
+				{
+					name: "sample",
+					label: "sample",
+					description: "sample",
+					parameters: Type.Object({}),
+					async execute(id) {
+						return {
+							content: [
+								{ type: "text", text: "x".repeat(1550) + markers[id === "c0" ? 0 : 1] + "y".repeat(1550) },
+							],
+							details: {},
+						};
+					},
+				},
+			],
+			settings: {
+				compaction: { enabled: true, keepRecentTokens: 300, reserveTokens: 1200 },
+				retry: { enabled: false },
+			},
+			extensionFactories: [
+				(pi) => {
+					pi.on("turn_end", (e) =>
+						notice && e.toolResults.length
+							? {
+									entries: [
+										{ type: "custom_message", customType: "notice", content: "keep working", display: false },
+									],
+								}
+							: undefined,
+					);
+					pi.on("session_before_compact", () => {});
+				},
+			],
+		});
+		onTestFinished(h.cleanup);
+		const sent: string[] = [];
+		const stream = h.session.agent.streamFunction;
+		h.session.agent.streamFunction = (model, ctx, options) => {
+			if (getCurrentTools(ctx.messages).length) sent.push(JSON.stringify(ctx.messages));
+			return stream(model, ctx, options);
+		};
+		h.setResponses([
+			fauxAssistantMessage("ok"),
+			fauxAssistantMessage(
+				markers.map((_, i) => fauxToolCall("sample", {}, { id: `c${i}` })),
+				{ stopReason: "toolUse" },
+			),
+			...Array.from({ length: 5 }, () => fauxAssistantMessage("## Goal\nContinue.")),
+		]);
+		await h.session.prompt("a".repeat(8000));
+		await h.session.prompt("get samples");
+		expect(h.eventsOfType("compaction_end").map((e) => e.outcome)).toEqual(["compacted"]);
+		for (const marker of markers) expect(sent.at(-1)).toContain(marker);
+		if (notice) expect(sent.at(-1)).toContain("keep working");
+	},
+);
 
 describe("foreground checkpoint capacity", () => {
 	for (const reason of ["manual", "threshold"] as const) {

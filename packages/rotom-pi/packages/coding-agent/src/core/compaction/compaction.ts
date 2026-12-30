@@ -16,7 +16,7 @@ import {
 	type SessionProjection,
 } from "../session-manager.ts";
 import { combineUsage } from "../usage-totals.ts";
-import { type CompactionSettings, estimateProjectedContextTokens } from "./context-estimation.ts";
+import { type CompactionSettings, checkpointBudget, estimateProjectedContextTokens } from "./context-estimation.ts";
 import { findProjectedCutPoint } from "./cut-point.ts";
 import { buildFileEvidence, carriedFileListSuffix, checkpointFileOps, type FileEvidence } from "./file-evidence.ts";
 import {
@@ -33,6 +33,7 @@ import {
 	capCompactionSummary,
 	compactionHistory,
 	finalizeCompactionSummary,
+	MAX_COMPACTION_SUMMARY_TOKENS,
 } from "./summary-format.ts";
 import type { FileOperations } from "./utils.ts";
 
@@ -140,7 +141,7 @@ export function prepareCompaction(
 	pathEntries: SessionEntry[],
 	settings: CompactionSettings,
 	options: {
-		model?: Pick<Model<string>, "provider" | "id">;
+		model?: Pick<Model<string>, "provider" | "id"> & Partial<Pick<Model<string>, "contextWindow">>;
 		canRecall?: boolean;
 		project?: (canonical: SessionProjection) => SessionProjection;
 	} = {},
@@ -180,7 +181,14 @@ export function prepareCompaction(
 			? null
 			: (display.entries.findLast((entry) => entry.messages.includes(display.messages[lastUsageIndex]))?.sourceEntry
 					.id ?? null);
-	const cutPoint = findProjectedCutPoint(display.entries, boundaryStart, boundaryEnd, settings.keepRecentTokens);
+	let keep = settings.keepRecentTokens;
+	if (options.model?.contextWindow && keep > 0) {
+		const available = checkpointBudget(display.messages, options.model.contextWindow, settings);
+		// Preserve a feasible setting. If the requested tail alone fills the whole
+		// budget, leave room for a bounded summary before choosing a legal cut.
+		if (keep >= available) keep = Math.max(1, available - MAX_COMPACTION_SUMMARY_TOKENS - 1);
+	}
+	const cutPoint = findProjectedCutPoint(display.entries, boundaryStart, boundaryEnd, keep);
 
 	const firstKeptEntry = projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;
 	if (!firstKeptEntry?.id) return undefined;

@@ -1,9 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-	type ProjectedSessionEntry,
-	type SessionEntry,
-	sessionEntryToContextMessages,
-} from "../session-manager.ts";
+import { type ProjectedSessionEntry, type SessionEntry, sessionEntryToContextMessages } from "../session-manager.ts";
 import { estimateTokens } from "./context-estimation.ts";
 
 // ============================================================================
@@ -233,6 +229,20 @@ export function findProjectedCutPoint(
 			(entry) => entry.sourceEntry.type !== "compaction" && (!isIntrinsicallyVisible(entry) || isOmitted(entry)),
 		);
 	if (isRecoveryOmissionSuffix) cutIndex++;
+
+	// A user or extension message can follow the results before any model has
+	// seen them. Keep the entire call and result batch until a later reply.
+	const pending = new Set<string>();
+	batch: for (let i = endIndex - 1; i >= startIndex && cutIndex > startIndex; i--) {
+		const messages = entries[i].messages;
+		for (let j = messages.length - 1; j >= 0; j--) {
+			const m = messages[j];
+			if (m.role === "toolResult") pending.add(m.toolCallId);
+			if (m.role !== "assistant" || m.stopReason === "error" || m.stopReason === "aborted") continue;
+			if (i < cutIndex && m.content.some((part) => part.type === "toolCall" && pending.has(part.id))) cutIndex = i;
+			break batch;
+		}
+	}
 
 	while (cutIndex > startIndex) {
 		const previous = entries[cutIndex - 1];

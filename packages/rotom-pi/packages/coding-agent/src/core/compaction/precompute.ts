@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage, type Model, type Usage } from "@earendil-works/pi-ai";
+import type { Model, Usage } from "@earendil-works/pi-ai";
 import { raceWithAbortSignal } from "../../utils/abort.ts";
 import type { Extension } from "../extensions/types.ts";
 import { createCompactionSummaryMessage } from "../messages.ts";
 import type { SessionEntry, SessionManager, SessionProjection } from "../session-manager.ts";
 import { type CompactionPreparation, type CompactionResult, prepareCompaction } from "./compaction.ts";
-import { type CompactionSettings, estimateTokens } from "./context-estimation.ts";
+import { type CompactionSettings, checkpointBudget, estimateTokens } from "./context-estimation.ts";
 import { isHistoryCurrent } from "./history-boundary.ts";
 
 const background = new AsyncLocalStorage<boolean>();
@@ -143,9 +143,8 @@ export function checkpointFits(result: CompactionResult, { manager, settings, mo
 	const projection = project ? project(raw, manager.getBranch()) : raw;
 	const cut = projection.entries.findIndex((entry) => entry.sourceEntry.id === result.firstKeptEntryId);
 	if (cut < 0) return false;
-	const system = getCurrentSystemMessage(projection.messages);
-	let tokens = system ? estimateTokens(system) : 0;
-	tokens += estimateTokens(
+	const budget = checkpointBudget(projection.messages, model.contextWindow, settings);
+	let tokens = estimateTokens(
 		createCompactionSummaryMessage(result.summary, result.tokensBefore, new Date().toISOString()),
 	);
 	for (let i = cut; i < projection.entries.length; i++) {
@@ -153,7 +152,7 @@ export function checkpointFits(result: CompactionResult, { manager, settings, mo
 			if (message.role !== "system") tokens += estimateTokens(message);
 		}
 	}
-	return tokens < model.contextWindow - settings.reserveTokens;
+	return tokens < budget;
 }
 
 /** One speculative checkpoint per session. Only the foreground may apply it. */

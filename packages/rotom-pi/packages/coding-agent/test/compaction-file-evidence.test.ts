@@ -39,6 +39,8 @@ function start() {
 }
 
 async function checkpoint(session: SessionManager, split = false, summary = body) {
+	// A trailing user message alone is not evidence that the model consumed the receipts.
+	if (!split) session.appendMessage(fauxAssistantMessage("Results reviewed."));
 	session.appendMessage(split ? fauxAssistantMessage("retained response") : user());
 	const preparation = prepareCompaction(session.getBranch(), settings)!;
 	expect(preparation.isSplitTurn).toBe(split);
