@@ -1,14 +1,14 @@
-import { lstat } from "node:fs/promises";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
-import { buildSessionContext, estimateTokens as estimateMessageTokens, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { buildSessionContext, estimateTokens as estimateMessageTokens, type ExtensionAPI, type ExtensionContext, type SessionBeforeCompactEvent, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { OFFLOAD_COPY } from "../../constants/copy.ts";
 import { runtimeRoot } from "../../runtime-paths.ts";
 import { formatSavingsCount, showSolPiSavings } from "../../tui.ts";
 import type { Ledger } from "./ledger.ts";
+import type { Projection } from "./projection.ts";
 import {
-	createObservation, ensureStored, estimateTokens, isObservationId, isPureTextResult,
-	type Observation, THRESHOLD_BYTES,
+	createObservation, eligible, ensureStored, estimateTokens, isObservationId, verifyStored,
+	type ObservationData, THRESHOLD_BYTES,
 } from "./observation.ts";
 
 export const OFFLOAD_MIN_BYTES = 1536;
@@ -26,7 +26,7 @@ export type OffloadRecord = {
 	thresholdTokens: number;
 };
 
-export function offloadPlaceholderFor(observation: Observation): string | undefined {
+export function offloadPlaceholderFor(observation: ObservationData): string | undefined {
 	const header = [
 		"[older tool result offloaded before compaction]",
 		`id: ${observation.id}`,
@@ -46,21 +46,21 @@ export function offloadPlaceholderFor(observation: Observation): string | undefi
 	return Buffer.byteLength(placeholder, "utf8") > observation.bytes / 2 ? undefined : placeholder;
 }
 
-export function offloadCandidate(message: AgentMessage, root: string) {
-	if (!isPureTextResult(message) || message.toolName === "obs_recall") return undefined;
+export function offloadCandidate(message: AgentMessage, root: string, includeLarge = false) {
+	if (!eligible(message) || message.toolName === "obs_recall") return undefined;
 	const observation = createObservation(message, root, OFFLOAD_MIN_BYTES);
-	if (!observation || observation.bytes > THRESHOLD_BYTES) return undefined;
+	if (!observation || (!includeLarge && observation.bytes > THRESHOLD_BYTES)) return undefined;
 	const placeholder = offloadPlaceholderFor(observation);
 	if (!placeholder) return undefined;
 	return { toolCallId: message.toolCallId, observation, placeholder };
 }
 
-export function selectOffloadCandidates(messages: readonly AgentMessage[], root: string, offloaded: ReadonlySet<string>) {
+export function selectOffloadCandidates(messages: readonly AgentMessage[], root: string, offloaded: ReadonlySet<string>, includeLarge = false) {
 	const seen = new Set(offloaded);
 	return messages.flatMap((message) => {
 		if (message.role !== "toolResult" || seen.has(message.toolCallId)) return [];
 		seen.add(message.toolCallId);
-		const candidate = offloadCandidate(message, root);
+		const candidate = offloadCandidate(message, root, includeLarge);
 		return candidate ? [candidate] : [];
 	});
 }
@@ -79,67 +79,125 @@ function isRecord(data: unknown): data is OffloadRecord {
 		);
 }
 
-export function offloadRecords(branch: readonly SessionEntry[]): OffloadRecord[] {
+export type ArchiveEntry = { type: "custom"; customType: string; data?: unknown };
+export type ResultEntry = { type: "message"; id: string; message: { role: "toolResult"; toolCallId: string } };
+
+/** A reused call ID is ambiguous even when its first result was already compacted out. */
+export function resultEntries(branch: readonly (SessionEntry | ResultEntry)[]) {
+	const sources = new Map<string, string | null>();
+	for (const entry of branch) {
+		if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
+		const call = entry.message.toolCallId;
+		sources.set(call, sources.has(call) ? null : entry.id);
+	}
+	return sources;
+}
+
+export function displayKey(sessionId: string, entryId: string | undefined, observationId: string) {
+	return sessionId + "\0" + (entryId ?? "") + "\0" + observationId;
+}
+
+export function offloadRecords(branch: readonly (SessionEntry | ArchiveEntry | ResultEntry)[]): OffloadRecord[] {
 	return branch.flatMap((entry) => entry.type === "custom" && entry.customType === OFFLOAD_ENTRY && isRecord(entry.data)
 		? [entry.data] : []);
 }
 
-/** Only enabled callers register lifecycle handlers. Raw session messages never change. */
-export function createCompactionOffload(pi: ExtensionAPI, ledgerFor: (ctx: ExtensionContext) => Ledger) {
-	let offloaded = new Set<string>();
-	let latest: OffloadRecord | undefined;
-	// Pi may publish an entry to its in-memory branch before appendEntry throws.
-	// Keep that record usable for recall, but never treat it as a confirmed defer.
+type Snapshot = {
+	usageEntryId?: string | null;
+	messages: readonly AgentMessage[];
+	contextWindow: number | undefined;
+	canCallTool: (name: string) => boolean;
+	isCurrent: () => boolean;
+};
+type Receipt = { estimatedTokensAfter: number; entryId: string };
+type DeferredEvent = SessionBeforeCompactEvent & {
+	deferOffload?: (commit: (snapshot: Snapshot) => Promise<Receipt | undefined>) => void;
+};
+
+function latestRecord(branch: readonly SessionEntry[]) {
+	// Edits and later compactions may change what the last receipt covered.
+	const entry = branch.findLast((item) => item.type === "context_edit" || item.type === "compaction" || item.type === "model_change" ||
+		(item.type === "custom" && item.customType === OFFLOAD_ENTRY));
+	return entry?.type === "custom" && isRecord(entry.data) ? { id: entry.id, data: entry.data } : undefined;
+}
+
+/** A repeated threshold check can reuse a confirmed receipt only while its sources are still readable. */
+async function verifyRecord(branch: readonly SessionEntry[], root: string, record: OffloadRecord): Promise<boolean> {
+	const pending = new Map(record.toolCallIds.map((id, i) => [id, record.observationIds[i]]));
+	for (let i = branch.length - 1; pending.size && i >= 0; i--) {
+		const entry = branch[i]!;
+		if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
+		const id = pending.get(entry.message.toolCallId);
+		if (!id) continue;
+		const candidate = offloadCandidate(entry.message, root, true);
+		if (!candidate || candidate.observation.id !== id) return false;
+		await verifyStored(candidate.observation);
+		pending.delete(entry.message.toolCallId);
+	}
+	return pending.size === 0;
+}
+
+/** Only enabled callers register this handler. Forecasting never invokes an effectful hook. */
+export function createCompactionOffload(
+	pi: ExtensionAPI,
+	ledgerFor: (ctx: ExtensionContext) => Ledger,
+	preview: (view: Projection) => readonly AgentMessage[],
+	includeLarge: boolean,
+	verified: Set<string>,
+) {
+	// Pi can publish an in-memory entry before appendEntry throws. It remains
+	// readable, but is never treated as a confirmed successful defer.
 	const unknown = new WeakSet<OffloadRecord>();
-	const verified = new Set<string>();
 	const log = async (ctx: ExtensionContext, entry: Record<string, unknown>) => {
 		try {
 			await ledgerFor(ctx)(entry);
 		} catch {
-			console.error("[observationpack] offload ledger write failed");
+			console.error("[observationpack] compaction offload ledger write failed");
 		}
 	};
-	const restore = (ctx: ExtensionContext) => {
-		const records = offloadRecords(ctx.sessionManager.getBranch());
-		offloaded = new Set(records.flatMap((record) => record.toolCallIds));
-		latest = records.at(-1);
-	};
-	const reset = (ctx: ExtensionContext) => {
-		verified.clear();
-		restore(ctx);
-	};
-	pi.on("session_start", (_event, ctx) => reset(ctx));
-	pi.on("session_tree", (_event, ctx) => reset(ctx));
 
-	pi.on("session_before_compact", async (event, ctx) => {
-		if (event.reason !== "threshold") return undefined;
-		const before = event.preparation.tokensBefore;
+	async function commit(event: DeferredEvent, ctx: ExtensionContext, snapshot: Snapshot): Promise<Receipt | undefined> {
+		const current = () => !event.signal?.aborted && snapshot.isCurrent() && snapshot.canCallTool("obs_recall");
+		if (!current()) return undefined;
+		const { preparation } = event;
+		const before = preparation.tokensBefore;
 		let after = before;
-		let threshold: number | undefined;
+		const threshold = snapshot.contextWindow === undefined ? undefined :
+			snapshot.contextWindow - preparation.settings.reserveTokens;
 		let reason = "store_failed";
 		let candidateCount = 0, originalBytes = 0;
 		const metadata = () => ({ before, after, T: threshold ?? null, candidates: candidateCount, originalBytes });
 		const native = () => log(ctx, { event: "offload_native", reason, ...metadata() });
 		try {
-			restore(ctx);
-			const window = ctx.getContextUsage()?.contextWindow ?? ctx.model?.contextWindow;
-			if (window !== undefined) threshold = window - event.preparation.settings.reserveTokens;
-			const assistant = ctx.sessionManager.getBranch().findLast(
-				(entry) => entry.type === "message" && entry.message.role === "assistant",
-			);
-			if (latest && !unknown.has(latest) && assistant?.id === latest.afterAssistantEntryId) {
-				after = latest.estimatedTokensAfter;
-				await log(ctx, { event: "offload_defer_stale", afterAssistantEntryId: assistant.id, ...metadata() });
-				return { cancel: true };
-			}
 			if (threshold === undefined) {
 				reason = "no_context_window";
 				await native();
 				return undefined;
 			}
+			const branch = ctx.sessionManager.getBranch();
+			const assistant = branch.findLast(entry => entry.type === "message" && entry.message.role === "assistant");
+			const usageId = snapshot.usageEntryId === undefined ? assistant?.id : snapshot.usageEntryId;
+			const latest = latestRecord(branch);
+			const root = runtimeRoot(ctx);
+			const sources = resultEntries(branch);
+			if (latest && !unknown.has(latest.data) && usageId === latest.data.afterAssistantEntryId &&
+				threshold === latest.data.thresholdTokens && latest.data.toolCallIds.every(id => sources.get(id))) {
+				after = latest.data.estimatedTokensAfter + Math.max(0, before - latest.data.estimatedTokensBefore);
+				if (after > threshold || !await verifyRecord(branch, root, latest.data) || !current()) return undefined;
+				await log(ctx, { event: "offload_defer_stale", afterAssistantEntryId: usageId, ...metadata() });
+				return { estimatedTokensAfter: after, entryId: latest.id };
+			}
+			const { messages } = snapshot;
+			const visible = new Map(messages.flatMap(m => m.role === "toolResult" ? [[m.toolCallId, m] as const] : []));
+			const offloaded = new Set(offloadRecords(branch).flatMap(record => record.toolCallIds));
+			for (const [call, id] of sources) if (id === null) offloaded.add(call);
 			const candidates = selectOffloadCandidates([
-				...event.preparation.messagesToSummarize, ...event.preparation.turnPrefixMessages,
-			], runtimeRoot(ctx), offloaded);
+				...preparation.messagesToSummarize, ...preparation.turnPrefixMessages,
+			], root, offloaded, includeLarge).filter(({ observation, toolCallId }) => {
+				const shown = visible.get(toolCallId);
+				return shown && eligible(shown) && shown.toolName === observation.toolName &&
+					shown.content.map(part => part.type === "text" ? part.text : "").join("\n") === observation.text;
+			});
 			candidateCount = candidates.length;
 			originalBytes = candidates.reduce((sum, c) => sum + c.observation.bytes, 0);
 			if (candidates.length === 0) {
@@ -147,35 +205,41 @@ export function createCompactionOffload(pi: ExtensionAPI, ledgerFor: (ctx: Exten
 				await native();
 				return undefined;
 			}
-			const saved = candidates.reduce((sum, { observation, placeholder }) =>
-				sum + observation.tokens - estimateTokens(placeholder), 0);
-			// Use Pi's current branch projection (including context edits/compaction),
-			// then our confirmed offloads. Never reuse provider usage as the denominator.
-			const messages = await Promise.all(buildSessionContext(ctx.sessionManager.getBranch()).messages
-				.map(async (message) => await project(message, ctx) ?? message));
+			// Archived text joins blocks with newlines. Those separators are not
+			// part of Pi's projected message size, so price both sides as sent.
+			const saved = candidates.reduce((sum, { toolCallId, placeholder }) =>
+				sum + estimateMessageTokens(visible.get(toolCallId)!) - estimateTokens(placeholder), 0);
 			const system = getCurrentSystemMessage(messages);
 			const contextEstimate = (system ? estimateMessageTokens(system) : estimateTokens(ctx.getSystemPrompt())) +
 				messages.reduce((sum, message) => sum + (message.role === "system" ? 0 : estimateMessageTokens(message)), 0);
 			after = before * (1 - saved / contextEstimate);
-			// No assistant means no usage anchor: do not invent a successful defer.
-			if (!assistant || threshold <= 0 || after > OFFLOAD_TARGET_RATIO * threshold) {
+			if (!assistant || threshold <= 0 || !Number.isFinite(after) || after < 0 || after > OFFLOAD_TARGET_RATIO * threshold) {
 				reason = "insufficient_savings";
 				await native();
 				return undefined;
 			}
 			for (const { observation } of candidates) await ensureStored(observation);
+			if (!current() || latestRecord(ctx.sessionManager.getBranch())?.id !== latest?.id) return undefined;
 			const record: OffloadRecord = {
 				version: 1,
 				toolCallIds: candidates.map((candidate) => candidate.toolCallId),
 				observationIds: candidates.map((candidate) => candidate.observation.id),
-				afterAssistantEntryId: assistant.id,
+				afterAssistantEntryId: usageId ?? assistant.id,
 				estimatedTokensBefore: before, estimatedTokensAfter: after, thresholdTokens: threshold,
 			};
 			reason = "record_append_failed";
 			unknown.add(record);
 			pi.appendEntry(OFFLOAD_ENTRY, record);
+			const confirmed = latestRecord(ctx.sessionManager.getBranch());
+			if (confirmed?.data !== record) {
+				await native();
+				return undefined;
+			}
 			unknown.delete(record);
-			restore(ctx);
+			for (const candidate of candidates) {
+				const id = sources.get(candidate.toolCallId);
+				if (id) verified.add(displayKey(ctx.sessionManager.getSessionId(), id, candidate.observation.id));
+			}
 			await log(ctx, {
 				event: "offload_defer", offloaded: candidates.length,
 				placeholderBytes: candidates.reduce((sum, c) => sum + Buffer.byteLength(c.placeholder, "utf8"), 0),
@@ -184,38 +248,37 @@ export function createCompactionOffload(pi: ExtensionAPI, ledgerFor: (ctx: Exten
 			try {
 				showSolPiSavings(ctx, "Observation Pack", OFFLOAD_COPY.deferred(formatSavingsCount(saved, OFFLOAD_COPY.offloadedTokens)));
 			} catch {
-				console.error("[observationpack] offload savings notification failed");
+				console.error("[observationpack] compaction offload notification failed");
 			}
-			return { cancel: true };
+			return { estimatedTokensAfter: after, entryId: confirmed.id };
 		} catch {
 			console.error(`[observationpack] compaction offload failed: ${reason}`);
 			await native();
 			return undefined;
 		}
-	});
+	}
 
-	const project = async (message: AgentMessage, ctx: ExtensionContext) => {
-		if (message.role !== "toolResult" || !offloaded.has(message.toolCallId)) return undefined;
-		const root = runtimeRoot(ctx);
-		const candidate = offloadCandidate(message, root);
-		if (!candidate) return undefined;
-		const { observation, placeholder } = candidate;
-		try {
-			// Missing archived data must not become a dangling pointer. Forks whose
-			// new runtime root has no object keep the raw session result instead.
-			const key = `${root}\0${observation.id}`;
-			if (!verified.has(key)) {
-				await lstat(observation.filePath);
-				await ensureStored(observation);
-				verified.add(key);
-			}
-			await log(ctx, { event: "offload_placeholder", id: observation.id, tool: observation.toolName,
-				originalBytes: observation.bytes, placeholderBytes: Buffer.byteLength(placeholder, "utf8") });
-			return { ...message, content: [{ type: "text" as const, text: placeholder }] };
-		} catch {
-			console.error("[observationpack] offload projection failed; keeping original result");
+	pi.on("session_before_compact", async (event: DeferredEvent, ctx) => {
+		if (event.reason !== "threshold") return undefined;
+		if (event.deferOffload) {
+			event.deferOffload(snapshot => commit(event, ctx, snapshot));
 			return undefined;
 		}
-	};
-	return { restore, project };
+		// Upstream Pi has no deferred phase. Reproduce the same request view
+		// without incrementing send counters or writing placeholder rows.
+		const branchEntries = ctx.sessionManager.getBranch();
+		const sessionId = ctx.sessionManager.getSessionId();
+		const canCallTool = (name: string) => pi.getActiveTools?.().includes(name) ?? true;
+		const messages = preview({
+			branchEntries, sessionId, canCallTool, messages: buildSessionContext(branchEntries).messages,
+		});
+		const anchor = branchEntries.at(-1)?.id;
+		const receipt = await commit(event, ctx, {
+			messages, contextWindow: ctx.getContextUsage()?.contextWindow ?? ctx.model?.contextWindow, canCallTool,
+			isCurrent: () => ctx.sessionManager.getSessionId() === sessionId && ctx.sessionManager.getBranch().at(-1)?.id === anchor,
+		});
+		return receipt ? { cancel: true } : undefined;
+	});
+
+	return log;
 }

@@ -3,7 +3,7 @@
 - Upstream: SoL-Pi, <https://github.com/NVlabs/SoL-Pi>. License: MIT, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES; the original notice stays in `LICENSE`.
 - Upstream base: `2195680` (upstream `main` on 2026-10-18, "Merge pull request #111 from HaozheLiu-ST/pi-1x-compat"; package version `0.1.1`). Up to `.rotom.6` the base was `2b791687` ("Update Pi to 0.85.1 and verify 0.84.2 compatibility (#63)").
 - Source: up to `.rotom.6`, the maintainer's SoL-Pi branch at `b463fad0ffab6e42488f5c80687adab67174a0ee`, imported from its tracked files (five commits on `2b791687`: recalled pages keep source references `81b80b0`, the Pi 0.85 compaction-reason test `83c5426`, the 0.85.1 baseline merge `807ad60`, selected upstream reliability backports `32840b2`, and Pi error-result handling plus runtime compatibility repairs `b463fad`). `.rotom.7` is a three-way merge of upstream `2b791687..2195680` into that tree; see below.
-- Maintained version: `0.1.1-rotom.10`, a private component of [rotom](https://github.com/bingjiang0611/rotom). It is not an upstream or npm release.
+- Maintained version: `0.1.1-rotom.11`, a private component of [rotom](https://github.com/bingjiang0611/rotom). It is not an upstream or npm release.
 
 ## Changes in this import
 
@@ -12,6 +12,8 @@
 - `src/` and `tests/` were byte-identical to the source commit in `0.1.0-rotom.0`.
 
 ## rotom changes
+
+- `.rotom.11`: share the Observation Pack sizing plan with threshold offload. Check tool availability and archived bytes before replacing content. Leave the initial and batched display experiments off by default.
 
 - `.rotom.10`: Action Fusion uses the Rotom Pi 1.12 fork's `resolveToCwd` and `readCandidates` to preserve leading `@` and Unicode spaces. It queues every candidate for an edit and checks the path Pi reports through `onResolvedPath` before running the follow-up. Older Pi hosts use their original single-path semantics.
 

@@ -69,7 +69,7 @@ describe("compaction offload handlers", () => {
 		const ctx = fakeContext(manager);
 		const pi = new FakePi(manager);
 		createObservationPackExtension()(pi.asExtensionApi());
-		expect([...pi.handlers.keys()]).toEqual(["context"]);
+		expect([...pi.handlers.keys()].sort()).toEqual(["context", "session_compaction_projection"]);
 		expect(await pi.emitContext([result()], ctx)).toEqual([result()]);
 	});
 	it("stores before recording; includes turn prefix; projects immediately; recalls exact bytes; stale then fresh usage", async () => {

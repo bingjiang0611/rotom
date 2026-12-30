@@ -28,15 +28,18 @@ const CREATE_OBJECT_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O
  */
 const EVIDENCE_REDUCER_RECEIPT_PREFIX = "sol_pi_evidence_receipt_v1";
 
-export interface Observation {
+export interface ObservationData {
 	readonly id: string;
 	readonly contentHash: string;
-	readonly filePath: string;
 	readonly toolName: string;
 	readonly text: string;
 	readonly bytes: number;
 	readonly lines: number;
 	readonly tokens: number;
+}
+
+export interface Observation extends ObservationData {
+	readonly filePath: string;
 }
 
 export function hash(value: string | Buffer): string {
@@ -74,6 +77,14 @@ export function isPureTextResult(message: AgentMessage): message is ToolResultMe
 	);
 }
 
+export function eligible(message: AgentMessage): message is ToolResultMessage {
+	if (!isPureTextResult(message) || message.toolName === "context_recall") return false;
+	// A script that read a page can have a new call ID and no top-level receipt.
+	// Do not convert it to an independent observation or hide nested failures.
+	return !message.nestedCalls?.calls.some(({ name, status }) =>
+		name === "obs_recall" || name === "context_recall" || status !== "ok");
+}
+
 function textFromResult(message: ToolResultMessage): string {
 	return (message.content as TextContent[]).map((block) => block.text).join("\n");
 }
@@ -96,21 +107,17 @@ export function isObservationId(id: string): boolean {
 	return OBSERVATION_ID_PATTERN.test(id);
 }
 
-export function createObservation(
-	message: ToolResultMessage, runtimeRoot: string, minBytes = THRESHOLD_BYTES,
-): Observation | undefined {
+/** Content identity does not depend on a session path. Forecasting must not allocate one. */
+export function describeObservation(message: ToolResultMessage, minBytes = THRESHOLD_BYTES): ObservationData | undefined {
 	const text = textFromResult(message);
-	if (containsReducerReceipt(text)) return undefined;
 	const bytes = Buffer.byteLength(text, "utf8");
-	if (bytes <= minBytes) return undefined;
-	if (!runtimeRoot) throw new Error("SoL-Pi runtime directory is unavailable");
+	if (bytes <= minBytes || containsReducerReceipt(text)) return undefined;
 
 	const contentHash = hash(text);
 	const id = `obs_${hash(`${message.toolName}\0${message.toolCallId}\0${contentHash}`).slice(0, 24)}`;
 	return {
 		id,
 		contentHash,
-		filePath: observationPath(runtimeRoot, id),
 		toolName: message.toolName,
 		text,
 		bytes,
@@ -119,42 +126,55 @@ export function createObservation(
 	};
 }
 
-/**
- * Write the payload to its content-addressed path, refusing symlinks and
- * verifying an existing object byte for byte before reusing it.
- */
-export async function ensureStored(observation: Observation): Promise<void> {
-	const directoryPath = dirname(observation.filePath);
-	await mkdir(directoryPath, { recursive: true, mode: 0o700 });
-	const directoryStats = await lstat(directoryPath);
-	if (!directoryStats.isDirectory() || directoryStats.isSymbolicLink()) {
+export function atRoot(data: ObservationData, root: string): Observation {
+	if (!root) throw new Error("SoL-Pi runtime directory is unavailable");
+	return { ...data, filePath: observationPath(root, data.id) };
+}
+
+export function createObservation(
+	message: ToolResultMessage, runtimeRoot: string, minBytes = THRESHOLD_BYTES,
+): Observation | undefined {
+	const data = describeObservation(message, minBytes);
+	return data && atRoot(data, runtimeRoot);
+}
+
+async function checkDirectory(observation: Observation): Promise<void> {
+	const stats = await lstat(dirname(observation.filePath));
+	if (!stats.isDirectory() || stats.isSymbolicLink()) {
 		throw new Error(`Observation directory is not a regular directory for ${observation.id}`);
 	}
+}
 
-	let handle: FileHandle | undefined;
+/** Validate an existing pointer without creating an archive on a fork or after removal. */
+export async function verifyStored(observation: Observation): Promise<void> {
+	await checkDirectory(observation);
+	const handle = await open(observation.filePath, READ_OBJECT_FLAGS);
 	try {
-		handle = await open(observation.filePath, CREATE_OBJECT_FLAGS, 0o600);
-		await handle.writeFile(observation.text, { encoding: "utf8" });
-	} catch (error) {
-		if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") throw error;
-		const existingHandle = await open(observation.filePath, READ_OBJECT_FLAGS);
-		try {
-			const existing = await existingHandle.stat();
-			if (!existing.isFile()) {
-				throw new Error(`Content-addressed observation is not a regular file for ${observation.id}`);
-			}
-			if (existing.size !== observation.bytes) {
-				throw new Error(`Content-addressed observation size mismatch for ${observation.id}`);
-			}
-			const existingContent = await existingHandle.readFile();
-			if (hash(existingContent) !== observation.contentHash) {
-				throw new Error(`Content-addressed observation hash mismatch for ${observation.id}`);
-			}
-		} finally {
-			await existingHandle.close();
+		const stat = await handle.stat();
+		if (!stat.isFile()) throw new Error(`Content-addressed observation is not a regular file for ${observation.id}`);
+		if (stat.size !== observation.bytes) throw new Error(`Content-addressed observation size mismatch for ${observation.id}`);
+		if (hash(await handle.readFile()) !== observation.contentHash) {
+			throw new Error(`Content-addressed observation hash mismatch for ${observation.id}`);
 		}
 	} finally {
-		await handle?.close();
+		await handle.close();
+	}
+}
+
+export async function ensureStored(observation: Observation): Promise<void> {
+	await mkdir(dirname(observation.filePath), { recursive: true, mode: 0o700 });
+	await checkDirectory(observation);
+	let handle: FileHandle;
+	try {
+		handle = await open(observation.filePath, CREATE_OBJECT_FLAGS, 0o600);
+	} catch (error) {
+		if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") throw error;
+		return verifyStored(observation);
+	}
+	try {
+		await handle.writeFile(observation.text, { encoding: "utf8" });
+	} finally {
+		await handle.close();
 	}
 }
 
@@ -178,13 +198,13 @@ function completeLineExcerpt(text: string, budgetBytes: number, fromEnd: boolean
 	return selected.join("");
 }
 
-export function placeholderFor(observation: Observation): string {
+export function placeholderFor(observation: ObservationData, firstDisplay = false): string {
 	const headBudget = Math.floor(PLACEHOLDER_EXCERPT_BYTES / 2);
 	const tailBudget = PLACEHOLDER_EXCERPT_BYTES - headBudget;
 	const head = completeLineExcerpt(observation.text, headBudget, false);
 	const tail = completeLineExcerpt(observation.text, tailBudget, true);
 	return [
-		`[large tool result replaced after its first ${FULL_SENDS} provider requests]`,
+		firstDisplay ? "[large log excerpted on first display]" : `[large tool result replaced after its first ${FULL_SENDS} provider requests]`,
 		`id: ${observation.id}`,
 		`tool: ${observation.toolName}`,
 		`original_bytes: ${observation.bytes}`,

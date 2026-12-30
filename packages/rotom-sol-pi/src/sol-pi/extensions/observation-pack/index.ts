@@ -5,7 +5,7 @@
 /**
  * ObservationPack - keep large tool results reachable without replaying them.
  *
- * A large tool result is sent in full for its first few provider requests, then
+ * By default a large result is sent in full for its first few provider requests, then
  * replaced with a short, stable placeholder for every later request. The
  * original bytes are archived by observation id outside the provider context,
  * and the agent pulls exact pages back with the registered `obs_recall` tool.
@@ -25,6 +25,7 @@
  */
 
 import { join } from "node:path";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -33,16 +34,16 @@ import { runtimeRoot } from "../../runtime-paths.ts";
 import { formatSavingsCount, renderSolPiTool, showSolPiSavings } from "../../tui.ts";
 import { createLedger, type Ledger } from "./ledger.ts";
 import { createCompactionOffload } from "./offload.ts";
+import { displayPlan, projectMessages, type Projection, type Policy, type RecallReference } from "./projection.ts";
 import {
 	countLines,
-	createObservation,
+	atRoot,
 	ensureStored,
 	estimateTokens,
 	FULL_SENDS,
 	isObservationId,
-	isPureTextResult,
+	verifyStored,
 	observationPath,
-	placeholderFor,
 	type RecallChunk,
 	readRecallChunk,
 } from "./observation.ts";
@@ -57,20 +58,6 @@ const RECALL_LIMITS = {
 	maxLines: RECALL_MAX_LINES - RECALL_HEADER_LINES,
 };
 
-type RecallReference = { id: string; offset: number; nextOffset: number; eof: boolean };
-
-function recallReference(details: unknown): RecallReference | undefined {
-	if (!details || typeof details !== "object") return undefined;
-	const { id, offset, nextOffset, eof } = details as Partial<RecallReference>;
-	if (
-		typeof id !== "string" || !isObservationId(id) ||
-		typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
-		typeof nextOffset !== "number" || !Number.isSafeInteger(nextOffset) || nextOffset < offset ||
-		typeof eof !== "boolean"
-	) return undefined;
-	return { id, offset, nextOffset, eof };
-}
-
 function recallText(id: string, offset: number, chunk: RecallChunk): string {
 	return [
 		// The text-only tool consumer needs a terminal cursor; numeric byte-end
@@ -81,7 +68,7 @@ function recallText(id: string, offset: number, chunk: RecallChunk): string {
 	].join("\n");
 }
 
-async function recallPlaceholder(root: string, source: RecallReference, text: string): Promise<string> {
+async function verifyRecall(root: string, source: RecallReference, text: string): Promise<void> {
 	// Details identify the source, not proof that it is still reachable. Compare
 	// this bounded page before replacing any evidence; missing/changed storage
 	// (including a fork without the source) must leave the original result intact.
@@ -90,19 +77,12 @@ async function recallPlaceholder(root: string, source: RecallReference, text: st
 		chunk.nextOffset !== source.nextOffset || chunk.eof !== source.eof ||
 		recallText(source.id, source.offset, chunk) !== text
 	) throw new Error("Stored recall page does not match the original result");
-	return [
-		`[recalled page replaced after its first ${FULL_SENDS} provider requests]`,
-		`id: ${source.id}`,
-		`tool: obs_recall`,
-		`offset: ${source.offset}`,
-		`next_offset: ${source.eof ? null : source.nextOffset}`,
-		`eof: ${source.eof}`,
-		`retrieve: call obs_recall with ${JSON.stringify({ id: source.id, offset: source.offset })} to re-read this page`,
-		source.eof
-			? "[this page reaches source EOF; it does not prove earlier pages were read]"
-			: `continue: call obs_recall with ${JSON.stringify({ id: source.id, offset: source.nextOffset })}`,
-	].join("\n");
 }
+
+// Older Pi versions accept additional events, but never invoke this Rotom-only hook.
+type ProjectionHook = {
+	on(event: "session_compaction_projection", handler: (view: Projection) => readonly AgentMessage[]): void;
+};
 
 export function createObservationPackExtension(options: { compactionOffload?: boolean } = {}): ExtensionFactory {
 	return (pi: ExtensionAPI) => {
@@ -118,7 +98,20 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 			return ledger;
 		};
 
-		const offload = options.compactionOffload ? createCompactionOffload(pi, ledgerFor) : undefined;
+		const strategy = process.env.ROTOM_EVAL_OBSERVATION_STRATEGY;
+		const policy: Policy = {
+			strategy: strategy === "B" || strategy === "C" ? strategy : "A",
+			compactionOffload: options.compactionOffload === true,
+			sentCounts,
+		};
+		// A restored branch may reference an object in another session. Count
+		// savings only after a successful validation or commit in this session.
+		const verified = new Set<string>();
+		const preview = (view: Projection) => projectMessages(view, policy, verified);
+		(pi as ExtensionAPI & ProjectionHook).on("session_compaction_projection", preview);
+		const offloadLog = policy.compactionOffload
+			? createCompactionOffload(pi, ledgerFor, preview, policy.strategy === "C", verified)
+			: undefined;
 
 		pi.registerTool({
 			name: "obs_recall",
@@ -189,86 +182,56 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 		});
 
 		pi.on("context", async (event, ctx: ExtensionContext) => {
-			offload?.restore(ctx);
+			const { displays, requestIndex } = displayPlan({
+				messages: event.messages,
+				sessionId: ctx.sessionManager.getSessionId(),
+				branchEntries: ctx.sessionManager.getBranch(),
+				canCallTool: name => pi.getActiveTools?.().includes(name) ?? true,
+			}, policy);
+			if (!displays.length) return;
 			const root = runtimeRoot(ctx);
-			// How many provider requests each message has already been part of,
-			// counted by the assistant messages that follow it.
-			const priorAssistantCounts = new Array<number>(event.messages.length);
-			let assistantCount = 0;
-
-			for (let index = event.messages.length - 1; index >= 0; index -= 1) {
-				priorAssistantCounts[index] = assistantCount;
-				if (event.messages[index]?.role === "assistant") assistantCount += 1;
-			}
-
-			const requestIndex = assistantCount + 1;
-			for (let index = 0; index < event.messages.length; index += 1) {
-				const message = event.messages[index];
-				if (!message || !isPureTextResult(message)) continue;
-
+			for (const display of displays) {
+				const message = event.messages[display.index]!;
+				if (message.role !== "toolResult") continue;
+				const observation = atRoot(display.observation, root);
+				const { placeholder } = display;
 				try {
-					const offloaded = await offload?.project(message, ctx);
-					if (offloaded) {
-						// Same message object, new content: see the note at the top of this file.
-						message.content = offloaded.content;
+					if (display.kind === "offload") {
+						await verifyStored(observation);
+						await offloadLog!(ctx, { event: "offload_placeholder", id: observation.id, tool: observation.toolName,
+							originalBytes: observation.bytes, placeholderBytes: Buffer.byteLength(display.placeholder, "utf8") });
+						verified.add(display.key);
+						message.content = [{ type: "text", text: display.placeholder }];
 						continue;
 					}
-					const observation = createObservation(message, root);
-					if (!observation) continue;
-					const recall = message.toolName === "obs_recall" ? recallReference(message.details) : undefined;
-					if (message.toolName === "obs_recall" && !recall) continue;
-					// Recall results already refer to archived bytes. Their derived id is
-					// only a send-counter key, never another object or ledger source id.
+					const { recall, previousSends } = display;
+					// A recall page points to its original archive, never to a copy.
 					if (!recall) await ensureStored(observation);
-					const source = recall ?? { id: observation.id };
-
-					const sendCountKey = `${root}\0${observation.id}`;
-					const previousSends = sentCounts.get(sendCountKey) ?? priorAssistantCounts[index] ?? 0;
-					if (previousSends < FULL_SENDS) {
+					else if (placeholder) await verifyRecall(root, recall, observation.text);
+					const metadata = {
+						...(recall ?? { id: observation.id }), request: requestIndex, tool: observation.toolName,
+						originalBytes: observation.bytes, originalLines: observation.lines,
+						originalTokens: observation.tokens, contentHash: observation.contentHash,
+					};
+					if (!placeholder) {
+						await ledgerFor(ctx)({ event: "full", ...metadata });
+					} else {
+						const placeholderTokens = estimateTokens(placeholder);
+						const removedTokens = Math.max(0, observation.tokens - placeholderTokens);
 						await ledgerFor(ctx)({
-							event: "full",
-							...source,
-							request: requestIndex,
-							tool: observation.toolName,
-							originalBytes: observation.bytes,
-							originalLines: observation.lines,
-							originalTokens: observation.tokens,
-							contentHash: observation.contentHash,
+							event: "placeholder", ...metadata, sendNumber: previousSends + 1,
+							placeholderBytes: Buffer.byteLength(placeholder, "utf8"), placeholderTokens, removedTokens,
 						});
-						sentCounts.set(sendCountKey, previousSends + 1);
-						continue;
+						if (previousSends === (policy.strategy === "B" ? 0 : FULL_SENDS)) {
+							showSolPiSavings(ctx, "Observation Pack", formatSavingsCount(removedTokens, "context tokens avoided"));
+						}
+						message.content = [{ type: "text", text: placeholder }];
 					}
-
-					const placeholder = recall
-						? await recallPlaceholder(root, recall, observation.text)
-						: placeholderFor(observation);
-					const placeholderTokens = estimateTokens(placeholder);
-					const removedTokens = Math.max(0, observation.tokens - placeholderTokens);
-					await ledgerFor(ctx)({
-						event: "placeholder",
-						...source,
-						request: requestIndex,
-						sendNumber: previousSends + 1,
-						tool: observation.toolName,
-						originalBytes: observation.bytes,
-						originalLines: observation.lines,
-						originalTokens: observation.tokens,
-						placeholderBytes: Buffer.byteLength(placeholder, "utf8"),
-						placeholderTokens,
-						removedTokens,
-					});
-					if (previousSends === FULL_SENDS) {
-						showSolPiSavings(
-							ctx,
-							"Observation Pack",
-							formatSavingsCount(removedTokens, "context tokens avoided"),
-						);
-					}
-					// Same message object, new content: see the note at the top of this file.
-					message.content = [{ type: "text", text: placeholder }];
-					sentCounts.set(sendCountKey, previousSends + 1);
+					if (!recall || placeholder) verified.add(display.key);
+					sentCounts.set(display.key, previousSends + 1);
 				} catch (error) {
-					// Fail open: a packing failure must never cost the agent its observation.
+					// A projection or archive failure retains the complete message.
+					verified.delete(display.key);
 					const reason = error instanceof Error ? error.message : String(error);
 					console.error(`[observationpack] fail-open for tool result: ${reason}`);
 				}

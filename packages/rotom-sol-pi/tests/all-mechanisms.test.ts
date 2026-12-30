@@ -80,6 +80,7 @@ describe("SoL-Pi entrypoint", () => {
 			"session_before_compact",
 			"session_before_tree",
 			"session_compact",
+			"session_compaction_projection",
 			"session_shutdown",
 			"session_start",
 			"session_tree",
@@ -101,7 +102,7 @@ describe("SoL-Pi entrypoint", () => {
 		expect(loader).toHaveBeenCalledOnce();
 		expect(pi.registeredTools.map((tool) => tool.name)).toEqual(["obs_recall"]);
 		// Compaction offload defaults off with Observation Pack alone.
-		expect([...pi.handlers.keys()].sort()).toEqual(["context", "session_start"]);
+		expect([...pi.handlers.keys()].sort()).toEqual(["context", "session_compaction_projection", "session_start"]);
 	});
 
 	it("passes the configured reducer provider/model route into EPR", async () => {
