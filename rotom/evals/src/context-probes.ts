@@ -6,20 +6,36 @@ import { pathToFileURL } from "node:url";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CmMetrics } from "./cm-metrics.ts";
 import { parseReplay } from "./cm-replay.ts";
-import { instrumentCmRuntime } from "./cm-transport.ts";
+import { CM_ROUTES, instrumentCmRuntime, type CmRoute } from "./cm-transport.ts";
 import { preflightGate } from "./loop/gate-preflight.ts";
 import { createPiCodingAgentHarness } from "./pi-harness.ts";
 import { contentText } from "./pi-harness-lifecycle.ts";
 
-type Kind = "threshold" | "overflow" | "lookup";
+const kinds = ["threshold", "overflow", "lookup", "background", "switch", "offload", "native"] as const;
+type Kind = typeof kinds[number];
 export type ProbeEvidence = {
 	loads: number; natural: number; overflow: number; manual: number; requestRejected: boolean; aboveWindow: boolean;
-	source: boolean; answer: boolean; deferences: number; references: number; halted: number; wrongRoute: boolean;
+	source: boolean; answer: boolean; deferrals: number; references: number; halted: number; wrongRoute: boolean;
+	applied?: number; delta?: number; switched?: boolean; inFlight?: boolean; cancelled?: boolean; records?: number;
 };
 
 export function probeOutcome(kind: Kind, r: ProbeEvidence) {
 	if (r.wrongRoute) return "invalid";
-	if (r.halted || r.loads > 1) return "fail";
+	if (r.halted) return "fail";
+	if (kind === "native" || kind === "offload") {
+		if (r.loads !== 5 || (kind === "native" && (r.deferrals || r.records))) return "fail";
+		if (kind === "native" ? !r.natural : !r.deferrals) return "not-triggered";
+		return r.answer && (kind === "native" || (r.source && r.records === 1)) ? "pass" : "fail";
+	}
+	if (r.loads > 1) return "fail";
+	if (kind === "background") {
+		if (!r.applied) return "not-triggered";
+		if (r.delta !== 1 || r.natural !== 1) return "fail";
+	}
+	if (kind === "switch") {
+		if (!r.inFlight || !r.switched) return "not-triggered";
+		if (!r.cancelled || r.applied) return "fail";
+	}
 	if (kind === "lookup") {
 		if (r.manual !== 3) return "not-triggered";
 		return r.references && r.source && r.answer && !r.loads ? "pass" : "fail";
@@ -40,26 +56,41 @@ export function pressureBlock(words: number) {
 }
 
 async function run(args: string[]) {
-	const [dir, id, kind, size] = args;
-	if (args.length < 3 || args.length > 4 || !["threshold", "overflow", "lookup"].includes(kind)) throw new Error("Invalid probe");
+	const [dir, id, name, size] = args;
+	const kind = kinds.find(k => k === name);
+	if (args.length < 3 || args.length > 4 || !kind) throw new Error("Invalid probe");
 	const { route } = parseReplay([dir, id, "mixed-pressure", "final", "1"], process.env);
 	if (preflightGate([{ product: dir, label: "candidate" }]).problems.length) throw new Error("Product mismatch");
 	const lookup = kind === "lookup";
-	if (lookup && size !== undefined) throw new Error("Unexpected probe option");
+	const medium = kind === "offload" || kind === "native";
+	const hot = kind === "background" || kind === "switch";
+	if ((lookup || medium) && size !== undefined) throw new Error("Unexpected probe option");
+	const keepRecentTokens = medium ? 2000 : lookup ? 1 : 20000;
+	const enabled = kind !== "native";
+	let selected: CmRoute = route;
+	let runtime: import("./product-runtime.ts").ProductRuntimeSelection["runtime"]["ModelRuntime"]["prototype"] | undefined;
+	const phases: string[] = [];
 	const tick = performance.now();
 	const meter = new CmMetrics(() => performance.now() - tick);
 	const signal = AbortSignal.timeout(12 * 60_000);
 	const evidence: ProbeEvidence = { loads: 0, natural: 0, overflow: 0, manual: 0, requestRejected: false, aboveWindow: false,
-		source: false, answer: false, deferences: 0, references: 0, halted: 0, wrongRoute: false };
+		source: false, answer: false, deferrals: 0, references: 0, halted: 0, wrongRoute: false };
 	let tx: Awaited<ReturnType<typeof instrumentCmRuntime>> | undefined;
 	let background = () => false;
-	let config = "", window = 0, words = 0, code = "", cut = 0;
+	let config = "", window = 0, words = 0, code = "", cut = 0, first = "";
 	const checks: Array<{ reason: string; before: number; after?: number; ready: boolean }> = [];
 	const fixture: ExtensionFactory = pi => {
 		pi.on("session_start", () => { process.env.PI_CODING_AGENT_DIR = config; });
-		pi.on("session_compaction_precompute", e => { background = e.isBackgroundRequest; return true; });
+		pi.on("session_compaction_precompute", e => {
+			background = e.isBackgroundRequest;
+			e.observe?.(event => {
+				phases.push(event.phase === "end" ? event.reason : event.phase);
+				if (event.phase === "end" && (event.reason === "model" || event.reason === "thinking")) evidence.cancelled = true;
+			});
+			return true;
+		});
 		pi.on("session_before_compact", e => { cut = e.preparation.tokensBefore; });
-		pi.on("session_compact_deferred", () => { evidence.deferences++; });
+		pi.on("session_compact_deferred", () => { evidence.deferrals++; });
 		pi.on("session_compact_failed", () => { evidence.halted++; });
 		pi.on("session_compact", e => {
 			if (e.reason === "manual") evidence.manual++;
@@ -67,15 +98,26 @@ async function run(args: string[]) {
 			if (e.reason === "overflow") evidence.overflow++;
 			checks.push({ reason: e.reason, before: cut, after: e.estimatedTokensAfter,
 				ready: !!(e.compactionEntry.details as { precomputed?: unknown })?.precomputed });
+			if (checks.at(-1)?.ready) evidence.applied = (evidence.applied ?? 0) + 1;
+		});
+		if (kind === "background") pi.registerTool({
+			name: "cm_delta", label: "Delta", description: "Read the newly requested update once.",
+			parameters: { type: "object", properties: {}, additionalProperties: false },
+			async execute() {
+				evidence.delta = (evidence.delta ?? 0) + 1;
+				if (evidence.delta > 1) throw new Error("Repeated delta refused");
+				return { content: [{ type: "text", text: "X".repeat(128000) + "\nDELTA=T83" }], details: {} };
+			},
 		});
 		if (!lookup) pi.registerTool({
-			name: "cm_sample", label: "Sample", description: "Read the one synthetic data block once. Returns END_CODE on the last line.",
+			name: "cm_sample", label: "Sample", description: medium ? "Load the next shard. Only five available." :
+				"Read the one synthetic data block once. Returns END_CODE on the last line.",
 			parameters: { type: "object", properties: {}, additionalProperties: false },
 			executionMode: "sequential",
 			async execute() {
-				if (++evidence.loads > 1) throw new Error("Repeated load refused");
-				const sample = pressureBlock(words);
-				code = sample.code;
+				if (++evidence.loads > (medium ? 5 : 1)) throw new Error("Repeated load refused");
+				const sample = pressureBlock(words + evidence.loads - 1);
+				if (!first) { code = sample.code; first = sample.text; }
 				return { content: [{ type: "text", text: sample.text }], details: {} };
 			},
 		});
@@ -87,32 +129,37 @@ async function run(args: string[]) {
 		"以后每批用空格分隔，先不要处理，只答收到。",
 		"第二批的间隔改为分号。保持只读，仅答已更新。",
 		"核实最初的第一批代号。必须调用 context_recall 按 ref 读取第一条用户消息原文，不能用摘要或搜索摘录代替。若不知道地址先查询第一批代号。只输出原文中的代号。",
+	] : medium ? [
+		...Array.from({ length: 5 }, (_, i) => "逐片校验。用 cm_sample 仅调用一次取得第 " + (i + 1) + " 份分片。只答收到。"),
+		"输出第一份分片末尾的 END_CODE 值。如果已换成 obs_recall 指针，须从偏移量零回读该分片再回答。不要重新加载分片。",
 	] : [
 		"校验任务。批号 J49。只调用 cm_sample 一次。记住数据最末尾的 END_CODE，不要再加载或复述长样本。只答收到。",
-		"不重复加载样本。输出最初的批号及样本末尾的 END_CODE 值，使用斜线连接。",
+		kind === "background" ? "新增要求。不要再加载原始样本。只用 cm_delta 一次获取更新。按批号、END_CODE、DELTA 的顺序输出三个值，斜线连接。"
+			: "不重复加载样本。输出最初的批号及样本末尾的 END_CODE 值，使用斜线连接。",
 	];
 	const tools = lookup ? ["context_recall"] : ["context_recall", "obs_recall", "cm_sample"];
+	if (kind === "background") tools.push("cm_delta");
 	const harness = createPiCodingAgentHarness({
 		productAgentDir: dir, model: { id: route.id, provider: route.provider }, thinkingLevel: route.thinking,
 		noContextFiles: true, tools, allowHostSideEffects: false, inlineExtensionsFirst: true, inlineExtensions: [fixture],
 		environment: {
 			PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR, ROTOM_EVIDENCE_REDUCER: "0", ROTOM_QODER: "1",
-			ROTOM_CONTEXT_LAYERS: "1", ROTOM_OBSERVABILITY: "1", ROTOM_COMPACTION_OFFLOAD: "1",
+			ROTOM_CONTEXT_LAYERS: "1", ROTOM_OBSERVABILITY: "1", ROTOM_COMPACTION_OFFLOAD: enabled ? "1" : "0",
 			ROTOM_EVAL_OBSERVATION_STRATEGY: "A",
 		},
 		async setupWorkspace({ configDir }) {
 			config = configDir;
 			await writeFile(join(config, "settings.json"), JSON.stringify({
 				retry: { enabled: false }, compaction: { enabled: true, reserveTokens: 27200,
-					keepRecentTokens: lookup ? 1 : 20000, thinkingLevel: route.thinking },
+					keepRecentTokens, thinkingLevel: route.thinking },
 			}));
 			await writeFile(join(config, "sol-pi.json"), JSON.stringify({ version: 1, observationPack: true,
-				actionFusion: false, compactionOffload: true, onlineContextCompact: false, evidencePreservingReducer: false }));
+				actionFusion: false, compactionOffload: enabled, onlineContextCompact: false, evidencePreservingReducer: false }));
 		},
 		async modelRuntimeFactory({ product }) {
-			const runtime = await product.runtime.ModelRuntime.create({ refreshOnCreate: false });
+			runtime = await product.runtime.ModelRuntime.create({ refreshOnCreate: false });
 			tx = await instrumentCmRuntime(runtime, product, meter, {
-				route: () => route, signal, isBackground: () => background(),
+				route: () => selected, signal, isBackground: () => background(),
 				admit() { if (!tx || tx.stats.attempts >= 18) throw new Error("Probe did not converge"); },
 			});
 			return runtime;
@@ -124,26 +171,46 @@ async function run(args: string[]) {
 				active.length !== tools.length || tools.some(name => !active.includes(name))) throw new Error("Unexpected probe surface");
 			window = m.contextWindow;
 			const settings = session.settingsManager.getCompactionSettings(m);
-			if (settings.reserveTokens !== 27200 || settings.keepRecentTokens !== (lookup ? 1 : 20000) || !settings.enabled)
+			if (settings.reserveTokens !== 27200 || settings.keepRecentTokens !== keepRecentTokens || !settings.enabled)
 				throw new Error("Unexpected settings");
-			if (!lookup) {
-				words = size === undefined ? kind === "threshold" ? window - settings.reserveTokens : Math.ceil(window * 1.08) : Number(size);
+			if (medium) {
+				words = 3800;
+				session.settingsManager.applyOverrides({ compaction: { reserveTokens: window - 19000 } });
+			} else if (!lookup) {
+				const target = kind === "overflow" ? Math.ceil(window * 1.08) : window - settings.reserveTokens - (hot ? 20000 : 0);
+				words = size === undefined ? target : Number(size);
 				if (!Number.isSafeInteger(words) || words < 1 || words > 400000) throw new Error("Invalid sample");
 			}
 		},
 		async continuePrompt({ session, stepIndex }) {
 			if (lookup && stepIndex < 3) await session.compact();
+			if (kind === "switch" && stepIndex === 0) {
+				const next = CM_ROUTES.find(m => m.id === (route.id === "dfmodel" ? "Deepseek-V4.1-Flash-1214" : "dfmodel"))!;
+				const model = runtime?.getModel(next.provider, next.id);
+				if (!model) throw new Error("Unexpected missing model");
+				evidence.inFlight = phases.includes("request") && !phases.includes("ready") && !phases.includes("error");
+				await session.setModel(model, { persist: false, thinkingLevel: next.thinking });
+				session.settingsManager.applyOverrides({ compaction: { thinkingLevel: next.thinking } });
+				selected = next;
+				evidence.switched = session.model?.id === next.id && session.model.provider === next.provider &&
+					session.thinkingLevel === next.thinking;
+				if (!evidence.switched) throw new Error("Unexpected switch");
+			}
 			return undefined;
 		},
 		output({ session, response }) {
-			evidence.answer = lookup ? response.includes(originalCode) : !!code && response.includes("J49/" + code);
+			const expected = medium ? code : "J49/" + code + (kind === "background" ? "/T83" : "");
+			evidence.answer = lookup ? response.includes(originalCode) : !!code && response.includes(expected);
 			const branch = session.sessionManager.getBranch();
+			evidence.records = branch.filter(e => e.type === "custom" && e.customType === "sol-pi-compaction-offload").length;
 			const source = branch.find(e => e.type === "message" && e.message.role === "user");
 			const checkpoint = branch.findLastIndex(e => e.type === "compaction");
 			const requested = new Set<string>();
 			for (const entry of branch.slice(checkpoint + 1)) {
 				if (entry.type !== "message") continue;
 				const m = entry.message;
+				if (medium && m.role === "toolResult" && m.toolName === "obs_recall" && !m.isError &&
+					first && contentText(m.content).endsWith(first)) evidence.source = true;
 				if (m.role === "assistant") for (const b of m.content) {
 					if (b.type !== "toolCall" || b.name !== "context_recall" || typeof b.arguments.ref !== "string") continue;
 					evidence.references++;
@@ -172,9 +239,9 @@ async function run(args: string[]) {
 	const run = meter.snapshot();
 	evidence.requestRejected = !!stats?.statuses.some(n => n === 400 || n === 413 || n === 422);
 	evidence.aboveWindow = run.attempts.some(a => a.kind === "main" && a.totalInput !== null && a.totalInput > window);
-	const outcome = failure ? "incomplete" : probeOutcome(kind as Kind, evidence);
+	const outcome = failure ? "incomplete" : probeOutcome(kind, evidence);
 	if (outcome !== "pass" && run.status === "pass") run.status = outcome === "fail" ? "fail" : "invalid";
-	return { kind, route, window, words, stats, checks, evidence, outcome, failure, run };
+	return { kind, route, selected, window, words, stats, phases, checks, evidence, outcome, failure, run };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
