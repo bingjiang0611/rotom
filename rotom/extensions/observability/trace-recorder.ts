@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { CompactionMetrics } from "./compaction-metrics.ts";
+import { CompactionMetrics, type CompactionOutcome } from "./compaction-metrics.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LOCAL_TRACE_SCHEMA_V1, boundedTag, finiteNumber, record, type TraceAttributes, type TraceStatus } from "./trace-schema.ts";
-import { assistantAttributes, contextUsageAttributes, modelAttributes, providerErrorAttributes, statusFromAssistant, summaryCallAttributes, usageAttributes } from "./model-metadata.ts";
+import { assistantAttributes, contextUsageAttributes, modelAttributes, observeStreamEvent, providerErrorAttributes, statusFromAssistant, summaryCallAttributes, usageAttributes } from "./model-metadata.ts";
 import { CAPABILITY_GROUP_BY_TOOL, classifyFaultSide, classifyToolOutcome, opaqueDigest, toolErrorAttributes, toolLinkAttributes, toolResultMetrics } from "./tool-metadata.ts";
 import type { LocalTraceWriterV1 } from "./trace-writer.ts";
 
@@ -173,7 +173,7 @@ export class LocalTraceRecorderV1 {
 		const metadata: TraceAttributes = {};
 		const tag = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_.-]{1,64}$/u.test(value);
 		for (const [key, candidate] of Object.entries(attributes).slice(0, 32)) {
-			if (!/^pi\.ai\.[a-z0-9_.]{1,96}$/u.test(key)) continue;
+			if (!/^pi\.ai\.[a-z0-9_.]{1,96}$/u.test(key) || key.startsWith("pi.ai.stream.")) continue;
 			if (key === "pi.ai.error.category" && this.providerAttributes[key] === "http" && candidate !== "http") continue;
 			if (tag(candidate) || typeof candidate === "boolean"
 				|| (typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0)) metadata[key] = candidate;
@@ -207,11 +207,7 @@ export class LocalTraceRecorderV1 {
 		const now = performance.now();
 		if (this.providerFirstUpdateAt === undefined) this.providerFirstUpdateAt = now;
 		const type = boundedTag(event?.assistantMessageEvent?.type, 64);
-		const phase = type === "thinking_start" || type === "thinking_delta"
-			? "reasoning"
-			: type === "text_start" || type === "text_delta" || type === "toolcall_start" || type === "toolcall_delta"
-				? "generation"
-				: undefined;
+		const phase = observeStreamEvent(this.providerAttributes, type, event?.assistantMessageEvent?.delta, now - this.providerSpan.startedAt);
 		if (phase) {
 			if (this.providerFirstContentAt === undefined) {
 				this.providerFirstContentAt = now;
@@ -327,7 +323,7 @@ export class LocalTraceRecorderV1 {
 		if (this.compactionSpan) this.endSpan(this.compactionSpan, "unknown", {
 			"pi.compaction.sequence": this.compaction.sequence,
 		});
-		this.compaction.start(event.branchEntries?.at(-1)?.id);
+		this.compaction.start(event.deferOffload ? undefined : event.branchEntries?.at(-1)?.id);
 		this.compactionRequestStarts = 0;
 		this.compactionSpan = this.startSpan("pi.session.compaction", this.operationSpan ?? this.sessionSpan, {
 			"pi.compaction.sequence": this.compaction.sequence,
@@ -337,10 +333,10 @@ export class LocalTraceRecorderV1 {
 		});
 	}
 
-	compactionEnd(event: any, failed: boolean, ctx?: ExtensionContext): void {
+	compactionEnd(event: any, outcome: CompactionOutcome, ctx?: ExtensionContext): void {
 		if (!this.compactionSpan) return;
-		const metrics = this.compaction.end(event, failed, ctx);
-		const status: TraceStatus = failed ? (event.aborted === true ? "aborted" : "error") : "ok";
+		const metrics = this.compaction.end(event, outcome, ctx);
+		const status: TraceStatus = outcome === "cancelled" ? "aborted" : outcome === "failed" ? "error" : "ok";
 		const errorAttributes = status === "error" ? this.failureAttributes(event.errorMessage) : {};
 		this.finishProvider(status, { ...errorAttributes, ...usageAttributes(event.compactionEntry?.usage) });
 		this.endSpan(this.compactionSpan, status, {
@@ -353,7 +349,7 @@ export class LocalTraceRecorderV1 {
 			"pi.compaction.request_starts": this.compactionRequestStarts,
 			...summaryCallAttributes(event.summaryCalls),
 		});
-		if (!failed) this.pendingCompactionSequence = this.compaction.sequence;
+		if (outcome === "compacted") this.pendingCompactionSequence = this.compaction.sequence;
 		this.compactionSpan = undefined;
 	}
 

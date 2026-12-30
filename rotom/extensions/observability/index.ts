@@ -141,8 +141,9 @@ export function createObservabilityExtensionV1() {
 		pi.on("agent_end", (event) => recorder?.agentEnd(event));
 		pi.on("agent_settled", () => recorder?.settled());
 		pi.on("session_before_compact", (event) => recorder?.compactionStart(event));
-		pi.on("session_compact", (event) => recorder?.compactionEnd(event, false));
-		pi.on("session_compact_failed", (event, ctx) => recorder?.compactionEnd(event, true, ctx));
+		pi.on("session_compact", (event) => recorder?.compactionEnd(event, "compacted"));
+		pi.on("session_compact_deferred", (event) => recorder?.compactionEnd(event, "deferred"));
+		pi.on("session_compact_failed", (event, ctx) => recorder?.compactionEnd(event, event.aborted ? "cancelled" : "failed", ctx));
 		pi.on("session_shutdown", async (event) => {
 			frictionState = { enabled: false };
 			await recorder?.shutdown(event.reason);

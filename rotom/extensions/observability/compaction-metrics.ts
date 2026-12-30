@@ -3,6 +3,9 @@ import { performance } from "node:perf_hooks";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LOCAL_TRACE_SCHEMA_V1, boundedTag, finiteNumber, record, type TraceAttributes, type TraceRecord } from "./trace-schema.ts";
 import type { LocalTraceWriterV1 } from "./trace-writer.ts";
+import { opaqueDigest } from "./tool-metadata.ts";
+
+export type CompactionOutcome = "deferred" | "compacted" | "cancelled" | "failed";
 
 type Candidate = {
 	span: TraceRecord;
@@ -16,11 +19,10 @@ type Candidate = {
 };
 
 const discardReasons = new Set(["error", "timeout", "oversized", "stale", "model", "thinking", "branch", "overflow",
-	"extension", "cancelled", "disabled", "reload", "manual", "abort"]);
+	"extension", "cancelled", "disabled", "reload", "manual", "abort", "offload"]);
 
-// Usage records can arrive while the offload hook stores results. Only inspect
-// entries appended to this branch during the current threshold check.
-function newOffload(ctx: ExtensionContext, anchor: string) {
+// Old Pi reports an offload as cancellation. Limit the fallback to that runtime.
+function legacyOffload(ctx: ExtensionContext, anchor: string) {
 	const manager = ctx.sessionManager;
 	let entry = manager.getLeafEntry?.();
 	let offload: Record<string, unknown> | undefined;
@@ -129,22 +131,25 @@ export class CompactionMetrics {
 		}
 	}
 
-	end(event: any, failed: boolean, ctx?: ExtensionContext): TraceAttributes {
+	end(event: any, outcome: CompactionOutcome, ctx?: ExtensionContext): TraceAttributes {
 		const metrics = this.metrics ?? {};
-		const applied = !failed && !event.fromExtension && event.compactionEntry?.details?.precomputed === true;
-		let after = failed ? undefined : finiteNumber(event.estimatedTokensAfter);
+		const applied = outcome === "compacted" && !event.fromExtension && event.compactionEntry?.details?.precomputed === true;
+		let after = outcome === "compacted" || outcome === "deferred" ? finiteNumber(event.estimatedTokensAfter) : undefined;
 		if (this.candidate?.selected) this.finishCandidate(applied ? "applied" : "not_committed");
-		if (failed && event.aborted && event.reason === "threshold" && this.anchor && ctx) {
-			const offload = newOffload(ctx, this.anchor);
+		if (outcome === "deferred" && typeof event.entryId === "string" && event.entryId.length > 0) {
+			metrics["pi.compaction.offload_entry_digest"] = opaqueDigest(`${this.session.sessionId}\0${event.entryId}`);
+		} else if (outcome === "cancelled" && event.reason === "threshold" && this.anchor && ctx) {
+			const offload = legacyOffload(ctx, this.anchor);
 			if (offload) {
-				metrics["pi.compaction.offload_deferred"] = true;
+				outcome = "deferred";
 				after = finiteNumber(offload.estimatedTokensAfter);
 				this.finishCandidate("offload");
 			}
 		}
+		if (outcome === "deferred") metrics["pi.compaction.offload_deferred"] = true;
 		if (after !== undefined) metrics["pi.compaction.estimated_tokens_after"] = after;
 		this.metrics = undefined;
-		return { ...metrics, "pi.compaction.precomputed": applied };
+		return { ...metrics, "pi.compaction.outcome": outcome, "pi.compaction.precomputed": applied };
 	}
 
 	shutdown(): TraceAttributes {

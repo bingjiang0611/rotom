@@ -53,6 +53,24 @@ function absolutePath(value: string | undefined): string | undefined {
 	return typeof value === "string" && value.startsWith("/") && !value.includes("\0") ? value : undefined;
 }
 
+/** An empty block start advances the legacy phase clock but cannot establish TTFT. */
+export function observeStreamEvent(
+	attributes: TraceAttributes, type: string | undefined, delta: unknown, elapsed: number,
+): "reasoning" | "generation" | undefined {
+	const kind = type === "thinking_delta" || type === "thinking_start" ? "thinking"
+		: type === "text_delta" || type === "text_start" ? "text"
+			: type === "toolcall_delta" || type === "toolcall_start" ? "toolcall" : undefined;
+	if (!kind) return;
+	if (type?.endsWith("_delta") && typeof delta === "string" && delta.length) {
+		if (attributes["pi.ai.stream.time_to_first_token_ms"] === undefined) {
+			attributes["pi.ai.stream.time_to_first_token_ms"] = elapsed;
+			attributes["pi.ai.stream.first_token_kind"] = kind;
+		}
+		if (kind === "text" && delta.trim()) attributes["pi.ai.stream.time_to_first_text_ms"] ??= elapsed;
+	}
+	return kind === "thinking" ? "reasoning" : "generation";
+}
+
 /** Per-request timing of a built-in compaction, keyed by summary kind. */
 export function summaryCallAttributes(value: unknown): TraceAttributes {
 	if (!Array.isArray(value)) return {};
@@ -60,9 +78,16 @@ export function summaryCallAttributes(value: unknown): TraceAttributes {
 	for (const call of value.slice(0, 2)) {
 		const kind = call?.kind === "history" || call?.kind === "turn_prefix" ? call.kind : undefined;
 		if (!kind) continue;
-		for (const [field, name] of [["durationMs", "ms"], ["attempts", "attempts"], ["firstThinkingMs", "first_thinking_ms"], ["firstTextMs", "first_text_ms"]] as const) {
+		for (const [field, name] of [
+			["durationMs", "ms"], ["attempts", "attempts"], ["firstThinkingMs", "first_thinking_ms"], ["firstTextMs", "first_text_ms"],
+			["firstTokenMs", "first_token_ms"], ["firstVisibleTextMs", "first_visible_text_ms"],
+		] as const) {
 			const number = finiteNumber(call[field]);
 			if (number !== undefined) attributes[`pi.compaction.${kind}.${name}`] = number;
+		}
+		const first = call.firstTokenKind;
+		if (first === "thinking" || first === "text" || first === "toolcall") {
+			attributes[`pi.compaction.${kind}.first_token_kind`] = first;
 		}
 	}
 	return attributes;

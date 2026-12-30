@@ -10,6 +10,7 @@ const background = `${foreground}.precompute`;
 export function compactionReport({ records, partial, parseErrors }) {
 	const before = new Map();
 	const checks = [];
+	const offloads = new Set();
 	const candidates = [];
 	for (const record of records) {
 		if (record.name !== foreground && record.name !== background) continue;
@@ -28,8 +29,13 @@ export function compactionReport({ records, partial, parseErrors }) {
 				usageComplete: a["pi.compaction.usage_complete"] ?? null,
 			});
 		} else {
+			const deferred = a["pi.compaction.offload_deferred"] === true;
+			// Same entry may defer multiple checks, including after a session reload.
+			// Legacy traces marked only a newly observed offload and have no digest.
+			if (deferred) offloads.add(a["pi.compaction.offload_entry_digest"] ?? key);
 			checks.push({
-				status: a["pi.compaction.offload_deferred"] === true ? "offload" : record.status,
+				status: deferred ? "offload" : record.status,
+				outcome: a["pi.compaction.outcome"] ?? (deferred ? "deferred" : null),
 				candidateId: a["pi.compaction.precompute_span_id"] ?? null,
 				durationMs: record.durationMs ?? null, waitMs: a["pi.compaction.wait_ms"] ?? null,
 				leadMs: a["pi.compaction.lead_ms"] ?? null, tokensBefore,
@@ -41,7 +47,7 @@ export function compactionReport({ records, partial, parseErrors }) {
 	const reported = discarded.flatMap(({ reportedTokens }) => reportedTokens ?? []);
 	return {
 		partial, parseErrors,
-		observedOffloads: checks.filter(({ status }) => status === "offload").length,
+		observedOffloads: offloads.size,
 		discarded: discarded.length,
 		discardedReportedTokens: reported.length ? reported.reduce((a, b) => a + b) : null,
 		discardedIncompleteUsage: discarded.filter(({ usageComplete }) => usageComplete !== true).length,
