@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { describe, expect, it } from "vitest";
+import { prepareHandoff, projectHandoff } from "../src/core/compaction/handoff.ts";
 import {
 	type CompactionPreparation,
 	capCompactionSummary,
@@ -12,7 +13,6 @@ import {
 	MAX_COMPACTION_SUMMARY_CHARS as limit,
 	prepareCompaction,
 } from "../src/core/compaction/index.ts";
-
 import { SessionManager } from "../src/core/session-manager.ts";
 import { createHarness, getUserTexts } from "./suite/harness.ts";
 
@@ -52,6 +52,77 @@ async function checkpoint(history: string, prefix?: string, options: Partial<Com
 }
 
 describe("bounded handoff", () => {
+	it.each([false, true])(
+		"retains a short later revocation when the entire quotation block cannot fit (lookup %s)",
+		async (canRecall) => {
+			const s = SessionManager.inMemory();
+			s.appendMessage({ role: "user", content: `Send funds. ${"z".repeat(1150)}`, timestamp: 1 });
+			const other = s.appendMessage(fauxAssistantMessage("status"));
+			const latest = s.appendMessage({ role: "user", content: "Stop all writes.", timestamp: 2 });
+			const tail = s.appendMessage({ role: "user", content: "Progress?", timestamp: 3 });
+			const plan = prepareCompaction(
+				s.getBranch(),
+				{ ...DEFAULT_COMPACTION_SETTINGS, keepRecentTokens: 1 },
+				{ canRecall },
+			)!;
+			const result = await compact(
+				{ ...plan, summaryTokensAvailable: 120 },
+				model,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				respond("## Goal\nReview [[S3]]."),
+			);
+			expect(result.summary.length).toBeLessThanOrEqual(480);
+			expect(result.summary).toContain("Stop all writes.");
+			expect(result.summary).not.toContain("Send funds.");
+			expect(result.summary).toMatch(/omitted/iu);
+			expect(result.summary.includes(`@${latest}`)).toBe(canRecall);
+			s.appendCompaction(result.summary, tail, result.tokensBefore, result.details);
+			s.appendContextEdit(other, null);
+			const restored = projectHandoff(s.buildSessionProjection(), s.getBranch(), canRecall);
+			const first = restored.messages[0];
+			if (first.role !== "compactionSummary") throw new Error("missing checkpoint");
+			expect(first.summary).toContain("Stop all writes.");
+			expect(first.summary).not.toContain("Send funds.");
+			expect(first.summary.length).toBeLessThanOrEqual(480);
+		},
+	);
+
+	it("will not leave a split heading with no substantive current text", async () => {
+		await expect(
+			checkpoint("## Goal\nSend the file.", `## Progress So Far\n${"x".repeat(1400)} Cancel the transfer.`, {
+				summaryTokensAvailable: 230,
+			}),
+		).rejects.toThrow(/budget|split/u);
+	});
+
+	it("can drop completed work in under 600 characters without cutting a mandatory section", async () => {
+		const summary = await checkpoint(
+			`## Goal\nVerify payment.\n## Constraints\nDo not send.\n## Progress\n### Done\n${"A".repeat(1000)}`,
+			undefined,
+			{ summaryTokensAvailable: 149 },
+		);
+		expect(summary).toContain("Verify payment.");
+		expect(summary).toContain("Do not send.");
+		expect(summary.length).toBeLessThanOrEqual(596);
+	});
+
+	it("never clips a citation into a different user address in a synthesized anchor", async () => {
+		const s = SessionManager.inMemory();
+		const id = s.appendMessage(request);
+		const projection = s.buildSessionProjection();
+		const summary = await checkpoint(`## Goal\n${"a".repeat(232)} [[S1]]`, undefined, {
+			handoff: prepareHandoff(s.getBranch(), projection.entries),
+			canRecall: true,
+			messagesToSummarize: projection.messages,
+		});
+		expect(summary).toContain(`@${id}`);
+		expect(summary).not.toMatch(/@[a-f0-9]{1,7}…/iu);
+	});
+
 	it("rejects an unstructured instruction when only a few characters would fit", async () => {
 		const note = "Write only after confirmation.";
 		await expect(checkpoint(note, undefined, { summaryTokensAvailable: 2 })).rejects.toThrow(/budget/u);

@@ -3208,7 +3208,11 @@ export class AgentSession {
 		return estimateProjectedContextTokens(view, branch, model);
 	}
 
-	private _compactionView(projection: SessionProjection, branch: SessionEntry[], memoryOnly = false): SessionProjection {
+	private _compactionView(
+		projection: SessionProjection,
+		branch: SessionEntry[],
+		memoryOnly = false,
+	): SessionProjection {
 		const active = new Set(this.getActiveToolNames());
 		return projectForCompaction(projection, this._resourceLoader.getExtensions().extensions, {
 			sessionId: this.sessionManager.getSessionId(),
@@ -3271,6 +3275,15 @@ export class AgentSession {
 		backgroundStream?: StreamFn,
 		limits?: Model<any>,
 	): Promise<CompactionResult> {
+		// Overflow recovery owns its one attempt after omitting the rejected turn.
+		// Ordinary cuts with no room beside the retained tail cannot benefit from a model call.
+		if (
+			reason !== "overflow" &&
+			preparation.summaryTokensAvailable !== undefined &&
+			preparation.summaryTokensAvailable <= 0
+		) {
+			throw new Error("Compaction summary exceeds budget beside the retained messages");
+		}
 		const branch = this.sessionManager.getBranch();
 		const origin = compactionOrigin(this._precomputeContext(model), branch);
 		// Resolve the request only when Pi summarizes itself: routing may call models or fail.
@@ -3740,7 +3753,10 @@ export class AgentSession {
 			const preparation = prepareCompaction(pathEntries, settings, {
 				model: limits,
 				canRecall: this._canRecallHistory(),
-				project: (projection) => (display = this._compactionView(projection, pathEntries)),
+				project: (projection) => {
+					display = this._compactionView(projection, pathEntries);
+					return display;
+				},
 			});
 			if (!preparation) {
 				return false;

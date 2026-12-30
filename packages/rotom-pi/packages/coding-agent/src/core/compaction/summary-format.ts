@@ -1,5 +1,6 @@
 import type { SessionEntry } from "../session-manager.ts";
 import { sliceHead, sliceTail } from "../tools/truncate.ts";
+import { fitUserExcerpts, type ResolvedHandoff } from "./handoff.ts";
 
 /** The bound applies to the entire persisted checkpoint, including paths and quotations. */
 export const MAX_COMPACTION_SUMMARY_TOKENS = 4000;
@@ -128,7 +129,12 @@ function excerpt(sections: Section[], titles: string[], maxLines: number, maxCha
 			.filter(Boolean)
 			.slice(0, maxLines)
 			.join(" ");
-		if (text) return text.length > maxChars ? `${sliceHead(text, maxChars - 1)}…` : text;
+		if (!text) continue;
+		if (text.length <= maxChars) return text;
+		const head = sliceHead(text, maxChars - 1);
+		// Never turn a clipped source into a different, apparently usable address.
+		const excerpt = /[\w-]/u.test(text[head.length]) ? head.replace(/(?<![\w./@-])@[\w-]*$/u, "") : head;
+		return `${excerpt.trimEnd()}…`;
 	}
 	return undefined;
 }
@@ -228,6 +234,10 @@ function trimSections(sections: Section[], budget: number): string {
 			room -= s.text.length;
 		}
 	}
+	const split = sections.findLastIndex((s) => s.title === SPLIT);
+	if (split >= 0 && !sections.slice(split).some((s) => kept.has(s) && contents(s))) {
+		throw new Error("Compaction summary exceeds budget for current split turn");
+	}
 	if (![...kept].some((s) => contents(s))) return capNarrative(text, budget);
 	const omitted = text.length - [...kept].reduce((n, s) => n + s.text.length, 0);
 	let notice = marker(omitted, "omitted");
@@ -246,21 +256,16 @@ export function capCompactionSummary(text: string, maxChars = MAX_COMPACTION_SUM
 }
 
 interface CheckpointParts {
-	summary: string;
+	evidence: ResolvedHandoff;
 	modifiedFiles: readonly string[];
 	handoff?: string;
-	quotes?: string;
-	omitted?: string;
 	fileSuffix?: string;
 }
 
 /** Reserve critical work first. Attach optional whole blocks only if they fit, keeping the file suffix last. */
-export function finalizeCompactionSummary(
-	parts: CheckpointParts,
-	availableTokens = MAX_COMPACTION_SUMMARY_TOKENS,
-): string {
+export function finalizeCompactionSummary(parts: CheckpointParts, availableTokens = MAX_COMPACTION_SUMMARY_TOKENS) {
 	const limit = Math.min(availableTokens, MAX_COMPACTION_SUMMARY_TOKENS) * 4;
-	const sections = parseSections(parts.summary);
+	const sections = parseSections(parts.evidence.summary);
 	const split = sections.findLastIndex((s) => s.title === SPLIT);
 	const body = sections.flatMap((s, i) => {
 		if (s.title !== ANCHORS) return [s];
@@ -276,7 +281,9 @@ export function finalizeCompactionSummary(
 	const important = body.reduce((n, s) => n + (keepSection(s) ? s.text.length : 0), 0);
 	const reserved = Math.min(
 		bodyChars,
-		Math.max(MIN_SUMMARY_BODY_CHARS, important + marker(bodyChars, "omitted").length),
+		body.some((s) => s.required && contents(s))
+			? important + marker(bodyChars, "omitted").length
+			: Math.max(important, MIN_SUMMARY_BODY_CHARS),
 	);
 	const anchor = (lines: string[]) =>
 		lines.length ? [bodyChars ? "\n\n## Contract Anchors" : "## Contract Anchors", ...lines].join("\n") : "";
@@ -290,20 +297,21 @@ export function finalizeCompactionSummary(
 		return text;
 	};
 	const block = (value?: string) => (value ? `\n\n${value}` : "");
-	const quotes = keep(block(parts.quotes));
+	const evidence = fitUserExcerpts(parts.evidence, room - 2);
+	const quotes = keep(block(evidence.quotes));
 	// Reserve room only for evidence sections that can actually fit. Quotes have first claim.
 	for (let i = body.length - 1; i >= 0; i--) {
 		const s = body[i];
 		if (EVIDENCE.has(s.title) && !keepSection(s) && s.text.length <= room) room -= s.text.length;
 	}
-	const omitted = keep(block(parts.omitted));
+	const omitted = keep(block(evidence.omitted));
 	const anchors = base + keep(anchor(full).slice(base.length));
 	const fileSuffix = keep(parts.fileSuffix);
 	const handoff = keep(block(parts.handoff));
 	const additions = anchors + handoff + quotes + omitted + fileSuffix;
 	const bounded = trimSections(body, limit - additions.length);
 	assertSummaryContent(bounded + anchors, "Compaction summary");
-	return bounded + additions;
+	return { summary: bounded + additions, handoff: evidence.handoff };
 }
 
 export function compactionHistory(pathEntries: SessionEntry[]): { count: number; intervals: number[] } {

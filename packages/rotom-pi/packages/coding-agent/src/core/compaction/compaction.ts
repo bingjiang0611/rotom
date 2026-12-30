@@ -271,9 +271,6 @@ export async function compact(
 ): Promise<CompactionResult> {
 	const { firstKeptEntryId, messagesToSummarize, turnPrefixMessages, isSplitTurn, tokensBefore, fileOps } =
 		preparation;
-	if (preparation.summaryTokensAvailable !== undefined && preparation.summaryTokensAvailable <= 0) {
-		throw new Error("Compaction summary exceeds budget beside the retained messages");
-	}
 	// Preserve the full extension-visible checkpoint. Only the built-in summary omits
 	// the carried suffix; check again because a before-compact hook may edit preparation.
 	const carried = preparation.previousSummaryFileListSuffix;
@@ -374,21 +371,20 @@ export async function compact(
 		...messagesToSummarize,
 		...turnPrefixMessages,
 	]);
-	summary = finalizeCompactionSummary(
+	const finalized = finalizeCompactionSummary(
 		{
-			summary: evidence.summary,
+			evidence,
 			modifiedFiles: files.confirmedFiles,
 			fileSuffix: files.fileSuffix,
 			handoff: buildHandoffAdvisory(preparation.compactionCount ?? 0, preparation.compactionIntervals ?? []),
-			quotes: evidence.quotes,
-			omitted: evidence.omitted,
 		},
 		preparation.summaryTokensAvailable,
 	);
+	summary = finalized.summary;
 	const details: CompactionDetails = summary.endsWith(files.fileSuffix)
 		? files.details
 		: buildFileEvidence(fileOps, 0).details;
-	if (evidence.handoff) details.handoff = evidence.handoff;
+	if (finalized.handoff) details.handoff = finalized.handoff;
 
 	if (!firstKeptEntryId) {
 		throw new Error("First kept entry has no UUID - session may need migration");

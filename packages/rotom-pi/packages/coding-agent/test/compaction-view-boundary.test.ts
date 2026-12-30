@@ -1,6 +1,7 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
+import { prepareHandoff, resolveHandoff } from "../src/core/compaction/handoff.ts";
 import {
 	compact,
 	DEFAULT_COMPACTION_SETTINGS,
@@ -9,6 +10,46 @@ import {
 } from "../src/core/compaction/index.ts";
 import { projectForCompaction } from "../src/core/compaction/request-view.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
+
+it("merges identical unavailable lookup hints without inventing missing sources beyond the index limit", () => {
+	const s = SessionManager.inMemory();
+	for (let i = 1; i <= 75; i++) {
+		s.appendMessage({
+			role: "toolResult",
+			toolCallId: `r${i}`,
+			toolName: "read",
+			content: [{ type: "text", text: `log ${i}` }],
+			isError: false,
+			timestamp: i,
+		});
+	}
+	const plan = prepareHandoff(s.getBranch(), s.buildSessionProjection().entries)!;
+	for (const source of plan.sources) plan.truncated.add(source.code);
+	const refs = plan.sources.map((s) => s.code).join(" ");
+	const result = resolveHandoff(`## Goal\nAudit ${refs}`, plan, false);
+	expect(result.handoff?.sources.length).toBeLessThanOrEqual(64);
+	expect(result.summary).not.toContain("source unavailable");
+	expect(result.omitted?.match(/Tool data truncated/gu)).toHaveLength(1);
+	expect(result.omitted).toContain("75");
+});
+
+it("does not restore a previously omitted quotation just because a later checkpoint cites its address", () => {
+	const s = SessionManager.inMemory();
+	const first = s.appendMessage({ role: "user", content: "Old permission", timestamp: 1 });
+	const keep = s.appendMessage({ role: "user", content: "Inspect only.", timestamp: 2 });
+	const id = s.appendCompaction("Previous summary.", keep, 200, {
+		handoff: { version: 1, sources: [{ id: first, index: 0, purpose: "omitted" }] },
+	});
+	const previous = s.getEntry(id);
+	if (previous?.type !== "compaction") throw new Error("missing checkpoint");
+	const update = resolveHandoff("## Goal\nCheck [[S1]].", prepareHandoff(s.getBranch(), [], previous), true);
+	expect(update.summary).toContain(`@${first}`);
+	const next = s.appendCompaction(update.summary, keep, 200, { handoff: update.handoff });
+	const current = s.getEntry(next);
+	if (current?.type !== "compaction") throw new Error("missing update");
+	const restored = resolveHandoff("Inspect", prepareHandoff(s.getBranch(), [], current), true);
+	expect(restored.quotes ?? "").not.toContain("Old permission");
+});
 
 it("tells sizing hooks which result was edited without sharing either edit payload", () => {
 	const manager = SessionManager.inMemory();

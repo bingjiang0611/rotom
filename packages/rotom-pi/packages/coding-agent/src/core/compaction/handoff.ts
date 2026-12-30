@@ -159,7 +159,29 @@ export function filterResponseCitations(
 		);
 }
 
-type Resolved = { summary: string; quotes?: string; omitted?: string; handoff?: HandoffDetails };
+export type ResolvedHandoff = { summary: string; quotes?: string; omitted?: string; handoff?: HandoffDetails };
+
+/** Quotation lines are JSON strings, so a newline can only separate complete records. */
+export function fitUserExcerpts(evidence: ResolvedHandoff, room: number): ResolvedHandoff {
+	const { quotes, handoff } = evidence;
+	if (!quotes || !handoff || quotes.length <= room) return evidence;
+	const lines = quotes.slice(USER_HEADER.length).split(/(?=\n- )/u);
+	const ordered = handoff.sources.filter((s) => s.purpose === "quote").sort((a, b) => a.index - b.index);
+	const notice = "\n[Older user excerpts omitted.]";
+	let left = room - USER_HEADER.length - notice.length;
+	let start = lines.length;
+	while (start > 0 && lines[start - 1].length <= left) left -= lines[--start].length;
+	if (start === lines.length) throw new Error("Compaction summary exceeds budget for latest user correction");
+	const dropped = new Set(ordered.slice(0, start).map((s) => s.id));
+	return {
+		...evidence,
+		quotes: USER_HEADER + lines.slice(start).join("") + notice,
+		handoff: {
+			version: 1,
+			sources: handoff.sources.map((s) => (dropped.has(s.id) ? { ...s, purpose: "omitted" } : s)),
+		},
+	};
+}
 
 /** Only this function can mint history references. Source text never comes from the model. */
 export function resolveHandoff(
@@ -167,7 +189,7 @@ export function resolveHandoff(
 	plan?: HandoffPlan,
 	canRecall = false,
 	messages?: readonly AgentMessage[],
-): Resolved {
+): ResolvedHandoff {
 	const clean = (plan?.previous ? withoutBlocks(summary) : summary).replace(ADDRESS, (ref, id) =>
 		NATIVE_ID.test(id) ? MISSING : ref,
 	);
@@ -178,8 +200,8 @@ export function resolveHandoff(
 	const selected = new Map<string, Source>();
 	const omitted = new Map<string, string>();
 	const cite = (s: Available, purpose: Purpose): string => {
-		if (selected.size >= MAX_SOURCES && !selected.has(s.id)) return MISSING;
-		selected.set(s.id, { id: s.id, index: s.index, purpose });
+		if (selected.size >= MAX_SOURCES && !selected.has(s.id)) return canRecall ? MISSING : "";
+		if (selected.get(s.id)?.purpose !== "quote") selected.set(s.id, { id: s.id, index: s.index, purpose });
 		// A verified source remains valid when the tool is disabled. Preserve
 		// its provenance without claiming that the evidence went missing.
 		return canRecall ? `@${s.id}` : "";
@@ -190,7 +212,7 @@ export function resolveHandoff(
 	// Deduplicate by the last occurrence before allocating the excerpt budget.
 	const seen = new Set<string>();
 	const newestFirst = sources
-		.filter((s) => s.message.role === "user")
+		.filter((s) => s.message.role === "user" && (!s.carried || s.purpose === "quote"))
 		.reverse()
 		.filter((s) => {
 			const text = quote(s.message);
@@ -243,12 +265,23 @@ export function resolveHandoff(
 		}
 	}
 	let block = OMITTED_HEADER;
+	const reasonCounts = new Map<string, number>();
 	for (const [code, reason] of omitted) {
 		const s = byCode.get(code)!;
+		if (!canRecall) {
+			reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+			cite(s, "omitted");
+			continue;
+		}
 		if (selected.size >= MAX_SOURCES && !selected.has(s.id)) break;
-		const line = `\n- ${reason}${canRecall ? ` @${s.id}` : ""}`;
+		const line = `\n- ${reason} @${s.id}`;
 		if (block.length + line.length > OMITTED_LIMIT) break;
 		cite(s, "omitted");
+		block += line;
+	}
+	for (const [reason, count] of reasonCounts) {
+		const line = `\n- ${reason}${count > 1 ? ` (×${count})` : ""}`;
+		if (block.length + line.length > OMITTED_LIMIT) break;
 		block += line;
 	}
 	return {
