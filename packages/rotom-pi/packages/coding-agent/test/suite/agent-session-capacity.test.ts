@@ -97,6 +97,31 @@ it.each([false, true])(
 	},
 );
 
+it("allows a dispatched tool result to enter history once a terminal error remains visible", async () => {
+	const h = await createHarness({
+		models: [{ id: "window", contextWindow: 8000, maxTokens: 1000 }],
+		settings: { compaction: { enabled: false, keepRecentTokens: 1, reserveTokens: 1000 }, retry: { enabled: false } },
+	});
+	onTestFinished(h.cleanup);
+	const s = h.sessionManager;
+	s.appendMessage({ role: "user", content: "Run once.", timestamp: 1 });
+	s.appendMessage(fauxAssistantMessage(fauxToolCall("record_effect", {}, { id: "c" }), { stopReason: "toolUse" }));
+	s.appendMessage({
+		role: "toolResult",
+		toolName: "record_effect",
+		toolCallId: "c",
+		content: [{ type: "text", text: "Effect recorded.\n".repeat(2000) }],
+		isError: false,
+		timestamp: 2,
+	});
+	const exhausted = s.appendMessage(fauxAssistantMessage("", { stopReason: "error", errorMessage: "fetch failed" }));
+	h.setResponses([fauxAssistantMessage("## Goal\nEffect completed. Preserve the receipt.")]);
+	const result = await h.session.compact();
+	expect(result.firstKeptEntryId).toBe(exhausted);
+	expect(result.estimatedTokensAfter).toBeLessThan(7000);
+	expect(h.session.messages.some((m) => m.role === "toolResult")).toBe(false);
+});
+
 describe("foreground checkpoint capacity", () => {
 	for (const reason of ["manual", "threshold"] as const) {
 		for (const oversized of [true, false]) {

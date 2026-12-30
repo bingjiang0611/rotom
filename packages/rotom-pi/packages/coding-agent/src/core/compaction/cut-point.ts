@@ -230,15 +230,15 @@ export function findProjectedCutPoint(
 		);
 	if (isRecoveryOmissionSuffix) cutIndex++;
 
-	// A user or extension message can follow the results before any model has
-	// seen them. Keep the entire call and result batch until a later reply.
+	// User and extension messages can precede delivery of a tool batch.
+	// A visible terminal error ends that attempt. An omitted retry does not.
 	const pending = new Set<string>();
 	batch: for (let i = endIndex - 1; i >= startIndex && cutIndex > startIndex; i--) {
 		const messages = entries[i].messages;
 		for (let j = messages.length - 1; j >= 0; j--) {
 			const m = messages[j];
 			if (m.role === "toolResult") pending.add(m.toolCallId);
-			if (m.role !== "assistant" || m.stopReason === "error" || m.stopReason === "aborted") continue;
+			if (m.role !== "assistant") continue;
 			if (i < cutIndex && m.content.some((part) => part.type === "toolCall" && pending.has(part.id))) cutIndex = i;
 			break batch;
 		}
