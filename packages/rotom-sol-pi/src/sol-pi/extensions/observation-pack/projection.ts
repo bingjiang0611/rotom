@@ -4,7 +4,7 @@
  */
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { describeObservation, FULL_SENDS, isObservationId, eligible,
+import { currentArchive, type ArchiveStamp, describeObservation, FULL_SENDS, isObservationId, eligible,
 	placeholderFor, THRESHOLD_BYTES, type ObservationData } from "./observation.ts";
 import { OFFLOAD_ENTRY, OFFLOAD_MIN_BYTES, displayKey, offloadRecords, offloadPlaceholderFor, resultEntries,
 	type ArchiveEntry, type ResultEntry } from "./offload.ts";
@@ -17,6 +17,8 @@ export type Projection = {
 	branchEntries: readonly (SessionEntry | ResultEntry)[];
 	getCustomEntries?: (customType: string) => readonly ArchiveEntry[];
 	canCallTool: (name: string) => boolean;
+	invalidateUsage?: () => void;
+	memoryOnly?: boolean;
 };
 
 export type RecallReference = { id: string; offset: number; nextOffset: number; eof: boolean };
@@ -65,10 +67,11 @@ export type Policy = {
  */
 export function displayPlan(view: Projection, policy: Policy) {
 	const displays: Display[] = [];
-	if (!view.canCallTool("obs_recall")) return { displays, requestIndex: 0 };
+	const canRecall = view.canCallTool("obs_recall");
+	if (!canRecall && !view.invalidateUsage) return { displays, requestIndex: 0 };
 	const sources = resultEntries(view.branchEntries);
 	const offloaded = new Map<string, string>();
-	if (policy.compactionOffload) {
+	if (policy.compactionOffload || view.invalidateUsage) {
 		const custom = view.getCustomEntries?.(OFFLOAD_ENTRY) ?? view.branchEntries;
 		for (const record of offloadRecords(custom)) {
 			record.toolCallIds.forEach((id, i) => offloaded.set(id, record.observationIds[i]!));
@@ -84,11 +87,18 @@ export function displayPlan(view: Projection, policy: Policy) {
 		if (message.role === "assistant") assistantCount++;
 		if (message.role !== "toolResult" || !message.content?.length || !eligible(message)) continue;
 		const entryId = sources.get(message.toolCallId);
-		if (entryId === null) continue;
 		const archivedId = offloaded.get(message.toolCallId);
 		const data = describeObservation(message, archivedId ? OFFLOAD_MIN_BYTES : THRESHOLD_BYTES);
 		if (!data) continue;
-		const key = displayKey(view.sessionId, entryId, data.id);
+		if (!canRecall || entryId === null || (archivedId === data.id && !policy.compactionOffload)) {
+			// A newly ambiguous call or disabled tool can also expand an older receipt.
+			if (archivedId === data.id || assistantCount > FULL_SENDS) view.invalidateUsage?.();
+			continue;
+		}
+		const recall = message.toolName === "obs_recall" ? recallReference(message.details) : undefined;
+		if (message.toolName === "obs_recall" && !recall) continue;
+		const key = displayKey(view.sessionId, entryId, data.id) + (recall
+			? `:${recall.id}:${recall.offset}:${recall.nextOffset}:${recall.eof}` : "");
 		if (data.id === archivedId && message.toolName !== "obs_recall") {
 			const placeholder = offloadPlaceholderFor(data);
 			if (placeholder) displays.push({ kind: "offload", index, key, observation: data, placeholder });
@@ -96,8 +106,6 @@ export function displayPlan(view: Projection, policy: Policy) {
 		}
 		if (data.bytes <= THRESHOLD_BYTES) continue;
 
-		const recall = message.toolName === "obs_recall" ? recallReference(message.details) : undefined;
-		if (message.toolName === "obs_recall" && !recall) continue;
 		const previousSends = policy.sentCounts.get(key) ?? assistantCount;
 		let placeholder: string | undefined;
 		if (policy.strategy === "A" && previousSends >= FULL_SENDS) {
@@ -112,14 +120,23 @@ export function displayPlan(view: Projection, policy: Policy) {
 	return { displays: displays.reverse(), requestIndex: assistantCount + 1 };
 }
 
-export function projectMessages(view: Projection, policy: Policy, verified: ReadonlySet<string>): readonly AgentMessage[] {
+export function projectMessages(view: Projection, policy: Policy, verified: ReadonlyMap<string, ArchiveStamp>): readonly AgentMessage[] {
 	let result: AgentMessage[] | undefined;
+	let expanded = false;
 	for (const display of displayPlan(view, policy).displays) {
-		if (display.placeholder === undefined || !verified.has(display.key)) continue;
+		if (display.placeholder === undefined) continue;
+		const saved = verified.get(display.key);
+		if (!saved || (!view.memoryOnly && !currentArchive(saved))) {
+			// A cold/forked projection or an inaccessible object can restore raw
+			// bytes. A previous provider receipt may only have counted the pointer.
+			if (display.kind === "offload" || display.previousSends > 0) expanded = true;
+			continue;
+		}
 		const message = view.messages[display.index]!;
 		if (message.role !== "toolResult") continue;
 		result ??= view.messages.slice();
 		result[display.index] = { ...message, content: [{ type: "text", text: display.placeholder }] };
 	}
+	if (expanded) view.invalidateUsage?.();
 	return result ?? view.messages;
 }

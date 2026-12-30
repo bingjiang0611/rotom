@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, lstatSync, type BigIntStats } from "node:fs";
 import { type FileHandle, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { RECALL_COPY } from "../../constants/copy.ts";
 
 /** Only tool results larger than this participate. */
@@ -53,9 +54,7 @@ export function estimateTokens(text: string): number {
 export function countLines(text: string): number {
 	if (text.length === 0) return 0;
 	let lines = text.endsWith("\n") ? 0 : 1;
-	for (const character of text) {
-		if (character === "\n") lines += 1;
-	}
+	for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) lines++;
 	return lines;
 }
 
@@ -90,7 +89,8 @@ function textFromResult(message: ToolResultMessage): string {
 }
 
 function containsReducerReceipt(text: string): boolean {
-	return text.split("\n").some((line) => line === EVIDENCE_REDUCER_RECEIPT_PREFIX);
+	return text.includes(EVIDENCE_REDUCER_RECEIPT_PREFIX) &&
+		text.split("\n").some((line) => line === EVIDENCE_REDUCER_RECEIPT_PREFIX);
 }
 
 /**
@@ -138,6 +138,28 @@ export function createObservation(
 	return data && atRoot(data, runtimeRoot);
 }
 
+/** A verified archive can disappear or change between sends. Match the file we
+ * opened, including its metadata change time, before trusting a previous hash. */
+export type ArchiveStamp = { path: string; revision: string };
+
+function stamp(path: string, stat: BigIntStats): ArchiveStamp {
+	return { path, revision: [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(":") };
+}
+
+export function archiveStamp(path: string): ArchiveStamp | undefined {
+	try {
+		if (!lstatSync(dirname(path)).isDirectory()) return undefined;
+		const stat = lstatSync(path, { bigint: true });
+		return stat.isFile() ? stamp(path, stat) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function currentArchive(saved: ArchiveStamp): boolean {
+	return archiveStamp(saved.path)?.revision === saved.revision;
+}
+
 async function checkDirectory(observation: Observation): Promise<void> {
 	const stats = await lstat(dirname(observation.filePath));
 	if (!stats.isDirectory() || stats.isSymbolicLink()) {
@@ -146,22 +168,24 @@ async function checkDirectory(observation: Observation): Promise<void> {
 }
 
 /** Validate an existing pointer without creating an archive on a fork or after removal. */
-export async function verifyStored(observation: Observation): Promise<void> {
+export async function verifyStored(observation: Observation): Promise<ArchiveStamp> {
 	await checkDirectory(observation);
 	const handle = await open(observation.filePath, READ_OBJECT_FLAGS);
 	try {
-		const stat = await handle.stat();
+		const stat = await handle.stat({ bigint: true });
 		if (!stat.isFile()) throw new Error(`Content-addressed observation is not a regular file for ${observation.id}`);
-		if (stat.size !== observation.bytes) throw new Error(`Content-addressed observation size mismatch for ${observation.id}`);
-		if (hash(await handle.readFile()) !== observation.contentHash) {
+		if (stat.size !== BigInt(observation.bytes)) throw new Error(`Content-addressed observation size mismatch for ${observation.id}`);
+		const saved = stamp(observation.filePath, stat);
+		if (hash(await handle.readFile()) !== observation.contentHash || !currentArchive(saved)) {
 			throw new Error(`Content-addressed observation hash mismatch for ${observation.id}`);
 		}
+		return saved;
 	} finally {
 		await handle.close();
 	}
 }
 
-export async function ensureStored(observation: Observation): Promise<void> {
+export async function ensureStored(observation: Observation): Promise<ArchiveStamp> {
 	await mkdir(dirname(observation.filePath), { recursive: true, mode: 0o700 });
 	await checkDirectory(observation);
 	let handle: FileHandle;
@@ -173,13 +197,16 @@ export async function ensureStored(observation: Observation): Promise<void> {
 	}
 	try {
 		await handle.writeFile(observation.text, { encoding: "utf8" });
+		return stamp(observation.filePath, await handle.stat({ bigint: true }));
 	} finally {
 		await handle.close();
 	}
 }
 
 function completeLineExcerpt(text: string, budgetBytes: number, fromEnd: boolean): string {
-	const lines = text.split(/(?<=\n)/);
+	// One extra code unit guarantees a partially sliced line cannot fit.
+	const edge = fromEnd ? text.slice(-budgetBytes - 1) : text.slice(0, budgetBytes + 1);
+	const lines = edge.split(/(?<=\n)/);
 	const selected: string[] = [];
 	let selectedBytes = 0;
 	let index = fromEnd ? lines.length - 1 : 0;
@@ -227,6 +254,20 @@ export interface RecallChunk {
 	readonly eof: boolean;
 }
 
+/** Compaction removes messages from the prompt, not from the current branch. */
+export function recallSource(branch: readonly SessionEntry[], id: string): ObservationData {
+	const edited = new Set<string>();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i]!;
+		if (entry.type === "context_edit") edited.add(entry.targetId);
+		if (entry.type !== "message" || edited.has(entry.id) || !eligible(entry.message) ||
+			entry.message.toolName === "obs_recall") continue;
+		const source = describeObservation(entry.message, 0);
+		if (source?.id === id) return source;
+	}
+	throw new Error(`Unknown observation id: ${id}`);
+}
+
 function trimUtf8End(buffer: Buffer, limit: number): number {
 	let end = limit;
 	while (end > 0 && end < buffer.length && ((buffer[end] ?? 0) & 0xc0) === 0x80) end -= 1;
@@ -237,6 +278,7 @@ export async function readRecallChunk(
 	path: string,
 	offset: number,
 	limits: { readonly maxBytes: number; readonly maxLines: number },
+	source: ObservationData,
 ): Promise<RecallChunk> {
 	const handle = await open(path, READ_OBJECT_FLAGS);
 	try {
@@ -245,9 +287,13 @@ export async function readRecallChunk(
 		if (offset > fileStats.size) throw new Error(`Offset ${offset} exceeds observation size ${fileStats.size}`);
 
 		const available = Math.max(0, fileStats.size - offset);
-		const buffer = Buffer.alloc(Math.min(available, limits.maxBytes + 4));
-		const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
-		let end = Math.min(bytesRead, limits.maxBytes);
+		const size = Math.min(available, limits.maxBytes + 4);
+		// Verify and return bytes from the same read, including edits outside this page.
+		if (fileStats.size !== source.bytes) throw new Error("Observation size mismatch");
+		const contents = await handle.readFile();
+		if (hash(contents) !== source.contentHash) throw new Error("Observation content mismatch");
+		const buffer = contents.subarray(offset, offset + size);
+		let end = Math.min(buffer.length, limits.maxBytes);
 		let newlineCount = 0;
 
 		for (let index = 0; index < end; index += 1) {

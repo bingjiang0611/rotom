@@ -9,7 +9,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FULL_SENDS, THRESHOLD_BYTES } from "../src/sol-pi/extensions/observation-pack/index.ts";
 import { runtimeRoot } from "../src/sol-pi/runtime-paths.ts";
-import { fakeContext } from "./helpers.ts";
+import { FakeSessionManager, fakeContext } from "./helpers.ts";
 import {
 	captureConsoleErrors, observationId, observationObjectsDirectory, observationPackPi,
 	observationPath, project, recallPage, repeatPastThreshold, resultText, roots, SESSION_ID,
@@ -22,6 +22,12 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
+function withSource(dir: string, message: ReturnType<typeof toolResult>) {
+	const manager = new FakeSessionManager([], SESSION_ID, dir);
+	manager.appendMessage(message);
+	return fakeContext(manager);
+}
+
 describe("observation recall", () => {
 	it("archives and recalls large observations without a session directory", async () => {
 		const manager = SessionManager.inMemory();
@@ -30,6 +36,7 @@ describe("observation recall", () => {
 		roots.push(root);
 		const body = `in-memory observation\n${repeatPastThreshold("recall bytes\n")}`;
 		const message = toolResult(body);
+		manager.appendMessage(message);
 		const pi = observationPackPi();
 		for (let index = 0; index < FULL_SENDS; index++) {
 			expect(resultText((await pi.emitContext([message], context))[0]!)).toBe(body);
@@ -51,14 +58,15 @@ describe("observation recall", () => {
 	it("recalls from durable storage after a restart of the extension", async () => {
 		const sessionDir = await sessionRoot();
 		const body = `durable observation\n${repeatPastThreshold("recall line\n")}`;
-		const projected = await project(observationPackPi(), toolResult(body), sessionDir, 3);
+		const message = toolResult(body);
+		const projected = await project(observationPackPi(), message, sessionDir, 3);
 		const id = projected[2]?.match(/id: (obs_[a-f0-9]{24})/u)?.[1];
 		expect(id).toBeTruthy();
 
 		const resumed = observationPackPi();
 		const result = await resumed
 			.tool("obs_recall")
-			.execute("recall-1", { id, offset: 0 }, undefined, undefined, fakeContext(sessionDir));
+			.execute("recall-1", { id, offset: 0 }, undefined, undefined, withSource(sessionDir, message));
 		const recalled = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 
 		expect(recalled).toMatch(/durable observation/u);
@@ -67,15 +75,15 @@ describe("observation recall", () => {
 
 	it("packs large recall pages into stable source offsets, never new objects", async () => {
 		const sessionDir = await sessionRoot();
-		const ctx = fakeContext(sessionDir);
 		const pi = observationPackPi();
 		const original = toolResult("0123456789abcdef".repeat(3_000));
+		const ctx = withSource(sessionDir, original);
 		const id = observationId(original);
 		await project(pi, original, sessionDir, 3);
 		const page = await recallPage(pi, id, 128, ctx);
 		const text = resultText(page);
 		expect(Buffer.byteLength(text, "utf8")).toBeGreaterThan(THRESHOLD_BYTES);
-		const projected = await project(pi, page, sessionDir, 5);
+		const projected = await project(pi, page, sessionDir, 5, ctx);
 		expect(projected.slice(0, 2)).toEqual([text, text]);
 		const placeholder = projected[2]!;
 		expect(projected.slice(2)).toEqual([placeholder, placeholder, placeholder]);
@@ -89,7 +97,7 @@ describe("observation recall", () => {
 		// A new call re-reading the same range gets its own full-send budget.
 		const reread = await recallPage(pi, id, 128, ctx, "recall-again");
 		expect(resultText(reread)).toBe(text);
-		expect(await project(pi, reread, sessionDir, 3)).toEqual([text, text, placeholder]);
+		expect(await project(pi, reread, sessionDir, 3, ctx)).toEqual([text, text, placeholder]);
 		const ledger = (await readFile(join(sessionDir, "sol-pi", SESSION_ID, "observation-pack", "ledger.jsonl"), "utf8"))
 			.trim().split("\n").map((line) => JSON.parse(line));
 		const pageEntries = ledger.filter((entry) => entry.tool === "obs_recall");
@@ -101,10 +109,10 @@ describe("observation recall", () => {
 
 	it("preserves UTF-8 bytes across packed pages, including a large EOF page", async () => {
 		const sessionDir = await sessionRoot();
-		const ctx = fakeContext(sessionDir);
 		const pi = observationPackPi();
 		const body = "界🙂".repeat(6_500);
 		const original = toolResult(body);
+		const ctx = withSource(sessionDir, original);
 		const id = observationId(original);
 		await project(pi, original, sessionDir, 3);
 		let offset = 0;
@@ -115,7 +123,7 @@ describe("observation recall", () => {
 			const text = resultText(page);
 			expect(Buffer.byteLength(text, "utf8")).toBeGreaterThan(THRESHOLD_BYTES);
 			expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(16 * 1_024);
-			const [first, second, placeholder] = await project(pi, page, sessionDir, 3);
+			const [first, second, placeholder] = await project(pi, page, sessionDir, 3, ctx);
 			expect([first, second]).toEqual([text, text]);
 			expect(placeholder).toContain(`retrieve: call obs_recall with {"id":"${id}","offset":${offset}}`);
 			const reread = await recallPage(observationPackPi(), id, offset, ctx, `again-${index}`);
@@ -194,7 +202,7 @@ describe("observation recall", () => {
 		const original = toolResult("x".repeat(40_000));
 		const id = observationId(original);
 		await project(pi, original, sessionDir, 3);
-		const page = await recallPage(pi, id, 0, fakeContext(sessionDir));
+		const page = await recallPage(pi, id, 0, withSource(sessionDir, original));
 		const path = observationPath(sessionDir, id);
 		if (mode === "changed") await writeFile(path, "y".repeat(40_000));
 		else {
@@ -207,7 +215,7 @@ describe("observation recall", () => {
 		}
 		const errors = captureConsoleErrors();
 		const text = resultText(page);
-		expect(await project(pi, page, sessionDir, 3)).toEqual([text, text, text]);
+		expect(await project(pi, page, sessionDir, 3, withSource(sessionDir, original))).toEqual([text, text, text]);
 		expect(errors).toHaveLength(1);
 		expect(await readdir(observationObjectsDirectory(sessionDir))).not.toContain(`${observationId(page)}.txt`);
 	});
@@ -218,7 +226,7 @@ describe("observation recall", () => {
 		const original = toolResult("x".repeat(40_000));
 		const id = observationId(original);
 		await project(pi, original, sessionDir, 3);
-		const page = await recallPage(pi, id, 0, fakeContext(sessionDir));
+		const page = await recallPage(pi, id, 0, withSource(sessionDir, original));
 		const text = resultText(page);
 		const errors = captureConsoleErrors();
 		for (const details of [undefined, {}, { ...page.details, id: "../../outside" }, { ...page.details, offset: -1 },
@@ -251,7 +259,7 @@ describe("observation recall", () => {
 		await symlink(target, path);
 
 		await expect(
-			pi.tool("obs_recall").execute("recall-1", { id, offset: 0 }, undefined, undefined, fakeContext(sessionDir)),
+			pi.tool("obs_recall").execute("recall-1", { id, offset: 0 }, undefined, undefined, withSource(sessionDir, message)),
 		).rejects.toMatchObject({ code: "ELOOP" });
 	});
 
@@ -267,7 +275,7 @@ describe("observation recall", () => {
 		let offset = 0;
 		let recalled = "";
 		for (;;) {
-			const result = await recall.execute("recall-1", { id, offset }, undefined, undefined, fakeContext(sessionDir));
+			const result = await recall.execute("recall-1", { id, offset }, undefined, undefined, withSource(sessionDir, message));
 			const details = result.details as { eof: boolean; nextOffset: number };
 			const output = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 			const firstNewline = output.indexOf("\n");
@@ -296,7 +304,7 @@ describe("observation recall", () => {
 		// Reproduce the real Codemode consumer: only the rendered text is available,
 		// and a numeric next_offset means another request. Bound the test, not the API.
 		while (offset !== null && calls < 10) {
-			const page = await recallPage(pi, id, offset, fakeContext(sessionDir));
+			const page = await recallPage(pi, id, offset, withSource(sessionDir, message));
 			const output = resultText(page);
 			const next = output.match(/next_offset=(\d+)/u);
 			offset = next ? Number(next[1]) : null;
@@ -317,9 +325,9 @@ describe("observation recall", () => {
 		const id = observationId(message);
 		await project(pi, message, sessionDir, 3);
 		await expect(pi.tool("obs_recall").execute(
-			"beyond-eof", { id, offset: Buffer.byteLength(body) + 1 }, undefined, undefined, fakeContext(sessionDir),
+			"beyond-eof", { id, offset: Buffer.byteLength(body) + 1 }, undefined, undefined, withSource(sessionDir, message),
 		)).rejects.toThrow("exceeds observation size");
-		const page = await recallPage(pi, id, Buffer.byteLength(body), fakeContext(sessionDir));
+		const page = await recallPage(pi, id, Buffer.byteLength(body), withSource(sessionDir, message));
 
 		expect(resultText(page)).toContain("next_offset=null eof=true]");
 		expect(resultText(page)).toContain("stop paging");
@@ -335,13 +343,13 @@ describe("observation recall", () => {
 		const message = toolResult(body);
 		const id = observationId(message);
 		await project(pi, message, sessionDir, 3);
-		const page = await recallPage(pi, id, 0, fakeContext(sessionDir));
+		const page = await recallPage(pi, id, 0, withSource(sessionDir, message));
 		const legacyText = `[obs_recall id=${id} offset=0 next_offset=12000 eof=true]\n[chunk_bytes=12000 chunk_lines=1; use next_offset to continue]\n${body}`;
 		const legacyPage = { ...page, content: [{ type: "text" as const, text: legacyText }] };
 		captureConsoleErrors();
 
-		expect(await project(pi, legacyPage, sessionDir, 3)).toEqual([legacyText, legacyText, legacyText]);
-		expect(resultText(await recallPage(pi, id, 0, fakeContext(sessionDir)))).toContain("next_offset=null eof=true]");
+		expect(await project(pi, legacyPage, sessionDir, 3, withSource(sessionDir, message))).toEqual([legacyText, legacyText, legacyText]);
+		expect(resultText(await recallPage(pi, id, 0, withSource(sessionDir, message)))).toContain("next_offset=null eof=true]");
 	});
 
 });

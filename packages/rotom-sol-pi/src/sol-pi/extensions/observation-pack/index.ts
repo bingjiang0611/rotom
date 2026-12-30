@@ -36,6 +36,9 @@ import { createLedger, type Ledger } from "./ledger.ts";
 import { createCompactionOffload } from "./offload.ts";
 import { displayPlan, projectMessages, type Projection, type Policy, type RecallReference } from "./projection.ts";
 import {
+	type ArchiveStamp,
+	archiveStamp,
+	currentArchive,
 	countLines,
 	atRoot,
 	ensureStored,
@@ -46,6 +49,7 @@ import {
 	observationPath,
 	type RecallChunk,
 	readRecallChunk,
+	recallSource,
 } from "./observation.ts";
 
 const RECALL_MAX_BYTES = 16 * 1024;
@@ -68,15 +72,23 @@ function recallText(id: string, offset: number, chunk: RecallChunk): string {
 	].join("\n");
 }
 
-async function verifyRecall(root: string, source: RecallReference, text: string): Promise<void> {
+async function verifyRecall(
+	ctx: ExtensionContext, source: RecallReference, text: string, prior?: ArchiveStamp,
+): Promise<ArchiveStamp> {
 	// Details identify the source, not proof that it is still reachable. Compare
 	// this bounded page before replacing any evidence; missing/changed storage
 	// (including a fork without the source) must leave the original result intact.
-	const chunk = await readRecallChunk(observationPath(root, source.id), source.offset, RECALL_LIMITS);
+	const original = recallSource(ctx.sessionManager.getBranch(), source.id);
+	const path = observationPath(runtimeRoot(ctx), source.id);
+	if (prior?.path === path && currentArchive(prior)) return prior;
+	const saved = archiveStamp(path);
+	if (!saved) throw new Error("Stored recall source is unavailable");
+	const chunk = await readRecallChunk(saved.path, source.offset, RECALL_LIMITS, original);
 	if (
-		chunk.nextOffset !== source.nextOffset || chunk.eof !== source.eof ||
+		!currentArchive(saved) || chunk.nextOffset !== source.nextOffset || chunk.eof !== source.eof ||
 		recallText(source.id, source.offset, chunk) !== text
 	) throw new Error("Stored recall page does not match the original result");
+	return saved;
 }
 
 // Older Pi versions accept additional events, but never invoke this Rotom-only hook.
@@ -92,7 +104,12 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 			const root = runtimeRoot(ctx);
 			let ledger = ledgers.get(root);
 			if (!ledger) {
-				ledger = createLedger(join(root, "observation-pack", "ledger.jsonl"));
+				const append = createLedger(join(root, "observation-pack", "ledger.jsonl"));
+				ledger = async entry => {
+					// Bookkeeping cannot expand a verified result after sizing.
+					try { await append(entry); }
+					catch { console.error("[observationpack] ledger write failed"); }
+				};
 				ledgers.set(root, ledger);
 			}
 			return ledger;
@@ -106,12 +123,10 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 		};
 		// A restored branch may reference an object in another session. Count
 		// savings only after a successful validation or commit in this session.
-		const verified = new Set<string>();
+		const verified = new Map<string, ArchiveStamp>();
 		const preview = (view: Projection) => projectMessages(view, policy, verified);
 		(pi as ExtensionAPI & ProjectionHook).on("session_compaction_projection", preview);
-		const offloadLog = policy.compactionOffload
-			? createCompactionOffload(pi, ledgerFor, preview, policy.strategy === "C", verified)
-			: undefined;
+		if (policy.compactionOffload) createCompactionOffload(pi, ledgerFor, preview, policy.strategy === "C", verified);
 
 		pi.registerTool({
 			name: "obs_recall",
@@ -126,9 +141,13 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 			async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 				if (!isObservationId(params.id)) throw new Error(`Unknown observation id: ${params.id}`);
 				const offset = params.offset ?? 0;
+				const session = ctx.sessionManager;
+				const scope = session.getSessionId();
+				const leaf = session.getLeafId();
+				const source = recallSource(session.getBranch(), params.id);
 				let chunk: RecallChunk;
 				try {
-					chunk = await readRecallChunk(observationPath(runtimeRoot(ctx), params.id), offset, RECALL_LIMITS);
+					chunk = await readRecallChunk(observationPath(runtimeRoot(ctx), params.id), offset, RECALL_LIMITS, source);
 				} catch (error) {
 					if (error instanceof Error && "code" in error && error.code === "ENOENT") {
 						throw new Error(`Unknown observation id: ${params.id}`);
@@ -148,6 +167,8 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 					nextOffset: chunk.nextOffset,
 					eof: chunk.eof,
 				});
+				if (scope !== session.getSessionId()) throw new Error("Observation session changed");
+				if (leaf !== session.getLeafId()) recallSource(session.getBranch(), params.id);
 				return {
 					content: [{ type: "text", text: content }],
 					details: {
@@ -196,18 +217,23 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 				const observation = atRoot(display.observation, root);
 				const { placeholder } = display;
 				try {
+					const saved = verified.get(display.key);
+					const current = saved?.path === observation.filePath && currentArchive(saved);
 					if (display.kind === "offload") {
-						await verifyStored(observation);
-						await offloadLog!(ctx, { event: "offload_placeholder", id: observation.id, tool: observation.toolName,
+						if (!current) verified.set(display.key, await verifyStored(observation));
+						await ledgerFor(ctx)({ event: "offload_placeholder", id: observation.id, tool: observation.toolName,
 							originalBytes: observation.bytes, placeholderBytes: Buffer.byteLength(display.placeholder, "utf8") });
-						verified.add(display.key);
 						message.content = [{ type: "text", text: display.placeholder }];
 						continue;
 					}
 					const { recall, previousSends } = display;
 					// A recall page points to its original archive, never to a copy.
-					if (!recall) await ensureStored(observation);
-					else if (placeholder) await verifyRecall(root, recall, observation.text);
+					if (recall) {
+						if (placeholder) verified.set(display.key, await verifyRecall(ctx, recall, observation.text, saved));
+					} else if (!current) {
+						const store = sentCounts.has(display.key) ? verifyStored : ensureStored;
+						verified.set(display.key, await store(observation));
+					}
 					const metadata = {
 						...(recall ?? { id: observation.id }), request: requestIndex, tool: observation.toolName,
 						originalBytes: observation.bytes, originalLines: observation.lines,
@@ -227,7 +253,6 @@ export function createObservationPackExtension(options: { compactionOffload?: bo
 						}
 						message.content = [{ type: "text", text: placeholder }];
 					}
-					if (!recall || placeholder) verified.add(display.key);
 					sentCounts.set(display.key, previousSends + 1);
 				} catch (error) {
 					// A projection or archive failure retains the complete message.

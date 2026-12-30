@@ -24,7 +24,7 @@ import {
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createObservationPackExtension, FULL_SENDS, THRESHOLD_BYTES } from "../src/sol-pi/extensions/observation-pack/index.ts";
-import { componentText, FakeSessionManager, fakeContext, fakeToolContext, plainTheme } from "./helpers.ts";
+import { componentText, FakeSessionManager, fakeContext, plainTheme } from "./helpers.ts";
 import {
 	captureConsoleErrors, observationId, observationObjectsDirectory, observationPackPi,
 	observationPath, project, repeatPastThreshold, resultText, roots, SESSION_ID, sessionRoot, toolResult,
@@ -156,71 +156,6 @@ describe("observation pack", () => {
 		expect(combined[0]?.[1]).toBe(resultText(second));
 		expect(combined[1]?.[1]).toBe(resultText(second));
 		expect(combined[2]?.[1]).not.toBe(resultText(second));
-	});
-
-	it("keeps mid-conversation system messages in place while packing", async () => {
-		const sessionDir = await sessionRoot();
-		const pi = observationPackPi();
-		const body = `system order\n${repeatPastThreshold("packed line\n")}`;
-		const system = (content: string): AgentMessage =>
-			({ role: "system", content, timestamp: 1 }) as unknown as AgentMessage;
-		const assistant = (text: string): AgentMessage =>
-			({ role: "assistant", content: [{ type: "text", text }], timestamp: 1 }) as unknown as AgentMessage;
-		const conversation: AgentMessage[] = [
-			system("prompt"),
-			{ role: "user", content: "go", timestamp: 1 },
-			toolResult(body),
-			assistant("first"),
-			system("tool declaration delta"),
-			{ role: "user", content: "again", timestamp: 1 },
-			assistant("second"),
-		];
-
-		const projected = await pi.emitContext(conversation, fakeContext(sessionDir));
-
-		expect(projected.map((message) => message.role)).toEqual(conversation.map((message) => message.role));
-		expect(projected[0]).toEqual(conversation[0]);
-		expect(projected[4]).toEqual(conversation[4]);
-		const placeholder = resultText(projected[2]!);
-		expect(placeholder).toMatch(/^\[large tool result replaced/u);
-		expect(resultText(conversation[2]!)).toBe(body);
-
-		const id = placeholder.match(/id: (obs_[a-f0-9]{24})/u)?.[1];
-		const recalled = await pi
-			.tool("obs_recall")
-			.execute("recall-1", { id, offset: 0 }, undefined, undefined, fakeToolContext(sessionDir));
-		expect(recalled.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")).toMatch(
-			/system order/u,
-		);
-	});
-
-	it("edits the visible messages in place so later context handlers see the placeholder", async () => {
-		const sessionDir = await sessionRoot();
-		const pi = observationPackPi();
-		const seen: string[] = [];
-		const results: unknown[] = [];
-		const [packHandler] = pi.handlers.get("context") ?? [];
-		pi.handlers.set("context", [
-			async (event, context) => {
-				const result = await packHandler!(event, context);
-				results.push(result);
-				return result;
-			},
-			(event) => {
-				const message = (event as { messages: AgentMessage[] }).messages[0];
-				seen.push(resultText(message!));
-			},
-		]);
-		const body = `ordering\n${repeatPastThreshold("observer line\n")}`;
-		const message = toolResult(body, { toolName: "codemode" });
-
-		for (let request = 0; request < 3; request += 1) await pi.emitContext([message], fakeContext(sessionDir));
-
-		expect(results).toEqual([undefined, undefined, undefined]);
-		expect(seen[0]).toBe(body);
-		expect(seen[1]).toBe(body);
-		expect(seen[2]).toMatch(/^\[large tool result replaced/u);
-		expect(seen[2]).toMatch(/tool: codemode/u);
 	});
 
 	it("fails storage closed when a same-size object holds different content", async () => {

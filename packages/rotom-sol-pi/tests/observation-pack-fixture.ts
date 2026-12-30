@@ -63,10 +63,10 @@ export function observationObjectsDirectory(sessionDir: string): string {
 	return join(sessionDir, "sol-pi", SESSION_ID, "observation-pack", "objects");
 }
 
-export async function project(pi: FakePi, message: ToolResultMessage, sessionDir: string, count: number): Promise<string[]> {
+export async function project(pi: FakePi, message: ToolResultMessage, sessionDir: string, count: number, ctx = fakeContext(sessionDir)): Promise<string[]> {
 	const projected: string[] = [];
 	for (let index = 0; index < count; index += 1) {
-		const messages = await pi.emitContext([message], fakeContext(sessionDir));
+		const messages = await pi.emitContext([message], ctx);
 		const result = messages[0];
 		if (!result) throw new Error("missing projection");
 		projected.push(resultText(result));

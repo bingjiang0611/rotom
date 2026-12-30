@@ -8,7 +8,7 @@ import type { Ledger } from "./ledger.ts";
 import type { Projection } from "./projection.ts";
 import {
 	createObservation, eligible, ensureStored, estimateTokens, isObservationId, verifyStored,
-	type ObservationData, THRESHOLD_BYTES,
+	type ArchiveStamp, type ObservationData, THRESHOLD_BYTES,
 } from "./observation.ts";
 
 export const OFFLOAD_MIN_BYTES = 1536;
@@ -38,7 +38,7 @@ export function offloadPlaceholderFor(observation: ObservationData): string | un
 	if (Buffer.byteLength(header, "utf8") > 512) return undefined;
 	const budget = Math.min(OFFLOAD_EXCERPT_BYTES, 512 - Buffer.byteLength(header, "utf8") - 1);
 	let excerpt = "";
-	for (const line of observation.text.split(/(?<=\n)/u)) {
+	for (const line of observation.text.slice(0, budget + 1).split(/(?<=\n)/u)) {
 		if (Buffer.byteLength(excerpt + line, "utf8") > budget) break;
 		excerpt += line;
 	}
@@ -143,7 +143,7 @@ export function createCompactionOffload(
 	ledgerFor: (ctx: ExtensionContext) => Ledger,
 	preview: (view: Projection) => readonly AgentMessage[],
 	includeLarge: boolean,
-	verified: Set<string>,
+	verified: Map<string, ArchiveStamp>,
 ) {
 	// Pi can publish an in-memory entry before appendEntry throws. It remains
 	// readable, but is never treated as a confirmed successful defer.
@@ -218,7 +218,13 @@ export function createCompactionOffload(
 				await native();
 				return undefined;
 			}
-			for (const { observation } of candidates) await ensureStored(observation);
+			const staged = new Map<string, ArchiveStamp>();
+			for (const { observation, toolCallId } of candidates) {
+				const id = sources.get(toolCallId);
+				if (!id) return undefined;
+				const key = displayKey(ctx.sessionManager.getSessionId(), id, observation.id);
+				staged.set(key, await ensureStored(observation));
+			}
 			if (!current() || latestRecord(ctx.sessionManager.getBranch())?.id !== latest?.id) return undefined;
 			const record: OffloadRecord = {
 				version: 1,
@@ -236,10 +242,7 @@ export function createCompactionOffload(
 				return undefined;
 			}
 			unknown.delete(record);
-			for (const candidate of candidates) {
-				const id = sources.get(candidate.toolCallId);
-				if (id) verified.add(displayKey(ctx.sessionManager.getSessionId(), id, candidate.observation.id));
-			}
+			for (const [key, saved] of staged) verified.set(key, saved);
 			await log(ctx, {
 				event: "offload_defer", offloaded: candidates.length,
 				placeholderBytes: candidates.reduce((sum, c) => sum + Buffer.byteLength(c.placeholder, "utf8"), 0),
@@ -279,6 +282,4 @@ export function createCompactionOffload(
 		});
 		return receipt ? { cancel: true } : undefined;
 	});
-
-	return log;
 }
