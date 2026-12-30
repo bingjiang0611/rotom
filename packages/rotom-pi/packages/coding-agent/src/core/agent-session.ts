@@ -1493,15 +1493,8 @@ export class AgentSession {
 	}
 
 	/** Find the last assistant message in agent state (including aborted ones) */
-	private _findLastAssistantMessage(): AssistantMessage | undefined {
-		const messages = this.agent.state.messages;
-		for (let i = messages.length - 1; i >= 0; i--) {
-			const msg = messages[i];
-			if (msg.role === "assistant") {
-				return msg as AssistantMessage;
-			}
-		}
-		return undefined;
+	private _findLastAssistantMessage(messages = this.agent.state.messages): AssistantMessage | undefined {
+		return messages.findLast((message) => message.role === "assistant");
 	}
 
 	private _replaceMessageInPlace(target: AgentMessage, replacement: AgentMessage): void {
@@ -2277,7 +2270,7 @@ export class AgentSession {
 	private async _prepareRun(trigger: BeforeAgentStartTrigger): Promise<AgentMessage[]> {
 		// Check if we need to compact before sending (catches aborted responses).
 		// The starting message is sent below, so do not call agent.continue() here.
-		const lastAssistant = this._findLastAssistantMessage();
+		const lastAssistant = this._findLastAssistantMessage(this._visibleProjection().messages);
 		if (lastAssistant) {
 			await this._checkCompaction(lastAssistant, false);
 		}
@@ -3673,12 +3666,10 @@ export class AgentSession {
 		let contextTokens: number;
 		const directContextTokens = assistantMessage.usage ? calculateContextTokens(assistantMessage.usage) : 0;
 		const missingUsage = assistantMessage.stopReason === "error" || directContextTokens === 0;
-		if (!sameModel || hasPostAssistantContextEdit || (assistantIndex >= 0 && missingUsage)) {
-			contextTokens = estimateProjectedContextTokens(
-				this._compactionView(currentProjection, branch),
-				branch,
-				limitModel,
-			).tokens;
+		// A completed response measures the preceding request. On a new prompt
+		// the session may have been forked or a previously available archive lost.
+		if (!skipAbortedCheck || !sameModel || hasPostAssistantContextEdit || (assistantIndex >= 0 && missingUsage)) {
+			contextTokens = this._estimateRequest(currentProjection, branch, limitModel).tokens;
 		} else if (missingUsage) {
 			const messages = this.agent.state.messages;
 			const estimate = estimateContextTokens(messages);

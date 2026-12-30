@@ -204,12 +204,20 @@ it("rechecks capacity before sending a recovered branch whose short views are no
 	expect(h.session.getContextUsage()?.tokens).toBe(100);
 	unavailable = true;
 	expect(h.session.getContextUsage()?.tokens).toBeGreaterThan(49000);
+	const dispatched: boolean[] = [];
+	const stream = h.session.agent.streamFunction;
+	h.session.agent.streamFunction = (selected, context, options) => {
+		dispatched.push(context.messages.some((m) => m.role === "toolResult"));
+		return stream(selected, context, options);
+	};
 	h.setResponses([
 		fauxAssistantMessage("## Goal\ninspect"),
 		fauxAssistantMessage("ack"),
 		fauxAssistantMessage("done"),
 	]);
 	await h.session.prompt("proceed");
+	expect(dispatched.length).toBeGreaterThan(1);
+	expect(dispatched).not.toContain(true);
 	expect(h.eventsOfType("compaction_end").map((e) => e.outcome)).toEqual(["compacted"]);
 	expect(h.session.messages.some((m) => m.role === "toolResult")).toBe(false);
 });
