@@ -125,13 +125,15 @@ Reducer 会额外请求模型，按该 provider 正常计费或消耗订阅额�
 
 单次输入太大、摘要尚未完成或已失效时，仍可能需要等待。后台摘要会消耗模型额度，即使会话提前结束或卸载释放了足够空间。手动 `/compact` 仍按本次指令生成摘要。
 
+交接摘要会优先保留进行中的任务、阻塞、未确认写入和有出处的用户原话。有省略时，`Omitted Context` 会标出需要回查的线索。历史决定按后续更正理解。再次执行结果未知的写入前，应先核对当前状态和仍有效的授权。
+
 ### 压缩卸载（无配置文件时默认开启）
 
 阈值压缩前，先将待摘要历史中的中等大小工具结果存档并换成可用 `obs_recall` 取回的短指针；估算节省足够时推迟本次摘要，否则照常摘要。它不改原始会话，不调用额外模型。
 无 SoL-Pi 配置文件时默认开启。已有配置文件完全取代 rotom 默认，未写 `compactionOffload` 时按 SoL-Pi 自身默认关闭；可在文件中设 `"observationPack": true, "compactionOffload": true`（仍需 `"version": 1`），或用 `ROTOM_COMPACTION_OFFLOAD=1 rotom` 开启。它依赖 Observation Pack；环境变量要求开启但该功能关闭时，只报一行并保持卸载关闭，不阻止启动。
 `ROTOM_COMPACTION_OFFLOAD=0` 强制关闭；未设置或空串保留配置，非法值提示后忽略。
-推迟时 TUI 会出现 “Auto-compaction cancelled”，以及 “compaction deferred, ~… context tokens offloaded”；这里的 cancelled 表示推迟摘要，不是任务取消。
-单模型回放已有 9 个有效配对；结果、配置语义和局限见[压缩卸载](agent/compaction-offload.md)。估算 token 不代表精确费用，小样本的等待时间不能外推生产加速或稳定节费。
+成功卸载时，Rotom 会推迟摘要并继续任务。旧版曾将这种情况显示为自动压缩已取消。新版本将推迟、完成、取消和失败分别记录。
+配置和历史数据见[压缩卸载](agent/compaction-offload.md)，多模型对照见[验证记录](agent/cm-delivery-2026-12-30.md)。估算的释放量不能直接换算成费用。
 
 **升级注意：** 如果以前自己安装过 `pi-context-view` 或 SoL-Pi（`~/.pi/agent/settings.json` 的 `packages` 里有它们），升级后请用 `rotom remove` 删掉。否则同一扩展会加载两次：`/context` 会出现重复命令，SoL-Pi 的结果处理也会执行两遍。
 

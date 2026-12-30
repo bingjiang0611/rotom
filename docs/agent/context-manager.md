@@ -1,6 +1,6 @@
 # Rotom Context Manager 设计与验收
 
-2026-12-30 · 待实施 · [压缩主方案](compaction-plan-2026-12-30.md) · [恢复行为与检索预算](compaction-recovery.md)
+2026-12-30 · [首版实现与验证记录](cm-delivery-2026-12-30.md) · [压缩主方案](compaction-plan-2026-12-30.md) · [恢复行为与检索预算](compaction-recovery.md)
 
 **Pi 负责唯一的压缩生命周期，Rotom 内置的 Context Manager 负责展示、卸载和回查。** 首版复用已有模块，先让它们按同一份快照做决定。核心代码不识别厂商品牌，不增加第二套模型目录。第 5 节统一规定多厂商验收范围。
 
@@ -105,11 +105,11 @@ Pi 规范分支 + 当前模型和工具 + 有效用量及对应位置
 4. **优先广覆盖。** 每条可用主路由先跑下列四条机制路径、连续三次压缩和不同工具权限的正反例，再扩大缓存 A/B/C 与旧版对最终版的重复数。先确保三家均有机会运行，单路失败不阻塞其他路。大窗口可先缩小测试阈值复现机制，生产窗口另测。额度不足时按已完成范围报告，不能把冒烟当成性能结论。
 5. **跨路续跑。** 用脱敏合成任务在 Qoder → Codex → Google → Qoder 间各做一次交接，在每个切换点分别核对撤销要求、原文地址、工具结果和未决写入。补测从较大窗口转入较小窗口和从 DeepSeek 切出。测试中途切换的样本独立报告，不混入同路性能对照，不跨厂商重放真实私有会话。
 
-**本次离线证据（`8125f24d`）。** 第 1 步的厂商检查通过 9/9 项，另外四个 Codex、Google 测试文件通过 69/69 项。随包代码在发送前构造了 Neon、GPT-6.3 Astra 和 GPT-6.2 Astra 的 xhigh 请求；Qoder 档位由合成目录和协议测试覆盖。未执行付费请求、跨厂商切换或新压缩实现的在线验收。离线目录中 Qoder 曾出现一次未匹配，正式测试必须重新核对当前账号目录。
+**方案阶段离线证据（`8125f24d`）。** 第 1 步的厂商检查通过 9/9 项，另外四个 Codex、Google 测试文件通过 69/69 项。随包代码在发送前构造了 Neon、GPT-6.3 Astra 和 GPT-6.2 Astra 的 xhigh 请求；Qoder 档位由合成目录和协议测试覆盖。未执行付费请求、跨厂商切换或新压缩实现的在线验收。离线目录中 Qoder 曾出现一次未匹配，正式测试必须重新核对当前账号目录。
 
 ### 现有入口的限制
 
-[续跑评测](../../rotom/evals/cases/continuation-regression.eval.ts)固定 low 并手动压缩，需先补显式档位传递和断言。[旧卸载回放](../../rotom/evals/src/compaction-offload-cases.ts)无当前真实授权且使用缩小阈值。[通用 gate](../../rotom/evals/src/loop/gate-manifest.ts)只列出 `qoder/dfmodel` 和 `openai-codex/gpt-6.2-astra`。保留原门禁，其他路由按[验证要求](verification.md)走限定模型、任务、次数和用量的定向回放。无授权的旧回放不可复用。
+[续跑评测](../../rotom/evals/cases/continuation-regression.eval.ts)固定 low。新增[定向验证](../../rotom/evals/src/cm-replay.ts)单独校验路由、档位和有效窗口。[旧卸载回放](../../rotom/evals/src/compaction-offload-cases.ts)无当前真实授权且使用缩小阈值。[通用 gate](../../rotom/evals/src/loop/gate-manifest.ts)只列出 `qoder/dfmodel` 和 `openai-codex/gpt-6.2-astra`。保留原门禁，其他路由按[验证要求](verification.md)走限定模型、任务、次数和用量的定向回放。无授权的旧回放不可复用。
 
 主对照关闭额外 Reducer 与在线计划压缩，启用 Pack 和 Offload，另设关闭卸载的反向对照。专测辅助调用时核实其独立模型、档位、权限和预算，单独计量。不得把辅助模型用量混入主模型命中率。
 
