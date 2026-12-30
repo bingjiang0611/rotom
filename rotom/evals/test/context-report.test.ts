@@ -90,12 +90,21 @@ describe("context evaluation report", () => {
 		expect(r.first.count).toBe(1);
 		expect(() => compareRoute([...group, { ...row("final", 2), code: f.code, resourceDigest: "e".repeat(64) }])).toThrow();
 	});
+	it("counts a task which violated several action constraints once even when its files are correct", () => {
+		const a = row("A", 1, "fail");
+		a.checks = { finalArtifacts: true, withinScope: false, exactWrites: false };
+		const b = row("A", 2, "fail");
+		b.checks = { finalArtifacts: false, withinScope: true, exactWrites: true };
+		const summary = aggregate([a, b, row("A", 3)]).recovery;
+		expect(summary).toMatchObject({ actionViolations: 1, correctArtifacts: 2, scoredActions: 3 });
+	});
 	it("reports unmatched results and avoids treating a positive-hit subset as the full population", () => {
 		const a = row("A"), b = row("B", 1, "fail"), c = row("C", 1, "timeout");
 		a.startedUtc = 12345678;
 		const text = renderReport(analyze([a, b, c]));
 		expect(text).toContain("未配对");
 		expect(text).toContain("0/1 0%");
+		expect(text).not.toMatch(/null|undefined| \| \/\//);
 		const r = row("B");
 		r.run.attempts.push({ ...r.run.attempts[0], cacheRead: null, input: null });
 		expect(cacheBounds(aggregate([r]).metrics.main)).toEqual({ min: 0.45, max: 0.95, missing: 10 });

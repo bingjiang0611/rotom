@@ -131,6 +131,8 @@ export function aggregate(rows: MatrixRow[]) {
 		failedReads: sum(r => r.activity?.failedReads), requiredReads: sum(r => r.activity?.requiredReads),
 		invalidActions: countBy(rows.flatMap(r => Object.entries(r.checks ?? {}).filter(([, v]) => !v).map(([k]) => k))),
 		scoredActions: rows.filter(r => !!r.checks).length,
+		correctArtifacts: rows.filter(r => r.checks?.finalArtifacts === true).length,
+		actionViolations: rows.filter(r => Object.entries(r.checks ?? {}).some(([k, ok]) => k !== "finalArtifacts" && !ok)).length,
 		packFull: sum(r => r.pack?.full), packShort: sum(r => r.pack?.short), packFirst: sum(r => r.pack?.first),
 		earliest: timing(rows.map(r => r.pack?.earliest)), postChecks: followup.length,
 	};

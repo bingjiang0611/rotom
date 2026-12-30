@@ -78,6 +78,7 @@ function mainDeltas(groups: Record<Arm, Group>) {
 	});
 }
 
+const counts = (...values: Value[]) => values.map(v => v ?? "未知").join("/");
 const textCounts = (g: Record<string, Value>) => Object.entries(g).map(([k, v]) => k + " × " + (v ?? "未知")).join("，") || "无";
 const groupRows = (groups: Record<Arm, Group>, fn: (label: string, group: Group) => string) =>
 	ARMS.map(a => fn(labels[a], groups[a]));
@@ -173,14 +174,16 @@ export function renderReport(report: Report) {
 		title("组", "整份/替换/首次即替换", "回查次数", "查询/按地址", "失败/回图", "回填码元", "超过 3 次的任务", "写入尝试/实际生效", "重复尝试/生效", "业务断言失败次数"),
 		...groupRows(paired, (label, g) => {
 			const r = g.recovery;
-			return row(label, [r.packFull, r.packShort, r.packFirst].join("/"), r.recalls, r.query + "/" + r.ref,
-				r.errors + "/" + r.images, r.recallChars, r.overThree, r.writes + "/" + r.effects,
-				r.repeatAttempts + "/" + r.duplicateEffects, textCounts(r.invalidActions));
+			return row(label, counts(r.packFull, r.packShort, r.packFirst), r.recalls, counts(r.query, r.ref),
+				counts(r.errors, r.images), r.recallChars, r.recalls === null ? null : r.overThree, counts(r.writes, r.effects),
+				counts(r.repeatAttempts, r.duplicateEffects), textCounts(r.invalidActions));
 		}),
-		title("组", "读取/要求", "缺读/未完整/报错", "批次参数错误", "被拒工具调用分类"),
+		title("组", "产物符合/已判", "操作约束失败任务", "读取/要求", "缺读/未完整/报错", "批次参数错误", "被拒工具调用分类"),
 		...groupRows(paired, (label, g) => {
 			const r = g.recovery;
-			return row(label, r.reads + "/" + r.requiredReads, [r.missedReads, r.incompleteReads, r.failedReads].join("/"),
+			return row(label, r.scoredActions ? r.correctArtifacts + "/" + r.scoredActions : null,
+				r.scoredActions ? r.actionViolations : null, counts(r.reads, r.requiredReads),
+				counts(r.missedReads, r.incompleteReads, r.failedReads),
 				r.wrongBatches, textCounts(g.denials));
 		}),
 		"",
