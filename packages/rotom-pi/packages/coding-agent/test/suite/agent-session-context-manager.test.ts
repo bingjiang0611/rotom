@@ -228,11 +228,12 @@ it("uses an in-memory preview for speculative admission, then checks storage at 
 		models,
 		settings,
 		extensionFactories: [
-			(pi) =>
+			(pi) => {
 				pi.on("session_compaction_projection", (view) => {
 					storage.push(!view.memoryOnly);
 					return view.messages;
-				}),
+				});
+			},
 		],
 	});
 	onTestFinished(h.cleanup);
