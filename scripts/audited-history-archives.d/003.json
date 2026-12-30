@@ -1,0 +1,25 @@
+{
+ "schema": 1,
+ "archives": [
+  {
+   "oid": "fb9f99ab6316bd6d3599b07ab70625bc361b2657",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-coding-agent-1.12.0-rotom.1.tgz"
+  },
+  {
+   "oid": "fda5f09a32d8cc0ad64dea63e1b63d6df3576a81",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-schema-1.7.0-rotom.1.tgz"
+  },
+  {
+   "oid": "fe70a8e764198a0fa584d891dbb278d93187e541",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-tui-1.3.0-rotom.2.tgz"
+  },
+  {
+   "oid": "ff82a2d4f8f4e3a9a73df6e49ce295efb130f71a",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-telemetry-1.12.0-rotom.1.tgz"
+  },
+  {
+   "oid": "ffe54401d1105ed361585f39c45f63338203e487",
+   "path": "rotom/runtime/pi/vendor/earendil-works-pi-agent-core-1.4.0-rotom.1.tgz"
+  }
+ ]
+}
