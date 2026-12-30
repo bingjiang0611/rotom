@@ -181,14 +181,18 @@ export function prepareCompaction(
 			? null
 			: (display.entries.findLast((entry) => entry.messages.includes(display.messages[lastUsageIndex]))?.sourceEntry
 					.id ?? null);
-	let keep = settings.keepRecentTokens;
-	if (options.model?.contextWindow && keep > 0) {
-		const available = checkpointBudget(display.messages, options.model.contextWindow, settings);
-		// Preserve a feasible setting. If the requested tail alone fills the whole
-		// budget, leave room for a bounded summary before choosing a legal cut.
-		if (keep >= available) keep = Math.max(1, available - MAX_COMPACTION_SUMMARY_TOKENS - 1);
-	}
-	const cutPoint = findProjectedCutPoint(display.entries, boundaryStart, boundaryEnd, keep);
+	const available = options.model?.contextWindow
+		? checkpointBudget(display.messages, options.model.contextWindow, settings)
+		: Infinity;
+	const tailBudget = available - MAX_COMPACTION_SUMMARY_TOKENS - 1;
+	const keep = settings.keepRecentTokens;
+	const cutPoint = findProjectedCutPoint(
+		display.entries,
+		boundaryStart,
+		boundaryEnd,
+		keep > 0 && keep >= available ? Math.max(1, tailBudget) : keep,
+		tailBudget,
+	);
 
 	const firstKeptEntry = projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;
 	if (!firstKeptEntry?.id) return undefined;

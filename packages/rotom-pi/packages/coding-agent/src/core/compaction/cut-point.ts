@@ -179,6 +179,7 @@ export function findProjectedCutPoint(
 	startIndex: number,
 	endIndex: number,
 	keepRecentTokens: number,
+	tailBudget = Infinity,
 ): CutPointResult {
 	const cutPoints: number[] = [];
 	for (let i = startIndex; i < endIndex; i++) {
@@ -192,15 +193,24 @@ export function findProjectedCutPoint(
 	let accumulatedTokens = 0;
 	let exceededBudget = false;
 	let cutIndex = cutPoints[0];
+	let fittingTurn: number | undefined;
 	for (let i = endIndex - 1; i >= startIndex; i--) {
 		const messageTokens = entries[i].messages.reduce((sum, message) => sum + estimateTokens(message), 0);
 		if (messageTokens === 0) continue;
 		accumulatedTokens += messageTokens;
+		// The ordinary cut includes the whole crossing message. If that consumes
+		// the summary's space, prefer the last complete turn that actually fits.
+		if (accumulatedTokens > tailBudget && fittingTurn !== undefined) {
+			cutIndex = fittingTurn;
+			exceededBudget = true;
+			break;
+		}
 		if (accumulatedTokens >= keepRecentTokens) {
 			exceededBudget = true;
 			cutIndex = cutPoints.find((candidate) => candidate >= i) ?? cutPoints[cutPoints.length - 1];
 			break;
 		}
+		if (accumulatedTokens <= tailBudget && isProjectedTurnStart(entries[i])) fittingTurn = i;
 	}
 
 	// A recovery attempt and its omission edits are context-invisible after the last

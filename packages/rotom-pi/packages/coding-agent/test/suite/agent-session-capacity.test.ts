@@ -33,6 +33,36 @@ it.each([24576, 32768, 64000])(
 	},
 );
 
+it.each([
+	[24576, 20000, 13900],
+	[32768, 20000, 13900],
+	[32768, 16000, 4000],
+])(
+	"uses a complete recent turn when the crossing row consumes summary space (%i, %i, %i)",
+	async (window, keep, size) => {
+		const h = await createHarness({
+			models: [{ id: "window", contextWindow: window, maxTokens: 4096 }],
+			tools: [],
+			settings: { compaction: { enabled: false, keepRecentTokens: keep }, retry: { enabled: false } },
+		});
+		onTestFinished(h.cleanup);
+		for (let i = 0; i < 25; i++) {
+			h.sessionManager.appendMessage({ role: "user", content: `row-${i}${"o".repeat(3900)}`, timestamp: i });
+			h.sessionManager.appendMessage(fauxAssistantMessage("short"));
+		}
+		const body = `## Goal\n${"G".repeat(size)}`;
+		h.setResponses([fauxAssistantMessage(body), fauxAssistantMessage(body)]);
+		const result = await h.session.compact();
+		expect(result.summary).toContain(body);
+		expect(result.estimatedTokensAfter).toBeLessThan(
+			window - h.settingsManager.getCompactionReserveTokens(h.session.model),
+		);
+		expect(h.faux.state.callCount).toBe(1);
+		expect(JSON.stringify(h.session.messages)).toContain("row-24");
+		expect(h.settingsManager.getCompactionKeepRecentTokens(h.session.model)).toBe(keep);
+	},
+);
+
 it.each([false, true])(
 	"keeps an entire undelivered tool batch before the next request (boundary notice %s)",
 	async (notice) => {
