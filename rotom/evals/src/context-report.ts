@@ -17,6 +17,36 @@ export type MatrixRow = Awaited<ReturnType<typeof runReplay>> & {
 export const ARMS = ["A", "B", "C", "baseline", "final"] as const;
 export type Arm = typeof ARMS[number];
 type Slot = Map<Arm, MatrixRow>;
+type Rates = { input: number; output: number; cacheRead: number; cacheWrite: number };
+type Card = {
+	date: string; commits: string[]; provider: string; model: string; currency: string;
+	rates: Rates; tiers: Array<Rates & { inputTokensAbove: number }>;
+};
+
+/** Optional pinned catalog prices for the text-only matrix. Never infer a subscription charge. */
+export function priceKnown(rows: MatrixRow[], card: Card): MatrixRow[] {
+	if (card.currency !== "USD" || !/^\d{4}-\d{2}-\d{2}$/u.test(card.date) ||
+		[card.rates, ...card.tiers].some(r => [r.input, r.output, r.cacheRead, r.cacheWrite].some(n => !Number.isFinite(n) || n <= 0)) ||
+		card.tiers.some(t => !Number.isSafeInteger(t.inputTokensAbove) || t.inputTokensAbove < 0))
+		throw new Error("Missing or invalid price");
+	const tiers = [...card.tiers].sort((a, b) => b.inputTokensAbove - a.inputTokensAbove);
+	return rows.map(r => {
+		if (r.route.provider !== card.provider || r.route.id !== card.model || (r.code && !card.commits.includes(r.code)))
+			throw new Error("Unverified price scope");
+		if (!r.code) return r;
+		const attempts = r.run.attempts.map(a => {
+			if (a.cost || a.input === null || a.cacheRead === null || a.cacheWrite === null || a.output === null) return a;
+			const gross = a.input + a.cacheRead + a.cacheWrite;
+			if (gross !== a.totalInput) return a;
+			const rates = tiers.find(t => gross > t.inputTokensAbove) ?? card.rates;
+			const amount = (rates.input * a.input + rates.cacheRead * a.cacheRead +
+				rates.cacheWrite * a.cacheWrite + rates.output * a.output) / 1_000_000;
+			return amount > 0 && Number.isFinite(amount)
+				? { ...a, cost: { amount, unit: "USD" as const, basis: "estimated" as const } } : a;
+		});
+		return { ...r, run: { ...r.run, attempts } };
+	});
+}
 const scored = (r: MatrixRow) => r.run.status === "pass" || r.run.status === "fail";
 const key = (r: MatrixRow) => r.id + "/" + r.repetition;
 const unique = <T>(items: T[]) => Array.from(new Set(items));
@@ -223,10 +253,10 @@ export function analyze(rows: MatrixRow[]) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const [, , dir, model] = process.argv;
+	const [, , dir, model, pricing] = process.argv;
 	if (!dir || !CM_ROUTES.some(m => m.id === model)) throw new Error("Select one matrix directory and model");
 	const rows = readdirSync(dir).filter(file => file.startsWith(model + "_") && file.endsWith(".json"))
 		.map(file => JSON.parse(readFileSync(join(dir, file), "utf8")) as MatrixRow);
 	if (rows.some(r => r.route.id !== model)) throw new Error("Unexpected input route");
-	console.log(JSON.stringify(analyze(rows)));
+	console.log(JSON.stringify(analyze(pricing ? priceKnown(rows, JSON.parse(readFileSync(pricing, "utf8"))) : rows)));
 }

@@ -1,0 +1,25 @@
+{
+	"date": "2026-12-30",
+	"provider": "openai-codex",
+	"model": "gpt-6.3-astra",
+	"currency": "USD",
+	"commits": [
+		"8422e36aa649471ca0ba8e351a4294509ce5da63",
+		"6a9b5e1de5ca9535ea93916104aed0efdfb90069"
+	],
+	"rates": {
+		"input": 8,
+		"output": 40,
+		"cacheRead": 0.4,
+		"cacheWrite": 10
+	},
+	"tiers": [
+		{
+			"inputTokensAbove": 272000,
+			"input": 16,
+			"output": 60,
+			"cacheRead": 0.8,
+			"cacheWrite": 20
+		}
+	]
+}

@@ -17,10 +17,13 @@ const all = (g: Group) => g.metrics.all;
 const hit = (a: ReturnType<typeof all>) => a.cacheHitRate !== null ? percent(a.cacheHitRate) :
 	a.known.cacheHitRate === null ? "未知" : "未知 †" + percent(a.known.cacheHitRate);
 const cost = (g: Group) => all(g).cost;
-const priced = (g: Group) => {
-	const v = cost(g);
-	return v ? fmt(v.amount, 6) + " " + v.unit : "未知";
-};
+const priced = (g: Group) => priceText(all(g));
+function priceText(a: ReturnType<typeof all>) {
+	const mark = a.cost?.basis === "reported" ? "" : "估";
+	if (a.cost) return mark + fmt(a.cost.amount, 6) + " " + a.cost.unit;
+	const parts = Object.entries(a.subtotals).map(([unit, amount]) => fmt(amount, 6) + " " + unit);
+	return parts.length ? "未知 †" + parts.join("，") : "未知";
+}
 
 export function showCount(n: Value, known: Value) {
 	return n !== null ? fmt(n) : known === null ? "未知" : "未知 †" + fmt(known);
@@ -98,12 +101,12 @@ export function renderReport(report: Report) {
 				g.metrics.passed && a.known.totalInput !== null ? (a.totalInput === null ? "未知 †" : "") + fmt(a.known.totalInput / g.metrics.passed) : null,
 				a.costPerSuccess === null ? null : fmt(a.costPerSuccess, 6) + " " + a.cost?.unit);
 		}),
-		title("主请求", "明细/尝试", "命中率", "普通输入", "读", "写", "输入合计", "输出", "TTFT ms", "可见正文 ms"),
+		title("主请求", "明细/尝试", "命中率", "普通输入", "读", "写", "输入合计", "输出", "成本", "TTFT ms", "可见正文 ms"),
 		...groupRows(paired, (label, g) => {
 			const a = g.metrics.main;
 			return row(label, a.covered + "/" + a.attempts, hit(a), showCount(a.input, a.known.input),
 				showCount(a.cacheRead, a.known.cacheRead), showCount(a.cacheWrite, a.known.cacheWrite),
-				showCount(a.totalInput, a.known.totalInput), showCount(a.output, a.known.output),
+				showCount(a.totalInput, a.known.totalInput), showCount(a.output, a.known.output), priceText(a),
 				showLatency(a.ttftMs), showLatency(a.firstTextMs));
 		}),
 		title("组", "全链路 TTFT 覆盖", "首段推理/正文/工具", "正文数", "正文 ms", "主 TTFT 覆盖", "主首段推理/正文/工具", "主正文数"),
@@ -173,7 +176,7 @@ export function renderReport(report: Report) {
 		}),
 		"", "## 全部尝试与异常", "",
 		"含无效和重开的任务。产品启动与验收后清理不计入任务时间。请求自动重试关闭，含重试的等待与单次 TTFT 相同。整任务重开另计。已报告的后台输入输出只随模型尝试计一次。",
-		title("组", "通过/尝试", "有效", "超时/厂商/无效", "重开", "请求/重试/错误/中止", "明细/总输入回执", "总输入", "成本回执", "成本", "负载"),
+		title("组", "通过/尝试", "有效", "超时/厂商/无效", "重开", "请求/重试/错误/中止", "明细/总输入回执", "总输入", "可计价请求", "成本", "负载"),
 		...groupRows(attempts, (label, g) => {
 			const a = all(g), m = g.metrics, s = m.statuses;
 			return row(label, proportion(m.passed, m.attempted), m.valid, [s.timeout, s["provider-error"], s.invalid].join("/"),

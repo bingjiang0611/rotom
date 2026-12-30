@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CmMetrics } from "../src/cm-metrics.ts";
 import { CM_ROUTES } from "../src/cm-transport.ts";
-import { aggregate, analyze, cacheBounds, compareRoute, type MatrixRow } from "../src/context-report.ts";
+import { aggregate, analyze, cacheBounds, compareRoute, priceKnown, type MatrixRow } from "../src/context-report.ts";
 import { renderReport } from "../src/context-table.ts";
 
 function row(arm: string, rep = 1, status = "pass", inputs = [1, 9]) {
@@ -26,6 +26,25 @@ function row(arm: string, rep = 1, status = "pass", inputs = [1, 9]) {
 }
 
 describe("context evaluation report", () => {
+	it("prices only the pinned route and complete attempts, selects tiers per request and preserves signed totals", () => {
+		const item = row("A");
+		const rates = { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 };
+		const card = { date: "2026-12-30", provider: item.route.provider, model: item.route.id, currency: "USD",
+			commits: [item.code!], rates, tiers: [{ ...rates, inputTokensAbove: 10, input: 16 }] };
+		const a = item.run.attempts[0];
+		item.run.attempts.push({ ...a, totalInput: 11, input: 2 }, { ...a, cacheRead: null },
+			{ ...a, cost: { basis: "reported", unit: "USD", amount: 2 } });
+		const [priced] = priceKnown([item], card);
+		const charges = priced.run.attempts.map(c => c.cost?.amount);
+		expect(charges[0]).toBeCloseTo((8 + 80 + 9 * 0.4) / 1e6, 12);
+		expect(charges[1]).toBeCloseTo((32 + 80 + 9 * 0.4) / 1e6, 12);
+		expect(charges.slice(2)).toEqual([undefined, 2]);
+		expect(aggregate([priced]).metrics.all.cost).toBeNull();
+		expect(a.cost).toBeNull();
+		expect(() => priceKnown([item], { ...card, commits: [] })).toThrow();
+		expect(() => priceKnown([item], { ...card, rates: { ...rates, input: 0 } })).toThrow();
+		expect(() => priceKnown([item], { ...card, provider: "unrelated" })).toThrow();
+	});
 	it("pairs by scenario and repetition, keeping equivalent failed tasks and unmatched attempts separate", () => {
 		const rows = [row("A"), row("B"), row("C"), row("baseline"), row("final", 1, "fail"), row("final", 2)];
 		const report = compareRoute(rows);
