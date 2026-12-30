@@ -131,6 +131,29 @@ describe("context evaluation report", () => {
 		expect(g.followup[0]).toMatchObject({ previous: 10, first: 4, window: { attempts: 1, totalInput: 4 } });
 		expect(g.metrics.all.totalInput).toBe(14);
 	});
+	it("measures one prefix transition per task and request even when a threshold check repeats", () => {
+		const a = row("A");
+		a.observed!.offloads = 1;
+		const check = { mainBefore: 1, reason: "threshold", outcome: "deferred", before: 40000, after: 12000, ms: 5 };
+		a.compactions = [check, { ...check, ms: 3 }];
+		const b = row("A", 2);
+		b.compactions = [check];
+		const report = aggregate([a, b]);
+		expect(report.recovery.deferred).toBe(3);
+		expect(report.recovery.waitPerTaskMs.max).toBe(8);
+		expect(report.followup).toHaveLength(2);
+		expect(report.followup.every(f => f.first === null && f.header === null)).toBe(true);
+	});
+	it("separates mixed-pressure offload and compaction windows without inventing prefix evidence", () => {
+		const a = row("A");
+		const check = { mainBefore: 1, reason: "threshold", outcome: "deferred", before: 40000, after: 12000, ms: 5 };
+		a.compactions = [check, { ...check, ms: 3 }];
+		const b = row("B");
+		b.compactions = [{ ...check, outcome: "background" }];
+		const text = renderReport(analyze([a, b, row("C")]));
+		expect(text).toContain("| A | 推迟 | 1 | 无数据 | 未知 | 10 [10–10] | 未知 |");
+		expect(text).toContain("| B | 摘要 | 1 | 无数据 | 未知 | 10 [10–10] | 未知 |");
+	});
 	it("charges discarded generation once, separates an actual release from a stale deferred check and locates next input", () => {
 		const r = row("C");
 		r.observed!.offloads = 1;

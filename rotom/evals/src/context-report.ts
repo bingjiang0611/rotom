@@ -94,7 +94,10 @@ export function aggregate(rows: MatrixRow[]) {
 	}
 	const followup = rows.flatMap(r => {
 		const main = r.run.attempts.filter(a => a.kind === "main");
-		return r.compactions.map(c => {
+		// A stale usage anchor may cause another check before the next dispatch.
+		// All checks contribute to waiting, but there is only one outgoing prefix.
+		const transitions = new Map(r.compactions.map(c => [c.mainBefore, c]));
+		return Array.from(transitions.values(), c => {
 			const next = r.stats?.prefixes[c.mainBefore];
 			const first = main[c.mainBefore];
 			const five = main.slice(c.mainBefore, c.mainBefore + 5);

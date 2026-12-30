@@ -12,6 +12,10 @@ const sign = (n: number) => (n < 0 ? "−" : n > 0 ? "+" : "") + fmt(Math.abs(n)
 const percent = (v: Value) => v === null ? "未知" : fmt(100 * v) + "%";
 const proportion = (n: number, d: number) => d ? n + "/" + d + " " + percent(n / d) : "未知";
 const labels: Record<Arm, string> = { A: "A", B: "B", C: "C", baseline: "旧版", final: "最终" };
+const checkLabels = new Map([
+	["deferred", "推迟"], ["cancelled", "取消"], ["failed", "失败"],
+	["background", "摘要"], ["foreground", "摘要"], ["extension", "摘要"],
+]);
 const cases = { "long-reads": "连续长读", "stable-edits": "小步编辑", "mixed-pressure": "混合压力", "triple-recovery": "三次交接" };
 const all = (g: Group) => g.metrics.all;
 const hit = (a: ReturnType<typeof all>) => a.cacheHitRate !== null ? percent(a.cacheHitRate) :
@@ -157,10 +161,10 @@ export function renderReport(report: Report) {
 	lines.push(
 		"", "## 压缩和恢复", "",
 		"前台等待含阈值检查、等待已有候选或现场生成。后台生成墙钟不累加。动作只统计压缩后至下一次压缩前已验真的首次业务调用。推迟次数与独立卸载记录分别计数。旧版取消事件可能来自卸载。",
-		title("组", "检查结果", "前台 ms/检查", "前台 ms/任务", "摘要采用/候选", "等待候选 ms", "首次正确行动 ms", "行动/压缩", "卸载次数", "估算释放"),
+		title("组", "检查结果", "前台 ms/检查", "前台 ms/实际压缩", "前台 ms/任务", "摘要采用/候选", "等待候选 ms", "首次正确行动 ms", "行动/压缩", "卸载次数", "估算释放"),
 		...groupRows(paired, (label, g) => {
 			const r = g.recovery;
-			return row(label, textCounts(r.outcomes), showLatency(r.waitMs), showLatency(r.waitPerTaskMs),
+			return row(label, textCounts(r.outcomes), showLatency(r.waitMs), showLatency(r.cutMs), showLatency(r.waitPerTaskMs),
 				proportion(r.adopted, r.candidates), showLatency(r.takeMs), showLatency(r.firstActionMs),
 				r.firstActionMs.count + "/" + r.cuts, r.offloads, r.released === null ? null : Math.round(r.released));
 		}),
@@ -187,15 +191,20 @@ export function renderReport(report: Report) {
 				r.wrongBatches, textCounts(g.denials));
 		}),
 		"",
-		"混合压力场景中，按推迟事件取前一次、后一次主请求及随后五次输入总量。只统计有回执的完整五次窗口。窗口可能重叠，只用于观察。变化位置按消息数组从 0 开始，独立检查工具和系统声明。",
-		title("组", "推迟", "可定位变化/最早位置", "声明变化", "前一轮输入", "后一轮输入", "完整窗口数", "后五轮合计"),
-		...groupRows(report.scenarios["mixed-pressure"].paired, (label, g) => {
-			const f = g.followup.filter(c => c.check === "deferred");
-			const pos = timing(f.map(c => c.changed));
-			const five = timing(f.filter(c => c.window.attempts === 5).map(c => c.window.totalInput));
-			return row(label, f.length || "无此事件", pos.count ? pos.count + "/" + pos.min : "无数据",
-				f.length ? f.filter(c => c.header).length : "无数据", showLatency(timing(f.map(c => c.previous))),
-				showLatency(timing(f.map(c => c.first))), five.count || "无数据", showLatency(five));
+		"混合压力下，同一任务两次主请求间有多次检查时，只按最后一次看前缀。位置从消息 0 起计。声明变化分母只含能检查工具和系统声明的请求。后五轮只计回执齐全的窗口，可重叠，不累加计费。",
+		title("组", "结果", "检查后边界数", "可定位变化/最早位置", "声明变化/已查", "前一轮输入", "后一轮输入", "完整窗口数", "后五轮合计"),
+		...ARMS.flatMap(arm => {
+			const transitions = report.scenarios["mixed-pressure"].paired[arm].followup;
+			const groups = Map.groupBy(transitions, c => checkLabels.get(c.check) ?? "未知");
+			return Array.from(groups, ([kind, f]) => {
+				const pos = timing(f.map(c => c.changed));
+				const headers = f.filter(c => c.header !== null);
+				const five = timing(f.filter(c => c.window.attempts === 5).map(c => c.window.totalInput));
+				return row(labels[arm], kind, f.length, pos.count ? pos.count + "/" + pos.min : "无数据",
+					headers.length ? counts(headers.filter(c => c.header).length, headers.length) : null,
+					showLatency(timing(f.map(c => c.previous))), showLatency(timing(f.map(c => c.first))),
+					five.count || "无数据", showLatency(five));
+			});
 		}),
 		"", "## 全部尝试与异常", "",
 		"含无效和重开的任务。产品启动与验收后清理不计入任务时间。请求自动重试关闭，含重试的等待与单次 TTFT 相同。整任务重开另计。已报告的后台输入输出只随模型尝试计一次。",
