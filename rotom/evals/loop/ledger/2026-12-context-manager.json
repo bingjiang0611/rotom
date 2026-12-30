@@ -7,7 +7,7 @@
 		"hypothesis": "Separate real work, billed attempts and missing evidence before comparing policies.",
 		"change": "eval",
 		"measurement": "Calibrated synthetic receipts, timing, missing cache fields, retry, partial cost, independent build and slot identity, and artifact judges. The old clock included post-verdict cleanup.",
-		"result": "Task time now ends at acceptance. Separate cleanup in the paired calibration measured 25.6 and 10.9 ms. Superseded 94 preliminary timings. No claim about user latency.",
+		"result": "The task clock stops at acceptance. Cleanup took 25.6 and 10.9 ms in the paired calibration. Superseded 94 preliminary timings. Repeated checks before one outgoing request now contribute all wait time but one prefix observation. No latency gain inferred from this correction.",
 		"evidence": "improved",
 		"decision": "closed",
 		"source": "docs/agent/cm-delivery-2026-12-30.md"
@@ -33,7 +33,7 @@
 		"hypothesis": "Deleting a later empty failure should preserve receipts and the prepared prefix without accepting edits to older messages.",
 		"change": "mechanism",
 		"measurement": "Controlled retry and measured-usage anchors, model or branch change, small windows, parallel pending results and actual foreground accounting.",
-		"result": "Empty-error cleanup preserves the 198317-token receipt rather than falling back to 357212. Six requests instead of seven in the retry fixture. Reproduced and fixed impossible retained targets at 24K and 32K and early loss of an undelivered batch behind an extension notice. Oversize checks remain enforced. A Goal regression on b55ef3ae was repaired in e8d2e00f. A visible exhausted response ends protection without redoing the write.",
+		"result": "Preserved the 198317-token receipt (old fallback 357212) and used six requests versus seven in controlled retry. Corrected an undelivered pair lost behind a notice and a Goal retry-exhaustion failure on b55ef3ae. Fitting whole turns passed 185/240 on 5e3966e1 and 240/240 on eca950b4. The first dynamic excerpt limit on 60bf9e8e regressed to 210/240. The installed 333322fb passed 240/240. Required text that will not fit is rejected. Impossible ordinary cuts avoid both split requests, recovery after an actual overflow retains its one attempt.",
 		"evidence": "improved",
 		"decision": "shipped",
 		"source": "docs/agent/cm-delivery-2026-12-30.md"
@@ -46,7 +46,7 @@
 		"hypothesis": "Critical work, verified mutation receipts and user sources should survive repeated compaction.",
 		"change": "mechanism",
 		"measurement": "Budget edges, true tool receipts and source visibility. Three isolated live manual checkpoints on each of four responding routes, plus actual original reads after three cuts.",
-		"result": "Verifiable first user address and exact excerpt in 12/12 delivered-build probes versus 0/12 addressable excerpts before. End-to-end answers were 12/12 before and 11/12 after. One initial file read did not complete on DeepSeek, despite a valid excerpt. Incorrect repeated-user ordering and stale split anchors corrected. File and branch tests distinguish attempted, unknown, failed and confirmed writes. See report for mixed end-to-end outcomes.",
+		"result": "Verifiable original address and excerpt in 12/12 on 333322fb versus 0/12 addressable excerpts on 8422e36a. End-to-end 12/12 each, plus four successful direct installation checks. An earlier 11/12 on eca950b4 is separate. Fixed stale split anchors, omitted revocations under tight budgets and unverified file changes. See the report for adverse results and proof boundaries.",
 		"evidence": "improved",
 		"decision": "shipped",
 		"source": "docs/agent/cm-delivery-2026-12-30.md"
@@ -58,10 +58,10 @@
 		"title": "Compare repeated, initial and batched observation replacement",
 		"hypothesis": "The best replacement time should depend on recovered work, cost and latency.",
 		"change": "mechanism",
-		"measurement": "Compare A/B/C and frozen/current in the same fixture, route and thinking level. No cost estimates from zero price placeholders.",
-		"result": "Keep A until repeated matched-task evidence warrants a change.",
-		"evidence": "unmeasured",
-		"decision": "open",
+		"measurement": "240 scored tasks on 6a9b5e1d. Four routes, four scenarios, five rotations of A, B and C per scenario. Excludes the separate version comparison.",
+		"result": "A/B/C pass counts out of 20 were DeepSeek 15/19/16, Ultimate 14/14/15, dfmodel 16/13/16, Codex 14/14/14. C was faster on 13 of 14 mutually successful dfmodel pairs but 1 of 13 on Ultimate. No complete cross-route cost evidence. Keep A as default. B and C remain evaluation-only.",
+		"evidence": "inconclusive",
+		"decision": "kept-off",
 		"source": "docs/agent/cm-delivery-2026-12-30.md"
 	},
 	{
@@ -89,5 +89,70 @@
 		"evidence": "improved",
 		"decision": "shipped",
 		"source": "docs/agent/cm-delivery-2026-12-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-earlier-builds",
+		"date": "2026-12-30",
+		"title": "Account for superseded product trials",
+		"hypothesis": "Capacity and recovery corrections can affect failure rates independently of the display strategy.",
+		"change": "eval",
+		"measurement": "Keep separate build pairs, including interrupted groups. The largest superseded comparison covered 80 matched pairs on four routes, two additional upstream failures.",
+		"result": "8422e36a and eca950b4 both passed 61/80. Reduced-control tests exposed repeated missing-source labels and genuine narrow-window refusals. Do not combine previous candidate tasks with the final comparison.",
+		"evidence": "inconclusive",
+		"decision": "closed",
+		"source": "docs/agent/cm-results/diagnostics.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-component-trial",
+		"date": "2026-12-30",
+		"title": "Test the effect of evidence visible at handoff",
+		"hypothesis": "Check whether verbatim text, verified addresses, omission hints and verification guidance contribute separately.",
+		"change": "eval",
+		"measurement": "Five rotations of five synthetic visibility controls on DeepSeek xhigh and dfmodel high, 50 scored tasks plus one invalid calibration. No extra model, no change to user instructions or permissions.",
+		"result": "DeepSeek 3/4/3/2/5 and dfmodel 5/4/4/5/5 passes per five. Exposure to omissions varied. No independent causal benefit for each field established. No experimental request masking shipped.",
+		"evidence": "inconclusive",
+		"decision": "kept-off",
+		"source": "docs/agent/cm-results/diagnostics.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-no-reader",
+		"date": "2026-12-30",
+		"title": "Distinguish a disabled reader from missing evidence",
+		"hypothesis": "Repeated unavailable labels on genuine citations can prompt unnecessary checks after compaction.",
+		"change": "mechanism",
+		"measurement": "Disabled recall, dfmodel high, seeds 31 through 40. Compared 8422e36a, eca950b4 and an isolated mask on the latter. One additional stream failure. Deterministic tests include 75 truncated sources, malformed IDs and two checkpoint generations.",
+		"result": "Passed 9/10, 5/10 and 9/10. The unmodified intermediate build displayed 1382 markers across 82 post-cut requests. Real fix removes only inaccessible addresses of verified sources and groups repeated reasons. An invalid reference still warns. Controlled case reduced 23 missing-source markers to one. Fresh untouched 8422e36a and 333322fb both passed 10/10, recording zero repeated missing markers in 78 and 75 post-cut requests. Three stream failures are separate.",
+		"evidence": "improved",
+		"decision": "shipped",
+		"source": "docs/agent/cm-results/diagnostics.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-candidate-pairs",
+		"date": "2026-12-30",
+		"title": "Measure the empty-error exception with real provider calls",
+		"hypothesis": "An omission after the original prefix should reuse a candidate without accepting a true history edit.",
+		"change": "eval",
+		"measurement": "Frozen 8422e36a versus 333322fb, four routes, three controlled histories, five alternating pairs each. 120 valid tasks and one upstream failure.",
+		"result": "Omitted local empty error: 0/20 to 20/20 adopted, 40 fewer foreground requests, 17/20 to 19/20 correct. Both arms adopted 20/20 appends and rejected 20/20 edits. Edited-history foreground latency rose on all routes. No claim about typical traffic or total charges.",
+		"evidence": "improved",
+		"decision": "closed",
+		"source": "docs/agent/cm-results/candidates.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-brief",
+		"date": "2026-12-30",
+		"title": "Check whether shorter source instructions recover foreground latency",
+		"hypothesis": "Reduce the measured cost of citing evidence without losing checks or increasing latency on ordinary appends.",
+		"change": "prompt",
+		"measurement": "Codex xhigh, five pairs each on append and genuine edit. Require at least 10 percent lower median output and wait with 3/5 faster in each case. One Ultimate append pair before that route was stopped.",
+		"result": "All scored Codex tasks passed. Summary output totals 1834 to 1603 on append and 4490 to 3524 on edits. Edit median wait 17.29 to 14.69 seconds but append 6.88 to 7.85 seconds. No prompt change to the product.",
+		"evidence": "inconclusive",
+		"decision": "kept-off",
+		"source": "docs/agent/cm-results/diagnostics.md"
 	}
 ]
