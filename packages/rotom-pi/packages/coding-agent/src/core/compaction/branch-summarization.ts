@@ -17,14 +17,10 @@ import {
 	type SessionEntry,
 } from "../session-manager.ts";
 import { completeSummarization, estimateTokens, getSummarizationFailure } from "./compaction.ts";
-import { isEditedCheckpoint, prepareHandoff, resolveHandoff } from "./handoff.ts";
+import { branchFileOps, buildFileEvidence, confirmedBranchFiles } from "./file-evidence.ts";
+import { filterResponseCitations, isEditedCheckpoint, prepareHandoff, resolveHandoff } from "./handoff.ts";
 import {
-	computeFileLists,
-	createFileOps,
-	extractFileOpsFromMessage,
 	type FileOperations,
-	formatFileOperations,
-	MAX_READ_FILES,
 	SUMMARIZATION_SYSTEM_PROMPT,
 	SUMMARY_SOURCE_RULES,
 	serializeMessagesForSummary,
@@ -39,6 +35,7 @@ export interface BranchSummaryResult {
 	usage?: Usage;
 	readFiles?: string[];
 	modifiedFiles?: string[];
+	fileEvidenceVersion?: 1;
 	aborted?: boolean;
 	error?: string;
 }
@@ -47,6 +44,7 @@ export interface BranchSummaryResult {
 export interface BranchSummaryDetails {
 	readFiles: string[];
 	modifiedFiles: string[];
+	fileEvidenceVersion?: 1;
 }
 
 export type { FileOperations } from "./utils.ts";
@@ -162,7 +160,7 @@ export function collectEntriesForBranchSummary(
 function getMessageFromEntry(entry: SessionEntry, edit?: ContextEditEntry): AgentMessage | undefined {
 	switch (entry.type) {
 		case "message":
-			// Skip tool results - context is in assistant's tool call
+			// File outcomes use the structured receipt separately. Keep raw output out of this prompt.
 			if (entry.message.role === "toolResult") return undefined;
 			return edit ? projectContextEntry(entry, edit)[0] : entry.message;
 
@@ -205,26 +203,8 @@ function getMessageFromEntry(entry: SessionEntry, edit?: ContextEditEntry): Agen
  */
 export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: number = 0): BranchPreparation {
 	const messages: AgentMessage[] = [];
-	const fileOps = createFileOps();
 	let totalTokens = 0;
-
-	// First pass: collect file ops from ALL entries (even if they don't fit in token budget)
-	// This ensures we capture cumulative file tracking from nested branch summaries
-	// Only extract from pi-generated summaries (fromHook !== true), not extension-generated ones
-	for (const entry of entries) {
-		if (entry.type === "branch_summary" && !entry.fromHook && entry.details) {
-			const details = entry.details as BranchSummaryDetails;
-			if (Array.isArray(details.readFiles)) {
-				for (const f of details.readFiles.slice(-MAX_READ_FILES)) fileOps.read.add(f);
-			}
-			if (Array.isArray(details.modifiedFiles)) {
-				// Modified files go into both edited and written for proper deduplication
-				for (const f of details.modifiedFiles) {
-					fileOps.edited.add(f);
-				}
-			}
-		}
-	}
+	let start = 0;
 
 	// Context edits hide or replace earlier entries in model context; honor the latest edit per target.
 	const edits = new Map<string, ContextEditEntry>();
@@ -232,7 +212,7 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 		if (entry.type === "context_edit") edits.set(entry.targetId, entry);
 	}
 
-	// Second pass: walk from newest to oldest, adding messages until token budget
+	// Walk from newest to oldest, adding messages until the token budget.
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
 		// The abandoned suffix need not contain the checkpoint's original sources.
@@ -250,9 +230,6 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 		const message = getMessageFromEntry(entry, edits.get(entry.id));
 		if (!message) continue;
 
-		// Extract file ops from assistant messages (tool calls)
-		extractFileOpsFromMessage(message, fileOps);
-
 		const tokens = estimateTokens(message);
 
 		// Check budget before adding
@@ -264,7 +241,8 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 					totalTokens += tokens;
 				}
 			}
-			// Stop - we've hit the budget
+			// Keep only the selected suffix for new evidence, including its receipts.
+			start = i + 1;
 			break;
 		}
 
@@ -272,7 +250,7 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 		totalTokens += tokens;
 	}
 
-	return { messages, fileOps, totalTokens };
+	return { messages, fileOps: branchFileOps(entries, start), totalTokens };
 }
 
 // ============================================================================
@@ -395,20 +373,15 @@ export async function generateBranchSummary(
 		return { error: "Branch summarization attempted to call a tool" };
 	}
 
-	// The destination cannot rely on addresses from the branch being left.
-	let summary = resolveHandoff(contentText(response.content)).summary;
-
-	// Prepend preamble to provide context about the branch summary
-	summary = BRANCH_SUMMARY_PREAMBLE + summary;
-
-	// Compute file lists and append to summary
-	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
-	summary += formatFileOperations(readFiles, modifiedFiles);
-
+	// Source IDs and machine-generated file sections cannot be supplied by the model.
+	const prose = resolveHandoff(filterResponseCitations(contentText(response.content), undefined, messages)).summary;
+	const { details, fileSuffix } = buildFileEvidence(fileOps);
+	const modifiedFiles = confirmedBranchFiles(fileOps, details.modifiedFiles);
 	return {
-		summary: summary || "No summary generated",
+		summary: BRANCH_SUMMARY_PREAMBLE + prose + fileSuffix,
 		usage: response.usage,
-		readFiles,
+		readFiles: details.readFiles,
 		modifiedFiles,
+		...(modifiedFiles.length ? { fileEvidenceVersion: 1 } : {}),
 	};
 }

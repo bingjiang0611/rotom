@@ -189,20 +189,54 @@ export function collectCompactionFileOps(
 		});
 	}
 
-	for (const { path, result = "unknown" } of attempts) {
-		const prior = outcomes.get(path);
-		const earlierWrite = prior !== undefined && applied(prior);
-		outcomes.delete(path);
-		outcomes.set(
-			path,
-			earlierWrite && result === "failed"
-				? "failed-after-success"
-				: earlierWrite && result === "unknown"
-					? "unknown-after-success"
-					: result,
-		);
-	}
+	for (const { path, result = "unknown" } of attempts) recordOutcome(outcomes, path, result);
 	return fileOps;
+}
+
+function recordOutcome(outcomes: Map<string, FileOutcome>, path: string, result: FileOutcome): void {
+	const prior = outcomes.get(path);
+	const earlierWrite = prior !== undefined && applied(prior);
+	outcomes.delete(path);
+	outcomes.set(
+		path,
+		earlierWrite && result === "failed"
+			? "failed-after-success"
+			: earlierWrite && result === "unknown"
+				? "unknown-after-success"
+				: result,
+	);
+}
+
+/** Read receipts locally, even though branch summary prompts omit raw tool outputs. */
+export function branchFileOps(entries: readonly SessionEntry[], start: number): FileOperations {
+	const projected = entries
+		.slice(start)
+		.flatMap((sourceEntry) =>
+			sourceEntry.type === "message" ? [{ sourceEntry, messages: [sourceEntry.message] }] : [],
+		);
+	const files = checkpointFileOps(entries, projected);
+	const reads = new Set<string>();
+	const outcomes = new Map<string, FileOutcome>();
+	for (const entry of entries) {
+		if (entry.type !== "branch_summary" || entry.fromHook || !entry.details) continue;
+		const prior = entry.details as Partial<FileLists> & { fileEvidenceVersion?: unknown };
+		if (hasPaths(prior.readFiles)) {
+			for (const path of prior.readFiles.slice(-MAX_READ_FILES)) if (!files.read.has(path)) reads.add(path);
+		}
+		if (hasPaths(prior.modifiedFiles)) {
+			for (const path of prior.modifiedFiles) {
+				files.edited.add(path);
+				// Legacy branch summaries listed attempts. Only the new confirmed-only contract vouches for a write.
+				recordOutcome(outcomes, path, prior.fileEvidenceVersion === 1 ? "success" : "unknown");
+			}
+		}
+	}
+	for (const [path, result] of files.writeOutcomes ?? []) recordOutcome(outcomes, path, result);
+	return { ...files, read: new Set([...reads, ...files.read]), writeOutcomes: outcomes };
+}
+
+export function confirmedBranchFiles(fileOps: FileOperations, candidates: string[]): string[] {
+	return candidates.filter((path) => applied(fileOps.writeOutcomes?.get(path) ?? "unknown"));
 }
 
 function render(

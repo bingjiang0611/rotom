@@ -13,6 +13,10 @@ export interface CompactionProjectionEvent {
 	getCustomEntries(customType: string): readonly { type: "custom"; customType: string; data: unknown }[];
 	messages: readonly PreviewMessage[];
 	canCallTool: (name: string) => boolean;
+	/** Ignore the prior measured size for this preview if an old short view can no longer be served. */
+	invalidateUsage?: () => void;
+	/** Speculative admission must never wait on the filesystem. */
+	memoryOnly?: boolean;
 }
 
 export interface OffloadReceipt {
@@ -79,7 +83,9 @@ function forPreview(m: AgentMessage): PreviewMessage {
 export function projectForCompaction(
 	projection: SessionProjection & { receiptInvalid?: boolean },
 	extensions: readonly Extension[],
-	snapshot: Pick<CompactionProjectionEvent, "sessionId" | "canCallTool"> & { branchEntries: readonly SessionEntry[] },
+	snapshot: Pick<CompactionProjectionEvent, "sessionId" | "canCallTool" | "memoryOnly"> & {
+		branchEntries: readonly SessionEntry[];
+	},
 ): SessionProjection & { receiptInvalid?: boolean } {
 	let messages = projection.messages;
 	let expanded = false;
@@ -105,7 +111,11 @@ export function projectForCompaction(
 				const event: CompactionProjectionEvent = {
 					type: "session_compaction_projection",
 					sessionId: snapshot.sessionId,
+					memoryOnly: snapshot.memoryOnly,
 					canCallTool,
+					invalidateUsage: () => {
+						expanded = true;
+					},
 					messages: originalParts.slice(),
 					branchEntries: snapshot.branchEntries.flatMap((e) =>
 						e.type === "message" && e.message.role === "toolResult"
@@ -128,7 +138,7 @@ export function projectForCompaction(
 				const next: unknown = handler(event);
 				if (next === event.messages) continue;
 				if (next instanceof Promise) void next.catch(() => {});
-				if (!Array.isArray(next) || next.length !== messages.length) return projection;
+				if (!Array.isArray(next) || next.length !== messages.length) return { ...projection, receiptInvalid: true };
 				messages = messages.map((original, i) => {
 					const shown = next[i] as PreviewMessage;
 					if (originalParts[i] === shown) return original;
@@ -147,7 +157,7 @@ export function projectForCompaction(
 					return { ...original, content: shown.content.map((p) => ({ ...p })) };
 				});
 			} catch {
-				return projection;
+				return { ...projection, receiptInvalid: true };
 			}
 		}
 	}

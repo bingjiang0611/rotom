@@ -184,18 +184,27 @@ export function resolveHandoff(
 	};
 	// Allocate space to user evidence before processing a potentially long list of citations.
 	const mentioned = new Set([...clean.matchAll(CODE)].map((match) => `[[S${match[2]}]]`));
-	const users = sources.filter((s) => s.message.role === "user");
-	const quoted = new Map<string, string>();
+	// Repeating a restriction after giving permission changes its effective position.
+	// Deduplicate by the last occurrence before allocating the excerpt budget.
 	const seen = new Set<string>();
+	const newestFirst = sources
+		.filter((s) => s.message.role === "user")
+		.reverse()
+		.filter((s) => {
+			const text = quote(s.message);
+			if (!text) return true;
+			if (seen.has(text)) return false;
+			seen.add(text);
+			return true;
+		});
+	const quoted = new Map<string, string>();
 	let available = EXCERPT_LIMIT - USER_HEADER.length;
-	const latest = users.at(-1);
-	const first = users.at(0);
-	const newestFirst = users.slice().reverse();
+	const latest = newestFirst.at(0);
+	const first = newestFirst.at(-1);
 	const priority = [latest, first, ...newestFirst.filter((s) => mentioned.has(s.code)), ...newestFirst];
 	for (const s of new Set(priority)) {
 		if (!s) continue;
 		const text = quote(s.message);
-		if (text && seen.has(text)) continue;
 		const line = `\n- ${canRecall ? `@${s.id} ` : ""}${text}`;
 		if (!text || line.length > available || (selected.size >= MAX_SOURCES && !selected.has(s.id))) {
 			omitted.set(s.code, "User text exceeds excerpt budget. Verify exact wording before acting.");
@@ -203,10 +212,15 @@ export function resolveHandoff(
 		}
 		cite(s, "quote");
 		quoted.set(s.id, line);
-		seen.add(text);
 		available -= line.length;
 	}
-	const quotes = quoted.size ? USER_HEADER + users.map((s) => quoted.get(s.id) ?? "").join("") : undefined;
+	const quotes = quoted.size
+		? USER_HEADER +
+			newestFirst
+				.reverse()
+				.map((s) => quoted.get(s.id) ?? "")
+				.join("")
+		: undefined;
 
 	const body = clean.replace(CODE, (token, kind, n, start: number) => {
 		const s = byCode.get(`[[S${n}]]`);

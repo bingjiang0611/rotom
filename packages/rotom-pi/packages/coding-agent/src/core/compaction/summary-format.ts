@@ -135,6 +135,7 @@ function excerpt(sections: Section[], titles: string[], maxLines: number, maxCha
 
 /** File receipts, never the model's proposed file list, are authoritative. */
 function anchorLines(sections: Section[], modifiedFiles: readonly string[]) {
+	sections = sections.slice(sections.findLastIndex((s) => s.title === SPLIT) + 1);
 	const lines = new Set<string>();
 	const fields = new Set<string>();
 	const constraints = excerpt(
@@ -256,7 +257,16 @@ interface CheckpointParts {
 /** Reserve critical work first. Attach optional whole blocks only if they fit, keeping the file suffix last. */
 export function finalizeCompactionSummary(parts: CheckpointParts): string {
 	const sections = parseSections(parts.summary);
-	const body = sections.filter((s) => s.title !== ANCHORS);
+	const split = sections.findLastIndex((s) => s.title === SPLIT);
+	const body = sections.flatMap((s, i) => {
+		if (s.title !== ANCHORS) return [s];
+		if (i >= split) return [];
+		const { reported } = anchorLines([s], []);
+		// Keep the earlier record beside its history, before any later corrections.
+		return reported.length
+			? [{ ...s, text: `## Historical constraints before this turn\n${reported.join("\n")}\n\n` }]
+			: [];
+	});
 	const { reported, full } = anchorLines(sections, parts.modifiedFiles);
 	const bodyChars = body.reduce((n, s) => n + s.text.length, 0);
 	const important = body.reduce((n, s) => n + (keepSection(s) ? s.text.length : 0), 0);

@@ -111,6 +111,27 @@ describe("recoverable checkpoints", () => {
 		}
 	});
 
+	it.each([
+		["只读，别发送。", "可以发送。"],
+		["可以发送。", "只读，别发送。"],
+	])("keeps the latest occurrence of %s after a contradictory instruction", async (latest, overridden) => {
+		const s = SessionManager.inMemory();
+		const first = user(s, latest);
+		const middle = user(s, overridden);
+		const last = user(s, latest);
+		user(s, "进度？");
+		user(s, "下一批。");
+		for (let i = 0; i < 2; i++) {
+			const { summary } = await checkpoint(s, "## Goal\nCheck [[S1]].");
+			const quotes = summary.slice(summary.indexOf("## Historical User Excerpts"));
+			expect(quotes).not.toContain(`@${first} "${latest}"`);
+			expect(quotes).toContain(`@${middle} "${overridden}"`);
+			expect(quotes).toContain(`@${last} "${latest}"`);
+			expect(quotes.indexOf(overridden)).toBeLessThan(quotes.indexOf(latest));
+			user(s, "继续查询。");
+		}
+	});
+
 	it("excludes hidden earlier sources on the next compaction", async () => {
 		const s = SessionManager.inMemory();
 		const old = user(s, "Old request ABC.");

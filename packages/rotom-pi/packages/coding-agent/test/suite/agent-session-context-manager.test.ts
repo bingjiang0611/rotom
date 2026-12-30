@@ -167,7 +167,77 @@ it("reconsiders a provider receipt after the tool needed for its short view is d
 	expect(h.session.getContextUsage()?.tokens).toBeGreaterThan(49000);
 });
 
-it("does not rerender large historical tools to display an unchanged measured count", async () => {
+it("rechecks capacity before sending a recovered branch whose short views are no longer available", async () => {
+	let unavailable = false;
+	const h = await createHarness({
+		models,
+		settings,
+		extensionFactories: [
+			(pi) => {
+				pi.on("session_compaction_projection", (view) => {
+					if (unavailable) view.invalidateUsage?.();
+					return view.messages;
+				});
+			},
+		],
+	});
+	onTestFinished(h.cleanup);
+	const s = h.sessionManager;
+	const model = h.session.model!;
+	s.appendMessage({ role: "user", content: "inspect", timestamp: 1 });
+	s.appendMessage(fauxAssistantMessage(fauxToolCall("read", {}, { id: "log" })));
+	s.appendMessage({
+		role: "toolResult",
+		toolCallId: "log",
+		toolName: "read",
+		isError: false,
+		content: [{ type: "text", text: "z".repeat(200000) }],
+		timestamp: 2,
+	});
+	const answer = fauxAssistantMessage("ack");
+	s.appendMessage({
+		...answer,
+		provider: model.provider,
+		model: model.id,
+		usage: { ...answer.usage, totalTokens: 100 },
+	});
+	expect(h.session.getContextUsage()?.tokens).toBe(100);
+	unavailable = true;
+	expect(h.session.getContextUsage()?.tokens).toBeGreaterThan(49000);
+	h.setResponses([
+		fauxAssistantMessage("## Goal\ninspect"),
+		fauxAssistantMessage("ack"),
+		fauxAssistantMessage("done"),
+	]);
+	await h.session.prompt("proceed");
+	expect(h.eventsOfType("compaction_end").map((e) => e.outcome)).toEqual(["compacted"]);
+	expect(h.session.messages.some((m) => m.role === "toolResult")).toBe(false);
+});
+
+it("uses an in-memory preview for speculative admission, then checks storage at commit", async () => {
+	const storage: boolean[] = [];
+	const h = await createHarness({
+		models,
+		settings,
+		extensionFactories: [
+			(pi) =>
+				pi.on("session_compaction_projection", (view) => {
+					storage.push(!view.memoryOnly);
+					return view.messages;
+				}),
+		],
+	});
+	onTestFinished(h.cleanup);
+	h.setResponses(["old", "current", "cached summary", "next"].map((text) => fauxAssistantMessage(text)));
+	await h.session.prompt("a".repeat(116000));
+	await h.session.prompt("b".repeat(22000));
+	expect(storage).toEqual([false]);
+	await h.session.prompt("d".repeat(26000));
+	expect(h.eventsOfType("compaction_end")).toHaveLength(1);
+	expect(storage.slice(1)).toContain(true);
+});
+
+it("does not rerender a tool-free history to display an unchanged measured count", async () => {
 	let projections = 0;
 	const h = await createHarness({
 		models,

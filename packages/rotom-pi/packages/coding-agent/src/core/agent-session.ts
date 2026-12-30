@@ -3205,29 +3205,25 @@ export class AgentSession {
 		);
 	}
 
-	// Avoid hashing archived logs on each footer refresh. A receipt already accounts for
-	// past results, unless a tool used for recovery was subsequently removed.
 	private _estimateRequest(projection: SessionProjection, branch: SessionEntry[], model: Model<any>) {
-		const estimate = estimateProjectedContextTokens(projection, branch, model);
-		const last = estimate.lastUsageIndex;
-		if (last !== null && !projection.messages.slice(last + 1).some((m) => m.role === "toolResult")) {
-			const active = new Set(this.getActiveToolNames());
-			if (getCurrentTools(projection.messages.slice(0, last)).every((t) => active.has(t.name))) return estimate;
-		}
-		const view = this._compactionView(projection, branch);
-		return view === projection ? estimate : estimateProjectedContextTokens(view, branch, model);
+		// A previously measured result can expand on a fork or when an archive disappears.
+		const view = projection.messages.some((m) => m.role === "toolResult" && !m.isError)
+			? this._compactionView(projection, branch)
+			: projection;
+		return estimateProjectedContextTokens(view, branch, model);
 	}
 
-	private _compactionView(projection: SessionProjection, branch: SessionEntry[]): SessionProjection {
+	private _compactionView(projection: SessionProjection, branch: SessionEntry[], memoryOnly = false): SessionProjection {
 		const active = new Set(this.getActiveToolNames());
 		return projectForCompaction(projection, this._resourceLoader.getExtensions().extensions, {
 			sessionId: this.sessionManager.getSessionId(),
 			branchEntries: branch,
+			memoryOnly,
 			canCallTool: (name) => active.has(name),
 		});
 	}
 
-	private _precomputeContext(model: Model<any>) {
+	private _precomputeContext(model: Model<any>, memoryOnly = false) {
 		return {
 			manager: this.sessionManager,
 			model,
@@ -3236,7 +3232,8 @@ export class AgentSession {
 			stream: this.agent.streamFunction,
 			extensions: this._resourceLoader.getExtensions().extensions,
 			canRecall: this._canRecallHistory(),
-			project: (projection: SessionProjection, branch: SessionEntry[]) => this._compactionView(projection, branch),
+			project: (projection: SessionProjection, branch: SessionEntry[]) =>
+				this._compactionView(projection, branch, memoryOnly),
 		};
 	}
 
@@ -3254,7 +3251,7 @@ export class AgentSession {
 			return;
 		try {
 			this._precomputed.start(
-				this._precomputeContext(model),
+				this._precomputeContext(model, true),
 				calculateContextTokens(message.usage),
 				(plan, signal, stream) => this._runDefaultCompaction(plan, model, undefined, signal, "threshold", stream),
 				(usage) => {
@@ -4828,6 +4825,7 @@ export class AgentSession {
 				summaryDetails = {
 					readFiles: result.readFiles || [],
 					modifiedFiles: result.modifiedFiles || [],
+					...(result.fileEvidenceVersion === 1 ? { fileEvidenceVersion: 1 } : {}),
 				};
 			} else if (extensionSummary) {
 				summaryText = extensionSummary.summary;
