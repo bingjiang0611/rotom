@@ -1,7 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, type Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage, SystemMessage, Usage } from "@earendil-works/pi-ai/compat";
 import type { SessionEntry, SessionProjection } from "../session-manager.ts";
+import { isHistoryCurrent } from "./history-boundary.ts";
 
 export interface CompactionSettings {
 	enabled: boolean;
@@ -95,6 +96,10 @@ export function estimateContextTokens(messages: AgentMessage[]): ContextUsageEst
 		};
 	}
 
+	return estimateFromUsage(messages, usageInfo);
+}
+
+function estimateFromUsage(messages: AgentMessage[], usageInfo: { index: number; usage: Usage }): ContextUsageEstimate {
 	const usageTokens = calculateContextTokens(usageInfo.usage);
 	let trailingTokens = 0;
 	for (let i = usageInfo.index + 1; i < messages.length; i++) {
@@ -109,34 +114,28 @@ export function estimateContextTokens(messages: AgentMessage[]): ContextUsageEst
 	};
 }
 
-/** Estimate projected context without trusting usage captured before a later edit or compaction. */
+/** Trust a receipt only when the physical model and its measured history are still current. */
 export function estimateProjectedContextTokens(
-	projection: SessionProjection,
-	branchEntries: SessionEntry[],
+	projection: SessionProjection & { receiptInvalid?: boolean },
+	branchEntries: readonly SessionEntry[],
+	model?: Pick<Model<string>, "provider" | "id">,
 ): ContextUsageEstimate {
-	const estimate = estimateContextTokens(projection.messages);
-	if (estimate.lastUsageIndex !== null) {
-		let projectedMessageIndex = 0;
-		let usageEntryId: string | undefined;
-		for (const entry of projection.entries) {
-			const nextMessageIndex = projectedMessageIndex + entry.messages.length;
-			if (estimate.lastUsageIndex < nextMessageIndex) {
-				usageEntryId = entry.sourceEntry.id;
+	const usage = projection.receiptInvalid ? undefined : getLastAssistantUsageInfo(projection.messages);
+	if (usage) {
+		// Walk from the tail: most receipts are recent. Projection entries may
+		// contribute zero or multiple messages, so offsets aren't branch indices.
+		let start = projection.messages.length;
+		for (let i = projection.entries.length - 1; i >= 0; i--) {
+			const { sourceEntry, messages } = projection.entries[i];
+			start -= messages.length;
+			if (usage.index < start) continue;
+			const source = projection.messages[usage.index];
+			if (model && (source.role !== "assistant" || source.provider !== model.provider || source.model !== model.id))
 				break;
-			}
-			projectedMessageIndex = nextMessageIndex;
+			const anchor = branchEntries.findLastIndex((entry) => entry.id === sourceEntry.id);
+			if (isHistoryCurrent(branchEntries, anchor)) return estimateFromUsage(projection.messages, usage);
+			break;
 		}
-
-		const usageEntryIndex = usageEntryId ? branchEntries.findIndex((entry) => entry.id === usageEntryId) : -1;
-		let latestInvalidatingEntryIndex = -1;
-		for (let i = branchEntries.length - 1; i >= 0; i--) {
-			const entry = branchEntries[i];
-			if (entry.type === "context_edit" || entry.type === "compaction") {
-				latestInvalidatingEntryIndex = i;
-				break;
-			}
-		}
-		if (usageEntryIndex > latestInvalidatingEntryIndex) return estimate;
 	}
 
 	const currentSystem = getCurrentSystemMessage(projection.messages);

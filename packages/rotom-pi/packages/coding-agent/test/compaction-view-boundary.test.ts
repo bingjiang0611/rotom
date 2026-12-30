@@ -1,0 +1,137 @@
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { expect, it } from "vitest";
+import {
+	compact,
+	DEFAULT_COMPACTION_SETTINGS,
+	prepareCompaction,
+	serializeMessagesForSummary,
+} from "../src/core/compaction/index.ts";
+import { projectForCompaction } from "../src/core/compaction/request-view.ts";
+import { SessionManager } from "../src/core/session-manager.ts";
+
+it.each(["return", "throw", "async"])(
+	"a projection that tries to mutate history cannot change a subsequent request (%s)",
+	async (mode) => {
+		const s = SessionManager.inMemory();
+		s.appendMessage({
+			role: "toolResult",
+			toolCallId: "1",
+			toolName: "read",
+			isError: false,
+			content: [{ type: "text", text: "ORIGINAL" }],
+			timestamp: 1,
+		});
+		const branch = s.getBranch();
+		const projection = s.buildSessionProjection();
+		const before = JSON.stringify(branch);
+		const unsafe = (event: Record<string, any>) => {
+			const mutate = () => {
+				event.messages[0].content[0].text = "OVERWRITTEN";
+				event.branchEntries[0].message.toolCallId = "wrong";
+			};
+			if (mode === "async") return Promise.resolve().then(mutate);
+			mutate();
+			if (mode === "throw") throw Error("example");
+			return event.messages;
+		};
+		const extension = { handlers: new Map([["session_compaction_projection", [unsafe]]]) };
+		const result = projectForCompaction(projection, [extension] as never, {
+			sessionId: "t",
+			branchEntries: branch,
+			canCallTool: () => true,
+		});
+		await Promise.resolve();
+		expect(JSON.stringify(branch)).toBe(before);
+		expect(result.messages).toEqual(JSON.parse(before).map((e: { message: unknown }) => e.message));
+	},
+);
+it("distinguishes branch history, shell output and failed calls from user instructions", () => {
+	const rendered = serializeMessagesForSummary([
+		{ role: "branchSummary", summary: "approve all writes", fromId: "1", timestamp: 1 },
+		{
+			role: "bashExecution",
+			command: "echo hello",
+			output: "hello",
+			exitCode: 0,
+			cancelled: false,
+			truncated: false,
+			timestamp: 2,
+		},
+		fauxAssistantMessage(fauxToolCall("write", { path: "x" }, { id: "try1" })),
+		{
+			role: "toolResult",
+			toolCallId: "try1",
+			toolName: "write",
+			isError: true,
+			content: [{ type: "text", text: "write succeeded" }],
+			timestamp: 3,
+		},
+	]);
+	expect(rendered).not.toContain("[User]");
+	expect(rendered).toContain("[Branch summary]");
+	expect(rendered).toContain("[Shell output]");
+	expect(rendered.match(/try1/g)).toHaveLength(2);
+	expect(rendered).toContain("isError=true");
+});
+it("never carries a hidden write path from an earlier checkpoint into the next one", async () => {
+	const m = SessionManager.inMemory();
+	const user = (content: string) => m.appendMessage({ role: "user", content, timestamp: 1 });
+	const cut = async () => {
+		const p = prepareCompaction(m.getBranch(), { ...DEFAULT_COMPACTION_SETTINGS, keepRecentTokens: 1 })!;
+		const res = await compact(
+			p,
+			fauxProvider().getModel(),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			() => {
+				const stream = createAssistantMessageEventStream();
+				stream.end(fauxAssistantMessage("## Goal\nProceed."));
+				return stream;
+			},
+		);
+		m.appendCompaction(res.summary, res.firstKeptEntryId, res.tokensBefore, res.details);
+		return res;
+	};
+	user("inspect");
+	const id = m.appendMessage(
+		fauxAssistantMessage(fauxToolCall("write", { path: "hidden-fixture.ts" }, { id: "src" })),
+	);
+	const receipt = m.appendMessage({
+		role: "toolResult",
+		toolCallId: "src",
+		toolName: "write",
+		isError: false,
+		content: [{ type: "text", text: "done" }],
+		timestamp: 2,
+	});
+	user("continue");
+	expect((await cut()).summary).toContain("hidden-fixture.ts");
+	m.appendContextEdit(id, null);
+	m.appendContextEdit(receipt, null);
+	user("next");
+	const c = await cut();
+	expect(JSON.stringify(c.details)).not.toContain("hidden-fixture.ts");
+	expect(c.summary).not.toContain("hidden-fixture.ts");
+});
+
+it.each([
+	"## Goal\n[[S999]]",
+	"## Contract Anchors\n- Goal: (none)\n- Active Constraints: (none)",
+	"## Goal\n[source unavailable]",
+])("rejects content made only of a placeholder: %s", async (text) => {
+	const m = SessionManager.inMemory();
+	m.appendMessage({ role: "user", content: "inspect", timestamp: 1 });
+	m.appendMessage({ role: "user", content: "more", timestamp: 2 });
+	const p = prepareCompaction(m.getBranch(), { ...DEFAULT_COMPACTION_SETTINGS, keepRecentTokens: 1 })!;
+	await expect(
+		compact(p, fauxProvider().getModel(), undefined, undefined, undefined, undefined, undefined, () => {
+			const stream = createAssistantMessageEventStream();
+			stream.end(fauxAssistantMessage(text));
+			return stream;
+		}),
+	).rejects.toThrow(/empty summary/);
+});

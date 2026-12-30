@@ -4,9 +4,10 @@ import { getCurrentSystemMessage, type Model, type Usage } from "@earendil-works
 import { raceWithAbortSignal } from "../../utils/abort.ts";
 import type { Extension } from "../extensions/types.ts";
 import { createCompactionSummaryMessage } from "../messages.ts";
-import type { SessionEntry, SessionManager } from "../session-manager.ts";
+import type { SessionEntry, SessionManager, SessionProjection } from "../session-manager.ts";
 import { type CompactionPreparation, type CompactionResult, prepareCompaction } from "./compaction.ts";
 import { type CompactionSettings, estimateTokens } from "./context-estimation.ts";
+import { isHistoryCurrent } from "./history-boundary.ts";
 
 const background = new AsyncLocalStorage<boolean>();
 
@@ -20,6 +21,7 @@ type Disposition =
 	| "thinking"
 	| "branch"
 	| "overflow"
+	| "offload"
 	| "extension"
 	| "cancelled"
 	| "disabled"
@@ -85,6 +87,8 @@ interface Context {
 	thinking: string;
 	stream: StreamFn;
 	extensions: Extension[];
+	canRecall?: boolean;
+	project?: (projection: SessionProjection, branch: SessionEntry[]) => SessionProjection;
 }
 
 interface Origin {
@@ -123,24 +127,20 @@ export function isCurrentCompaction(origin: Origin, current: Context): boolean {
 		current.model !== context.model ||
 		current.stream !== context.stream ||
 		current.thinking !== context.thinking ||
-		!current.settings.enabled ||
+		current.canRecall !== context.canRecall ||
+		current.settings.enabled !== context.settings.enabled ||
 		current.settings.reserveTokens !== context.settings.reserveTokens ||
 		current.settings.keepRecentTokens !== context.settings.keepRecentTokens ||
 		branch[length - 1]?.id !== anchor
 	)
 		return false;
-	// Session entries are append-only. Edits can change a much older projected
-	// message even though the original anchor is still on this branch.
-	for (let i = length; i < branch.length; i++) {
-		const entry = branch[i];
-		if (entry.type === "context_edit" || entry.type === "compaction") return false;
-	}
-	return true;
+	return isHistoryCurrent(branch, length - 1);
 }
 
 /** Estimate the actual retained tail, including everything appended during the request. */
-function fits(result: CompactionResult, { manager, settings, model }: Context): boolean {
-	const projection = manager.buildSessionProjection();
+export function checkpointFits(result: CompactionResult, { manager, settings, model, project }: Context): boolean {
+	const raw = manager.buildSessionProjection();
+	const projection = project ? project(raw, manager.getBranch()) : raw;
 	const cut = projection.entries.findIndex((entry) => entry.sourceEntry.id === result.firstKeptEntryId);
 	if (cut < 0) return false;
 	const system = getCurrentSystemMessage(projection.messages);
@@ -176,7 +176,11 @@ export class PrecomputedCompaction {
 		if (this.candidate || !context.settings.enabled || (usageTokens > 0 && !inBand(usageTokens, context))) return;
 		const { manager, settings, stream } = context;
 		const branch = manager.getBranch();
-		const plan = prepareCompaction(branch, settings);
+		const plan = prepareCompaction(branch, settings, {
+			model: context.model,
+			canRecall: context.canRecall,
+			project: (raw) => context.project?.(raw, branch) ?? raw,
+		});
 		const observers: Observer[] = [];
 		if (!plan || !inBand(plan.tokensBefore, context) || !admitted(context.extensions, branch, observers)) return;
 
@@ -240,8 +244,8 @@ export class PrecomputedCompaction {
 		if (!pending || !isCurrentCompaction(pending, current)) return undefined;
 		pending.report({ phase: "take" });
 		const result = await pending.result;
-		if (!result || pending.controller.signal.aborted) return undefined;
-		if (!fits(result, current)) {
+		if (!result || pending.controller.signal.aborted || !isCurrentCompaction(pending, current)) return undefined;
+		if (!checkpointFits(result, current)) {
 			pending.report({ phase: "end", reason: "oversized" });
 			return undefined;
 		}

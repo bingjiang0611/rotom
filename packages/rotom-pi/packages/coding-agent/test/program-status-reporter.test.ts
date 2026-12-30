@@ -39,6 +39,7 @@ const compactionEnd = (
 	options: { aborted?: boolean; errorMessage?: string } = {},
 ): AgentSessionEvent => ({
 	type: "compaction_end",
+	outcome: options.aborted ? "cancelled" : options.errorMessage ? "failed" : "compacted",
 	reason,
 	result: undefined,
 	aborted: options.aborted ?? false,

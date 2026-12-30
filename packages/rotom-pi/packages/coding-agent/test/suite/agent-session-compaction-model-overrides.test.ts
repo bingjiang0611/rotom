@@ -4,16 +4,16 @@ import type { SessionBeforeCompactEvent, SessionCompactEvent } from "../../src/c
 import { SettingsManager } from "../../src/core/settings-manager.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
-function seedHistory(harness: Harness, totalTokens = 650): string {
+function seedHistory(harness: Harness, totalTokens = 650, messageSize = 400): string {
 	const model = harness.session.model!;
 	let recentUserId = "";
 	for (const label of ["old", "recent"]) {
 		recentUserId = harness.sessionManager.appendMessage({
 			role: "user",
-			content: [{ type: "text", text: label.padEnd(400, "x") }],
+			content: [{ type: "text", text: label.padEnd(messageSize, "x") }],
 			timestamp: Date.now() - 2000,
 		});
-		const assistant = fauxAssistantMessage(label.padEnd(400, "y"), { timestamp: Date.now() - 1000 });
+		const assistant = fauxAssistantMessage(label.padEnd(messageSize, "y"), { timestamp: Date.now() - 1000 });
 		harness.sessionManager.appendMessage({
 			...assistant,
 			api: model.api,
@@ -176,15 +176,55 @@ describe("AgentSession compaction model overrides", () => {
 		harness.setResponses([fauxAssistantMessage("small response"), fauxAssistantMessage("big response")]);
 		await harness.session.prompt("continue on small");
 		expect(harness.eventsOfType("compaction_start")).toHaveLength(0);
-		// Retain usage from the small model: the next check must use the active big model's policy.
-		seedHistory(harness, 2500);
+		// The new model re-estimates the retained text. Only its override puts the
+		// projection over the threshold, even though the previous receipt was small.
+		seedHistory(harness, 650, 2000);
 		await harness.session.setModel(harness.getModel("big")!);
+		expect(harness.session.getContextUsage()?.tokens).toBeGreaterThan(2000);
+		expect(harness.session.getContextUsage()?.tokens).toBeLessThan(3990);
 		await harness.session.prompt("continue on big");
 		expect(harness.eventsOfType("compaction_end")).toHaveLength(1);
 		expect(harness.eventsOfType("compaction_end")[0]?.result?.summary).toBe("big model summary");
 		expect(harness.settingsManager.getCompactionReserveTokens()).toBe(10);
 		await harness.session.setModel(harness.getModel("small")!);
 		expect(harness.settingsManager.getCompactionReserveTokens(harness.session.model)).toBe(10);
+	});
+
+	it("uses the physical model's reserve when the routed answer crosses its threshold", async () => {
+		const harness = await createHarness({
+			models: [{ id: "physical", contextWindow: 20_000, maxTokens: 4_000 }],
+			tools: [],
+			settings: {
+				compaction: {
+					reserveTokens: 2_000,
+					keepRecentTokens: 1,
+					modelOverrides: { "faux/physical": { reserveTokens: 12_000 } },
+				},
+			},
+			extensionFactories: [
+				(pi) => {
+					pi.registerVirtualModel({
+						provider: "router",
+						id: "auto",
+						name: "Auto",
+						route: (_request, ctx) => ({
+							model: ctx.modelRegistry.find("faux", "physical")!,
+							thinkingLevel: "off",
+						}),
+					});
+				},
+			],
+		});
+		harnesses.push(harness);
+		await harness.session.setModel(harness.session.modelRuntime.getModel("router", "auto")!);
+		// The 5.5k-token prompt fits. A 3k-token answer crosses only the route's 8k threshold.
+		harness.setResponses([fauxAssistantMessage("y".repeat(12_000)), fauxAssistantMessage("routed checkpoint")]);
+		await harness.session.prompt("x".repeat(22_000));
+		const events = harness.eventsOfType("compaction_end");
+		expect(events).toHaveLength(1);
+		expect(events[0].reason).toBe("threshold");
+		expect(events[0].result?.summary).toContain("routed checkpoint");
+		expect(harness.session.model?.id).toBe("auto");
 	});
 
 	it("captures model identity before awaiting summarization auth", async () => {

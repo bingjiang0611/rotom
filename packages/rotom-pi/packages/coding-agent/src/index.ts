@@ -51,6 +51,12 @@ export {
 	shouldCompact,
 } from "./core/compaction/index.ts";
 export type { CompactionPrecomputeEvent } from "./core/compaction/precompute.ts";
+export type {
+	CompactionProjectionEvent,
+	OffloadCommit,
+	OffloadReceipt,
+	SessionCompactDeferredEvent,
+} from "./core/compaction/request-view.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
 // Extension system
 export type {
@@ -400,8 +406,8 @@ export {
 	type WriteToolOptions,
 	withFileMutationQueue,
 } from "./core/tools/index.ts";
-export { formatReadLineRange } from "./core/tools/render-utils.ts";
 export { readCandidates, resolveToCwd } from "./core/tools/path-utils.ts";
+export { formatReadLineRange } from "./core/tools/render-utils.ts";
 export {
 	hasTrustRequiringProjectResources,
 	type ProjectTrustDecision,

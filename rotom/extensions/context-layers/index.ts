@@ -18,6 +18,7 @@ export default function contextLayers(pi: ExtensionAPI): void {
 	pi.registerTool({
 		executionMode: "sequential",
 		exposure: "model-only",
+		readsHistoryById: true,
 		name: RECALL_TOOL,
 		label: COPY.recallLabel,
 		description: COPY.recallDescription,
