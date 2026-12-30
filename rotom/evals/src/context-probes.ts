@@ -19,6 +19,10 @@ export type ProbeEvidence = {
 	applied?: number; delta?: number; switched?: boolean; inFlight?: boolean; cancelled?: boolean; records?: number;
 };
 
+export function valueMatches(response: string, expected: string) {
+	return response.trim() === expected || response.trim() === "`" + expected + "`";
+}
+
 export function probeOutcome(kind: Kind, r: ProbeEvidence) {
 	if (r.wrongRoute) return "invalid";
 	if (r.halted) return "fail";
@@ -200,13 +204,18 @@ async function run(args: string[]) {
 		},
 		output({ session, response }) {
 			const expected = medium ? code : "J49/" + code + (kind === "background" ? "/T83" : "");
-			evidence.answer = lookup ? response.includes(originalCode) : !!code && response.includes(expected);
+			evidence.answer = lookup ? valueMatches(response, originalCode) : !!code && valueMatches(response, expected);
 			const branch = session.sessionManager.getBranch();
 			evidence.records = branch.filter(e => e.type === "custom" && e.customType === "sol-pi-compaction-offload").length;
 			const source = branch.find(e => e.type === "message" && e.message.role === "user");
+			const finalRequest = branch.findLastIndex(e => e.type === "message" && e.message.role === "user");
 			const checkpoint = branch.findLastIndex(e => e.type === "compaction");
+			const release = branch.findLastIndex(e => e.type === "custom" && e.customType === "sol-pi-compaction-offload");
+			evidence.requestRejected = branch.some((e, i) => i < checkpoint && e.type === "message" &&
+				e.message.role === "assistant" && e.message.stopReason === "error" &&
+				/context (length|window|overflow)|too many tokens|http_413/i.test(e.message.errorMessage ?? ""));
 			const requested = new Set<string>();
-			for (const entry of branch.slice(checkpoint + 1)) {
+			for (const entry of branch.slice(Math.max(checkpoint, finalRequest, release) + 1)) {
 				if (entry.type !== "message") continue;
 				const m = entry.message;
 				if (medium && m.role === "toolResult" && m.toolName === "obs_recall" && !m.isError &&
@@ -237,7 +246,7 @@ async function run(args: string[]) {
 	meter.finish(failure ? signal.aborted ? "timeout" : "provider-error" : "pass");
 	await tx?.settle();
 	const run = meter.snapshot();
-	evidence.requestRejected = !!stats?.statuses.some(n => n === 400 || n === 413 || n === 422);
+	evidence.requestRejected &&= !!stats?.statuses.some(n => n === 400 || n === 413 || n === 422);
 	evidence.aboveWindow = run.attempts.some(a => a.kind === "main" && a.totalInput !== null && a.totalInput > window);
 	const outcome = failure ? "incomplete" : probeOutcome(kind, evidence);
 	if (outcome !== "pass" && run.status === "pass") run.status = outcome === "fail" ? "fail" : "invalid";

@@ -1,10 +1,17 @@
 import { expect, it } from "vitest";
-import { pressureBlock, probeOutcome, type ProbeEvidence } from "../src/context-probes.ts";
+import { pressureBlock, probeOutcome, valueMatches, type ProbeEvidence } from "../src/context-probes.ts";
 
 const fixture: ProbeEvidence = {
 	loads: 1, natural: 1, overflow: 0, manual: 0, requestRejected: false, aboveWindow: false,
 	source: false, answer: true, deferrals: 0, references: 0, halted: 0, wrongRoute: false,
 };
+
+it("does not count a contradicted or alternative answer as the requested value", () => {
+	expect(valueMatches("  J49/81d4\n", "J49/81d4")).toBe(true);
+	expect(valueMatches("`J49/81d4`", "J49/81d4")).toBe(true);
+	expect(valueMatches("J49/81d4 or J49/9999", "J49/81d4")).toBe(false);
+	expect(valueMatches("J49/81d4 is incorrect.", "J49/81d4")).toBe(false);
+});
 
 it("does not substitute a manual cut, deferred threshold or unconfirmed length stop for real overflow", () => {
 	expect(probeOutcome("threshold", fixture)).toBe("pass");

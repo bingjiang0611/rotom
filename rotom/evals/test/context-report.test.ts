@@ -79,6 +79,16 @@ describe("context evaluation report", () => {
 		const rows = ["A", "B", "C", "baseline", "final"].flatMap(arm => Array.from({ length: 5 }, (_, i) => row(arm, i + 1)));
 		expect(compareRoute(rows).fullPairs).toBe(false);
 		expect(analyze(rows).scenarios["mixed-pressure"].fullPairs).toBe(true);
+		expect(renderReport(analyze(rows))).toContain("开始时间未知");
+	});
+	it("keeps independent version and policy builds separate and requires one stable identity within each", () => {
+		const f = { ...row("final"), code: "f".repeat(40), resourceDigest: "a".repeat(64) };
+		const group = [row("baseline"), f, row("A"), row("B"), row("C")];
+		const r = compareRoute(group);
+		expect(Object.keys(r.builds).sort()).toEqual(["baseline", "final", "strategies"]);
+		expect(r.versions.count).toBe(1);
+		expect(r.first.count).toBe(1);
+		expect(() => compareRoute([...group, { ...row("final", 2), code: f.code, resourceDigest: "e".repeat(64) }])).toThrow();
 	});
 	it("reports unmatched results and avoids treating a positive-hit subset as the full population", () => {
 		const a = row("A"), b = row("B", 1, "fail"), c = row("C", 1, "timeout");

@@ -210,7 +210,7 @@ export function compareRoute(input: MatrixRow[], repeats = 5, expectedCases: num
 			!Number.isSafeInteger(stats.window) || stats.window <= 0 ||
 			(typeof r.run.wallMs !== "number" || !Number.isFinite(r.run.wallMs) || r.run.wallMs < 0))
 			throw new Error("Unverified scored task");
-		const build = arm === "baseline" ? "baseline" : "candidate";
+		const build = arm === "baseline" || arm === "final" ? arm : "strategies";
 		const identity = [r.code ?? "", r.fork, r.lock, r.resourceDigest ?? "", stats.window].join("/");
 		const previous = builds.get(build);
 		if (previous && previous !== identity) throw new Error("Mixed builds or windows");

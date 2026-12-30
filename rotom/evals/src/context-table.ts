@@ -67,20 +67,32 @@ function metricTable(groups: Record<Arm, Group>, attempts: Record<Arm, Group>) {
 	];
 }
 
-const textCounts = (g: Record<string, number>) => Object.entries(g).map(([k, v]) => k + " × " + v).join("，") || "无";
+function mainDeltas(groups: Record<Arm, Group>) {
+	const pairs: [Arm, Arm][] = [["A", "B"], ["A", "C"], ["baseline", "final"]];
+	return pairs.map(([a, b]) => {
+		const x = groups[a].metrics.main, y = groups[b].metrics.main;
+		return row(labels[b] + "−" + labels[a], renderChange(x.cacheHitRate, y.cacheHitRate, true),
+			renderChange(x.input, y.input), renderChange(x.cacheRead, y.cacheRead),
+			renderChange(x.totalInput, y.totalInput), renderChange(x.ttftMs.median, y.ttftMs.median),
+			x.cost && y.cost && x.cost.unit === y.cost.unit ? renderChange(x.cost.amount, y.cost.amount) + " " + x.cost.unit : null);
+	});
+}
+
+const textCounts = (g: Record<string, Value>) => Object.entries(g).map(([k, v]) => k + " × " + (v ?? "未知")).join("，") || "无";
 const groupRows = (groups: Record<Arm, Group>, fn: (label: string, group: Group) => string) =>
 	ARMS.map(a => fn(labels[a], groups[a]));
 
 export function renderReport(report: Report) {
 	const { route, paired, all: attempts, versions, first, batch, span, window, repeats } = report.total;
-	if (!route || !span.length) throw new Error("No matrix records");
+	if (!route) throw new Error("No matrix records");
 	const dates = span.map(t => new Date(t * 1000).toISOString().slice(0, 19).replace("T", " "));
+	const when = dates.length ? "从 " + dates[0] + " 到 " + dates[1] + " UTC" : "未知";
 	const delta = (label: string, p: typeof versions) => row(label, p.count, p.wins, p.losses,
 		showLatency(p.wallDeltaMs, 1000), p.bothPassed, p.faster, showLatency(p.sameSuccessMs, 1000));
 	const lines = [
 		"# " + route.provider + "/" + route.id + " · " + route.thinking,
 		"",
-		"管理窗口 " + window + "。任务开始时间从 " + dates[0] + " 到 " + dates[1] + " UTC。每组计划 " +
+		"管理窗口 " + (window ?? "未知") + "。任务开始时间" + when + "。每组计划 " +
 			(repeats * CM_CASE_IDS.length) + " 次。[共同设置、构建身份与判定规则](../cm-delivery-2026-12-30.md)。",
 		"",
 		"同场景、同重复号配对。A/B/C 同一构建，旧版与最终另跑。延迟为中位数 [最小–最大]，至少 20 个观测才列 P95。pp 表示百分点。† 后仅为有回执部分，缺失阻止计算全量和差值。",
@@ -109,6 +121,8 @@ export function renderReport(report: Report) {
 				showCount(a.totalInput, a.known.totalInput), showCount(a.output, a.known.output), priceText(a),
 				showLatency(a.ttftMs), showLatency(a.firstTextMs));
 		}),
+		title("主请求变化", "命中率", "普通输入", "缓存读取", "合计输入", "TTFT ms", "成本"),
+		...mainDeltas(paired),
 		title("组", "全链路 TTFT 覆盖", "首段推理/正文/工具", "正文数", "正文 ms", "主 TTFT 覆盖", "主首段推理/正文/工具", "主正文数"),
 		...groupRows(paired, (label, g) => {
 			const cols = (a: ReturnType<typeof all>) => [a.ttftMs.count + "/" + a.attempts, [a.firstDeltaCounts.thinking,
@@ -163,6 +177,12 @@ export function renderReport(report: Report) {
 				r.errors + "/" + r.images, r.recallChars, r.overThree, r.writes + "/" + r.effects,
 				r.repeatAttempts + "/" + r.duplicateEffects, textCounts(r.invalidActions));
 		}),
+		title("组", "读取/要求", "缺读/未完整/报错", "批次参数错误", "被拒工具调用分类"),
+		...groupRows(paired, (label, g) => {
+			const r = g.recovery;
+			return row(label, r.reads + "/" + r.requiredReads, [r.missedReads, r.incompleteReads, r.failedReads].join("/"),
+				r.wrongBatches, textCounts(g.denials));
+		}),
 		"",
 		"混合压力场景中，按推迟事件取前一次、后一次主请求及随后五次输入总量。只统计有回执的完整五次窗口。窗口可能重叠，只用于观察。变化位置按消息数组从 0 开始，独立检查工具和系统声明。",
 		title("组", "推迟", "可定位变化/最早位置", "声明变化", "前一轮输入", "后一轮输入", "完整窗口数", "后五轮合计"),
@@ -197,6 +217,12 @@ export function renderReport(report: Report) {
 				s && s.main + "/" + s.calls, s && s.checks + "/" + fmt(s.compactionMs), s?.recalls, textCounts(g.infra));
 		}),
 	);
+	const exceptions = CM_CASE_IDS.flatMap(id => ARMS.flatMap(arm => {
+		const g = report.scenarios[id].all[arm], m = g.metrics;
+		return m.attempted === m.valid && !m.all.errors && !g.restartedTasks ? [] :
+			[row(cases[id], labels[arm], m.attempted, m.valid, textCounts(g.infra), g.restartedTasks, m.all.errors, m.all.ttftMs.count)];
+	}));
+	if (exceptions.length) lines.push(title("异常场景", "组", "尝试", "有效", "未计分原因", "重开", "错误请求", "TTFT 覆盖数"), ...exceptions);
 	if (route.provider === "qoder") lines.push(
 		"", "Qoder 按会话去重。Cr 仅计 billable 有效回执，未确认的零价不能推断免费。下表覆盖全部任务尝试。",
 		title("组", "有效回执", "其中非计费", "未知条目", "缺记录", "已知 Cr 小计"),

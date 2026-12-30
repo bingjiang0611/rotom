@@ -5,7 +5,8 @@
 	"currency": "USD",
 	"commits": [
 		"8422e36aa649471ca0ba8e351a4294509ce5da63",
-		"6a9b5e1de5ca9535ea93916104aed0efdfb90069"
+		"6a9b5e1de5ca9535ea93916104aed0efdfb90069",
+		"5e3966e175c2214bd309ae9ce508022ae1208633"
 	],
 	"rates": {
 		"input": 8,
