@@ -85,8 +85,8 @@ The default product selects **`pi-background@0.4.8-rotom.2`**, maintained in `pa
 The default product selects **`sol-pi@0.1.1-rotom.11`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
 
 - Archive: `sol-pi-0.1.1-rotom.11.tgz`
-- SHA256: `2e7ad532fde8d16e0f5f66c7f729c7944e6d559cc5f64a43a42d766368193850`
-- SHA512 SRI: `sha512-eAszTe0M+RsYrjMl7s/Vn7Z2xSXKWICTss12/drETf860Oj/sTKi+Uwkbb+HWPKttDrLpscTJ6kyesd/3F1Dvg==`
+- SHA256: `fc17219c4f0b42e4e358a5019f140ca281ab6f1526da31e5a61c80f05a52646c`
+- SHA512 SRI: `sha512-Bj/IN4qym8LmExsSUQtdHvRp5R/nuFMjfLra21VWlxPVo10ESQ3FEgT/QCJY8+9rT79k68muB3rjBkBJ9R39+A==`
 - `.rotom.11`: unified Pack and Offload sizing, verified recall, and deferred threshold receipts. A remains the default.
 - `.rotom.10`: Action Fusion queues Pi 1.12 edit path candidates and checks the actual mutation target before `then_run`. Writes preserve leading `@` and Unicode spaces.
 - `.rotom.9`: accepts string/object `then_run`, adds Evidence-Preserving Reducer diagnostics and JSON extraction, and defaults `compactionOffload` to true.
