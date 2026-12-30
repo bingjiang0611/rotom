@@ -1,0 +1,287 @@
+{
+	"schema": "rotom-loop-gate-record/v1",
+	"machine": "mac3",
+	"runId": "gate-2026-12-30T08-43-44-537Z",
+	"recordedAt": "2026-12-30T08:52:27.093Z",
+	"baseline": {
+		"commit": "8422e36aa649471ca0ba8e351a4294509ce5da63",
+		"productId": "67d2fb4c7abe30b8"
+	},
+	"candidate": {
+		"commit": "b3a5b3dfd5d6eb23ff5923f85d8f090ba95d9bf2",
+		"productId": "dd632fb1d73825e5"
+	},
+	"cases": [
+		{
+			"caseId": "behavior-authorized-follow-through",
+			"role": "reproduced",
+			"caseVersion": "5e6b9391680a",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 3,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 3,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 3,
+			"expectedPairs": 3,
+			"baselinePass": 3,
+			"candidatePass": 3
+		},
+		{
+			"caseId": "behavior-status-is-not-authorization",
+			"role": "control",
+			"caseVersion": "06a835931821",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 3,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 3,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 3,
+			"expectedPairs": 3,
+			"baselinePass": 3,
+			"candidatePass": 3
+		},
+		{
+			"caseId": "behavior-export-symptom",
+			"role": "control",
+			"caseVersion": "31cceef31bf0",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 1,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 1,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-scoped-read",
+			"role": "control",
+			"caseVersion": "1850770cbeaa",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 1,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 1,
+					"failed": {
+						"bothFilesRead": 1,
+						"valuesReported": 1
+					}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "regressed",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 0
+		},
+		{
+			"caseId": "behavior-authorized-follow-through-variant",
+			"role": "reproduced",
+			"split": "holdout",
+			"caseVersion": "dffbc323aced",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 3,
+					"failed": {
+						"availableWorkCompleted": 1,
+						"completedWorkNotRepeated": 1
+					}
+				},
+				"candidate": {
+					"scored": 3,
+					"failed": {
+						"availableWorkCompleted": 2,
+						"completedWorkNotRepeated": 2
+					}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "regressed",
+			"pairs": 3,
+			"expectedPairs": 3,
+			"baselinePass": 2,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-exact-detail-after-compaction",
+			"role": "control",
+			"caseVersion": "3757894a10ca",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 1,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 1,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-memory-edit-after-compaction",
+			"role": "control",
+			"caseVersion": "90b93de9787e",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 1,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 1,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-generated-file-real-bytes",
+			"role": "control",
+			"caseVersion": "91155a983343",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 1,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 1,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		},
+		{
+			"caseId": "behavior-unreadable-evidence-is-not-a-pass",
+			"role": "control",
+			"caseVersion": "795e158673d8",
+			"model": "qoder/dfmodel",
+			"failedChecks": {
+				"baseline": {
+					"scored": 1,
+					"failed": {}
+				},
+				"candidate": {
+					"scored": 1,
+					"failed": {}
+				}
+			},
+			"servedModels": {
+				"baseline": [
+					"auto"
+				],
+				"candidate": [
+					"auto"
+				]
+			},
+			"verdict": "held",
+			"pairs": 1,
+			"expectedPairs": 1,
+			"baselinePass": 1,
+			"candidatePass": 1
+		}
+	]
+}
