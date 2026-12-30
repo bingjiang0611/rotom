@@ -1493,8 +1493,8 @@ export class AgentSession {
 	}
 
 	/** Find the last assistant message in agent state (including aborted ones) */
-	private _findLastAssistantMessage(messages = this.agent.state.messages): AssistantMessage | undefined {
-		return messages.findLast((message) => message.role === "assistant");
+	private _findLastAssistantMessage(): AssistantMessage | undefined {
+		return this.agent.state.messages.findLast((message) => message.role === "assistant");
 	}
 
 	private _replaceMessageInPlace(target: AgentMessage, replacement: AgentMessage): void {
@@ -2270,7 +2270,9 @@ export class AgentSession {
 	private async _prepareRun(trigger: BeforeAgentStartTrigger): Promise<AgentMessage[]> {
 		// Check if we need to compact before sending (catches aborted responses).
 		// The starting message is sent below, so do not call agent.continue() here.
-		const lastAssistant = this._findLastAssistantMessage(this._visibleProjection().messages);
+		// Refresh the source ID map as well: an edited response is a projected copy.
+		this._refreshFinalizedContext();
+		const lastAssistant = this._findLastAssistantMessage();
 		if (lastAssistant) {
 			await this._checkCompaction(lastAssistant, false);
 		}
