@@ -91,7 +91,7 @@ export function displayPlan(view: Projection, policy: Policy) {
 		const data = describeObservation(message, archivedId ? OFFLOAD_MIN_BYTES : THRESHOLD_BYTES);
 		if (!data) continue;
 		if (!canRecall || entryId === null || (archivedId === data.id && !policy.compactionOffload)) {
-			// A newly ambiguous call or disabled tool can also expand an older receipt.
+			// Edits, ambiguous calls and disabled tools can expand an older receipt.
 			if (archivedId === data.id || assistantCount > FULL_SENDS) view.invalidateUsage?.();
 			continue;
 		}

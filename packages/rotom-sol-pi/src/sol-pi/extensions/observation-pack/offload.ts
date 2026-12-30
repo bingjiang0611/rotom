@@ -80,15 +80,21 @@ function isRecord(data: unknown): data is OffloadRecord {
 }
 
 export type ArchiveEntry = { type: "custom"; customType: string; data?: unknown };
-export type ResultEntry = { type: "message"; id: string; message: { role: "toolResult"; toolCallId: string } };
+export type ResultEntry =
+	| { type: "message"; id: string; message: { role: "toolResult"; toolCallId: string } }
+	| { type: "context_edit"; targetId: string };
 
-/** A reused call ID is ambiguous even when its first result was already compacted out. */
+/** An edited source cannot authorize recall of any replacement. A reused ID is
+ * also ambiguous, even when its first result was already compacted out. */
 export function resultEntries(branch: readonly (SessionEntry | ResultEntry)[]) {
 	const sources = new Map<string, string | null>();
-	for (const entry of branch) {
+	const edited = new Set<string>();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i]!;
+		if (entry.type === "context_edit") edited.add(entry.targetId);
 		if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
 		const call = entry.message.toolCallId;
-		sources.set(call, sources.has(call) ? null : entry.id);
+		sources.set(call, sources.has(call) || edited.has(entry.id) ? null : entry.id);
 	}
 	return sources;
 }

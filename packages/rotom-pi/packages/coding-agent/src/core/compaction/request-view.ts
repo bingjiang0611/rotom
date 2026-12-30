@@ -5,11 +5,14 @@ import type { SessionEntry, SessionProjection } from "../session-manager.ts";
 
 type PreviewResult = Extract<AgentMessage, { role: "toolResult" }>;
 type PreviewMessage = PreviewResult | { role: Exclude<AgentMessage["role"], "toolResult"> };
+type PreviewEntry =
+	| { id: string; type: "message"; message: { role: "toolResult"; toolCallId: string } }
+	| { type: "context_edit"; targetId: string };
 
 export interface CompactionProjectionEvent {
 	type: "session_compaction_projection";
 	sessionId: string;
-	branchEntries: readonly { id: string; type: "message"; message: { role: "toolResult"; toolCallId: string } }[];
+	branchEntries: readonly PreviewEntry[];
 	getCustomEntries(customType: string): readonly { type: "custom"; customType: string; data: unknown }[];
 	messages: readonly PreviewMessage[];
 	canCallTool: (name: string) => boolean;
@@ -117,17 +120,13 @@ export function projectForCompaction(
 						expanded = true;
 					},
 					messages: originalParts.slice(),
-					branchEntries: snapshot.branchEntries.flatMap((e) =>
-						e.type === "message" && e.message.role === "toolResult"
-							? [
-									{
-										type: "message" as const,
-										id: e.id,
-										message: { role: "toolResult" as const, toolCallId: e.message.toolCallId },
-									},
-								]
-							: [],
-					),
+					branchEntries: snapshot.branchEntries.flatMap<PreviewEntry>((e) => {
+						if (e.type === "context_edit") return [{ type: "context_edit", targetId: e.targetId }];
+						if (e.type !== "message" || e.message.role !== "toolResult") return [];
+						return [
+							{ type: "message", id: e.id, message: { role: "toolResult", toolCallId: e.message.toolCallId } },
+						];
+					}),
 					getCustomEntries: (customType) =>
 						snapshot.branchEntries.flatMap((e) =>
 							e.type === "custom" && e.customType === customType

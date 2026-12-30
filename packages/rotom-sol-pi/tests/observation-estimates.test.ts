@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import { buildSessionContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
 import { createObservationPackExtension } from "../src/sol-pi/extensions/observation-pack/index.ts";
 import { runtimeRoot } from "../src/sol-pi/runtime-paths.ts";
@@ -28,7 +29,12 @@ function open(manager: FakeSessionManager) {
 		const projected = handler!({
 			type: "session_compaction_projection",
 			sessionId: manager.getSessionId(),
-			branchEntries: manager.getBranch(),
+			branchEntries: manager.getBranch().flatMap((entry): unknown[] => {
+				if (entry.type === "context_edit") return [{ type: entry.type, targetId: entry.targetId }];
+				if (entry.type !== "message" || entry.message.role !== "toolResult") return [];
+				return [{ type: entry.type, id: entry.id, message: { role: "toolResult", toolCallId: entry.message.toolCallId } }];
+			}),
+			getCustomEntries: (type: string) => manager.getBranch().filter(e => e.type === "custom" && e.customType === type),
 			messages, memoryOnly, canCallTool: () => canRecall, invalidateUsage: invalidate,
 		}, ctx) as AgentMessage[];
 		return { projected, invalidated: invalidate.mock.calls.length > 0 };
@@ -190,4 +196,66 @@ it("an archived result expands when its call ID becomes ambiguous or recall is u
 	expect(f.preview([...f.messages, additional])).toEqual({
 		projected: [f.messages[0], ...previous.slice(1), additional], invalidated: true,
 	});
+});
+
+function replaceText(manager: FakeSessionManager, targetId: string, text: string) {
+	const id = "edit-" + targetId;
+	manager.entries.push({
+		type: "context_edit", id, parentId: manager.getLeafId(), timestamp: new Date().toISOString(),
+		targetId, replacement: { content: [{ type: "text", text }] },
+	});
+	manager.leafId = id;
+}
+
+it.each(["A", "B", "C"])("strategy %s never archives a projected replacement as retrievable history", async strategy => {
+	vi.stubEnv("ROTOM_EVAL_OBSERVATION_STRATEGY", strategy);
+	const dir = await sessionRoot();
+	const f = open(new FakeSessionManager([], SESSION_ID, dir));
+	const original = toolResult("private prior value");
+	const entryId = f.manager.appendMessage(original);
+	const replacement = "INFO replacement visible\n".repeat(1000);
+	replaceText(f.manager, entryId, replacement);
+	for (let i = 0; i < 3; i++) f.manager.appendMessage(fauxAssistantMessage("after edit"));
+	const messages = buildSessionContext(f.manager.getBranch()).messages;
+	expect(resultText(messages[0]!)).toBe(replacement);
+	for (const session of [f, open(f.manager)]) {
+		expect(await session.render(messages)).toEqual(messages);
+		expect(session.preview(messages).projected).toEqual(messages);
+		expect(session.preview(messages, true).projected).toEqual(messages);
+		expect(await session.pi.emit("session_before_compact", {
+			reason: "threshold",
+			preparation: { messagesToSummarize: messages, turnPrefixMessages: [], tokensBefore: 7300, settings: { reserveTokens: 1000 } },
+		}, session.ctx)).toBeUndefined();
+	}
+	await expect(readFile(observationPath(dir, observationId(toolResult(replacement))))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("a byte-identical replacement revokes an earlier pointer even on a hot branch", async () => {
+	const f = await medium();
+	const source = f.manager.getBranch().find(e => e.type === "message" && e.message === f.messages[0])!;
+	const shown = await f.render(f.messages);
+	replaceText(f.manager, source.id, resultText(f.messages[0]!));
+	const expected = [f.messages[0], ...shown.slice(1)];
+	expect(f.preview(f.messages)).toEqual({ projected: expected, invalidated: true });
+	expect(await f.render(f.messages)).toEqual(expected);
+});
+
+it("threshold offload skips only edited sources and still archives unaffected results", async () => {
+	const dir = await sessionRoot();
+	const f = open(new FakeSessionManager([], SESSION_ID, dir));
+	for (let i = 0; i < 7; i++) {
+		const id = f.manager.appendMessage(toolResult("o".repeat(8192), { toolCallId: "r" + i }));
+		if (!i) replaceText(f.manager, id, "x".repeat(8192));
+	}
+	f.manager.appendMessage(fauxAssistantMessage("receipt"));
+	const messages = buildSessionContext(f.manager.getBranch()).messages;
+	expect(resultText(messages[0]!)).toBe("x".repeat(8192));
+	expect(await f.pi.emit("session_before_compact", {
+		reason: "threshold",
+		preparation: { messagesToSummarize: messages, turnPrefixMessages: [], tokensBefore: 7300, settings: { reserveTokens: 1000 } },
+	}, f.ctx)).toEqual({ cancel: true });
+	const preview = f.preview(messages);
+	expect(resultText(preview.projected[0]!)).toBe("x".repeat(8192));
+	for (const shown of preview.projected.slice(1, 7)) expect(resultText(shown)).toContain("obs_recall");
+	expect(await f.render(messages)).toEqual(preview.projected);
 });

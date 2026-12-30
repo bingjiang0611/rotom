@@ -10,6 +10,33 @@ import {
 import { projectForCompaction } from "../src/core/compaction/request-view.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 
+it("tells sizing hooks which result was edited without sharing either edit payload", () => {
+	const manager = SessionManager.inMemory();
+	const targetId = manager.appendMessage({
+		role: "toolResult",
+		toolName: "read",
+		toolCallId: "r-1",
+		content: [{ type: "text", text: "ORIGINAL" }],
+		isError: false,
+		timestamp: 1,
+	});
+	manager.appendContextEdit(targetId, { content: [{ type: "text", text: "VISIBLE" }] });
+	let seen: unknown;
+	const read = (view: { branchEntries: unknown; messages: unknown }) => {
+		seen = view.branchEntries;
+		return view.messages;
+	};
+	const extension = { handlers: new Map([["session_compaction_projection", [read]]]) };
+	const result = projectForCompaction(manager.buildSessionProjection(), [extension] as never, {
+		sessionId: "synthetic",
+		branchEntries: manager.getBranch(),
+		canCallTool: () => true,
+	});
+	expect(seen).toContainEqual({ type: "context_edit", targetId });
+	expect(JSON.stringify(seen)).not.toMatch(/ORIGINAL|VISIBLE/);
+	expect(JSON.stringify(result.messages)).toContain("VISIBLE");
+});
+
 it.each(["return", "throw", "async"])(
 	"a projection that tries to mutate history cannot change a subsequent request (%s)",
 	async (mode) => {
@@ -108,6 +135,7 @@ it("never carries a hidden write path from an earlier checkpoint into the next o
 		content: [{ type: "text", text: "done" }],
 		timestamp: 2,
 	});
+	m.appendMessage(fauxAssistantMessage("Result reviewed."));
 	user("continue");
 	expect((await cut()).summary).toContain("hidden-fixture.ts");
 	m.appendContextEdit(id, null);
