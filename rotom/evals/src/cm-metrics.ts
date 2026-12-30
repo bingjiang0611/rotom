@@ -208,6 +208,7 @@ export class CmMetrics {
 	private readonly runId = randomUUID();
 	private readonly requests: CmAttempt[] = [];
 	private verdict?: Pick<CmRun, "status" | "wallMs">;
+	private judgedAt?: number;
 
 	constructor(now = () => performance.now()) {
 		this.now = now;
@@ -222,9 +223,14 @@ export class CmMetrics {
 		return attempt;
 	}
 
+	/** Stop the business clock before collecting diagnostics or disposing the product. */
+	markJudged() {
+		this.judgedAt ??= this.now();
+	}
+
 	finish(status: CmStatus) {
 		if (this.verdict && this.verdict.status !== status) throw new Error("Conflicting task verdicts");
-		this.verdict ??= { status, wallMs: status === "not-run" ? null : this.now() - this.started };
+		this.verdict ??= { status, wallMs: status === "not-run" ? null : (this.judgedAt ?? this.now()) - this.started };
 	}
 
 	snapshot(): CmRun {

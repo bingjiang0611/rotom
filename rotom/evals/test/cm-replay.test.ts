@@ -27,7 +27,7 @@ it("requires positive live selection, a fixed route and a single known scenario"
 });
 
 it("keeps ambiguous or duplicate credit receipts out of billable totals", () => {
-	const good = { version: 1, sessionId: "s", requestId: "r", status: "reported", outcome: "complete", credits: 0.5, billable: true };
+	const good = { version: 1, modelId: "dfmodel", sessionId: "s", requestId: "r", status: "reported", outcome: "complete", credits: 0.5, billable: true };
 	const event = (data: unknown) => ({ type: "custom", customType: "qoder-credit-observation-v1", data });
 	const rows = [
 		event(good),
@@ -35,7 +35,10 @@ it("keeps ambiguous or duplicate credit receipts out of billable totals", () => 
 		event({ ...good, sessionId: "another", requestId: "y" }),
 		event({ ...good, requestId: "z", billable: false }),
 	];
-	expect(summarizeCredits(rows, "s")).toEqual({ reported: 2, unknown: 0, credits: 0.5, nonBillable: 1 });
-	expect(summarizeCredits([...rows, event({ ...good, credits: 0.1 })], "s")).toMatchObject({ unknown: 1, reported: 1, credits: 0 });
-	expect(summarizeCredits([], "s").credits).toBeNull();
+	expect(summarizeCredits(rows, "s", "dfmodel")).toEqual({ reported: 2, unknown: 0, credits: 0.5, nonBillable: 1 });
+	expect(summarizeCredits([...rows, event({ ...good, credits: 0.1 })], "s", "dfmodel")).toMatchObject({ unknown: 1, reported: 1, credits: 0 });
+	expect(summarizeCredits([], "s", "dfmodel").credits).toBeNull();
+	expect(summarizeCredits([event({ ...good, requestId: "" }), event(good)], "s", "ultimate")).toEqual({
+		reported: 0, unknown: 2, credits: null, nonBillable: 0,
+	});
 });

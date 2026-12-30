@@ -32,12 +32,13 @@ export function parseReplay(args: string[], env: NodeJS.ProcessEnv) {
 		throw new Error("Expected absolute product, approved model, case, arm and repetition");
 	if (["switch", "revoke-control", "no-recall"].includes(arm) && id !== "triple-recovery")
 		throw new Error("Wrong case for recovery control");
-	if (env.ROTOM_PI || env.ROTOM_EVAL_BASELINE_ENV || env.ROTOM_EVAL_BASELINE_EXCLUDE_RESOURCES)
+	if (env.ROTOM_PI || env.ROTOM_EVAL_BASELINE_ENV || env.ROTOM_EVAL_BASELINE_EXCLUDE_RESOURCES ||
+		Object.keys(env).some(k => k.startsWith("ROTOM_EVAL_PRODUCT_GIT_")))
 		throw new Error("Unexpected product overrides");
 	return { product, route, id, arm, repetition: Number(n) };
 }
 
-export function summarizeCredits(entries: readonly unknown[], sessionId: string) {
+export function summarizeCredits(entries: readonly unknown[], sessionId: string, modelId: string) {
 	const receipts = new Map<string, { cost: number; billable: boolean } | null>();
 	let unknown = 0,
 		reported = 0,
@@ -48,13 +49,14 @@ export function summarizeCredits(entries: readonly unknown[], sessionId: string)
 		if (entry.type !== "custom" || entry.customType !== "qoder-credit-observation-v1") continue;
 		const d = obj(entry.data);
 		if (d.sessionId !== sessionId) continue;
-		if (typeof d.requestId !== "string") {
+		if (typeof d.requestId !== "string" || !d.requestId || d.requestId.length > 128) {
 			unknown++;
 			continue;
 		}
 		const prior = receipts.get(d.requestId);
 		const valid =
 			d.version === 1 &&
+			d.modelId === modelId &&
 			d.status === "reported" &&
 			d.outcome === "complete" &&
 			typeof d.credits === "number" &&
@@ -261,9 +263,10 @@ export async function runReplay(args: string[]) {
 		threshold = 0,
 		cap = false;
 	let observed: ReturnType<typeof countHistory> | undefined;
-	let credits: ReturnType<typeof summarizeCredits> | undefined;
+	let readCredits: (() => ReturnType<typeof summarizeCredits>) | undefined;
 	let pack: Awaited<ReturnType<typeof packEvidence>>;
 	let fixtureDigest: string | undefined;
+	let resourceDigest: string | undefined;
 	let firstActions: (number | null)[] = [];
 	let verdict: CmVerdict | undefined;
 	let phase = "startup",
@@ -276,6 +279,7 @@ export async function runReplay(args: string[]) {
 		pi.on("session_start", () => {
 			process.env.PI_CODING_AGENT_DIR = workspaceConfig;
 		});
+		pi.on("session_shutdown", () => { if (started) meter.markJudged(); });
 		tracker.hook(pi);
 	};
 	const check = (session: AgentSession) => {
@@ -354,8 +358,21 @@ export async function runReplay(args: string[]) {
 			});
 			return r;
 		},
-		beforeSteps(session) {
+		beforeSteps(session, manifest) {
+			code = manifest.product.gitHead;
+			if (manifest.product.gitDirty !== false || !code) throw new Error("Expected frozen product");
 			check(session);
+			resourceDigest = createHash("sha256").update(JSON.stringify(
+				manifest.product.resources.map(r => [r.key, r.digest]),
+			)).digest("hex");
+			fixtureDigest = createHash("sha256").update(JSON.stringify([
+				manifest.workspaceFixtureDigest, fixture.scenario, fixture.script, fixture.tools, repetition,
+			])).digest("hex");
+			if (!trip && selected.provider === "qoder") {
+				const manager = session.sessionManager;
+				const scope = manager.getSessionId();
+				readCredits = () => summarizeCredits(manager.getEntries(), scope, selected.id);
+			}
 			started = performance.now();
 			phase = "prompt";
 		},
@@ -377,15 +394,13 @@ export async function runReplay(args: string[]) {
 			phase = "prompt";
 			return undefined;
 		},
-		async output({ session, manifest }) {
+		async output({ session }) {
 			phase = "judge";
-			code = manifest.product.gitHead;
-			fixtureDigest = manifest.workspaceFixtureDigest;
 			verdict = await fixture.judge(session);
+			meter.markJudged();
 			firstActions = tracker.firstActions(verdict);
 			observed = countHistory(session.sessionManager.getBranch());
 			pack = await packEvidence(session);
-			credits = summarizeCredits(session.sessionManager.getEntries(), session.sessionManager.getSessionId());
 			return "scored";
 		},
 	});
@@ -438,6 +453,8 @@ export async function runReplay(args: string[]) {
 	meter.finish(status);
 	await tx?.settle();
 	const run = meter.snapshot();
+	const credits = readCredits?.();
+	const cleanupMs = started && run.wallMs !== null ? performance.now() - started - run.wallMs : null;
 	const fork = JSON.parse(await readFile(join(dir, "runtime/pi/fork-build.json"), "utf8")).sourceSha256;
 	const lock = createHash("sha256")
 		.update(await readFile(join(dir, "extensions/third-party/package-lock.json")))
@@ -447,6 +464,8 @@ export async function runReplay(args: string[]) {
 		code,
 		fork,
 		lock,
+		resourceDigest,
+		cleanupMs,
 		route: selection.route,
 		routed,
 		thresholds,

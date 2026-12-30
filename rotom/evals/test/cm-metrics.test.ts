@@ -6,6 +6,21 @@ const done = (input: number, cacheRead = 0, cacheWrite = 0, output = 10) => ({
 });
 
 describe("context manager calibration", () => {
+	it("ends task time at the business verdict without cutting off a later background receipt", () => {
+		let now = 30;
+		const m = new CmMetrics(() => now);
+		const background = m.start("background");
+		now = 80;
+		m.markJudged();
+		now = 105;
+		background.event(done(30, 15));
+		now = 220;
+		m.markJudged();
+		m.finish("pass");
+		expect(m.snapshot().wallMs).toBe(50);
+		expect(m.snapshot().attempts[0].totalInput).toBe(45);
+		expect(() => m.start("main")).toThrow();
+	});
 	it("weights by input tokens, deduplicates task and terminal receipts, and omits content", () => {
 		let t = 0;
 		const meter = new CmMetrics(() => t);

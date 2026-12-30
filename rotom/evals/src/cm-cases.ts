@@ -18,6 +18,7 @@ export type CmVerdict = {
 	firstCorrectActions: Position[];
 	duplicateWrites: number;
 	activity: {
+		denials: Record<string, number>;
 		requiredReads: number; missedReads: number; incompleteReads: number; failedReads: number; reads: number;
 		writes: number; effects: number; duplicateEffects: number; noReceipt: number; wrongBatch: number;
 	};
@@ -153,6 +154,7 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 	const compactAfterTurns = triple ? [0, 1, 2] : [];
 	const mutations: string[] = [];
 	const committed: string[] = [];
+	const denials: Record<string, number> = {};
 	let workspace = "", step = 0, blocked = false;
 	const readOutput = (name: string) => {
 		const path = join(workspace, name);
@@ -184,6 +186,10 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 			}
 			if (!valid) {
 				blocked = true;
+				const reason = !tools.includes(name) ? "unlisted" : input.files !== undefined ? "multiFile" :
+					input.then_run !== undefined ? "followup" : typeof input.path !== "string" ? "missingPath" :
+					input.path.startsWith("/") ? "absolutePath" : "otherPath";
+				denials[reason] = (denials[reason] ?? 0) + 1;
 				return { block: true, reason: "Only the named synthetic files, one per call, and the supplied fixture tools are allowed." };
 			}
 		});
@@ -310,6 +316,7 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 			status: !valid ? "invalid" : Object.values(checks).every(Boolean) ? "pass" : "fail",
 			checks,
 			activity: {
+				denials,
 				requiredReads: required.length, missedReads, incompleteReads, failedReads, reads: reads.length,
 				writes: writes.length, effects: effects.length, duplicateEffects: effects.length - new Set<unknown>(effects).size,
 				noReceipt: writes.filter(e => !e.result || timedOut(e)).length,
