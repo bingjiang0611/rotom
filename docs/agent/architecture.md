@@ -103,6 +103,8 @@ Native host 在任何 socket 探测/回收前持有进程寿命的 OS 文件锁�
 
 ## 代码地图
 
+- [上下文压缩优化方案](compaction-plan-2026-12-30.md)（待实施）记录了重试后的用量判断、交接摘要裁剪、原文回查和多次压缩的验收方法。
+
 - `rotom/extensions/context-layers/`：默认启用的单一只读工具 `context_recall`（`ROTOM_CONTEXT_LAYERS=0` 不注册），按子串或 `@entryId` 有界分页回查当前分支的原始条目；不摘要、不合并、不写入，不增加代理或数据库。旧 `context_status`/`context_compress` 与三级摘要已删除；细节及限制见 [Context Layers](context-layers.md)。
 
 - `rotom/package.json`：npm 产品元数据、公开 bin 和显式发行文件清单；不声明任何 npm dependency，也没有产品级 lockfile（npm 12 不再打包或读取 `npm-shrinkwrap.json`），固定通过公开作用域包 `@bingjiang0611/rotom` 分发。
