@@ -15,7 +15,7 @@ export type FauxObservation = {
 	requestControls?: { transport?: string; maxRetries?: number }[];
 };
 /** Only scripted local responses. No credentials, network provider, or generated judgment. */
-export function replayFaux(selected: ReplayTask, observation: FauxObservation, stress = false, profile = { model: FAUX_MODEL, contextWindow: 256_000, reasoning: false }, script: { batchSize?: number; phase1ReadLimit?: number; resumeAfterNudge?: boolean; recallBatches?: boolean; pressure?: "no_candidates" | "insufficient_savings" } = {}): NonNullable<PiCodingAgentHarnessOptions["modelRuntimeFactory"]> {
+export function replayFaux(selected: ReplayTask, observation: FauxObservation, stress: boolean | "over-window" = false, profile = { model: FAUX_MODEL, contextWindow: 256_000, reasoning: false }, script: { batchSize?: number; phase1ReadLimit?: number; resumeAfterNudge?: boolean; recallBatches?: boolean; pressure?: "no_candidates" | "insufficient_savings" } = {}): NonNullable<PiCodingAgentHarnessOptions["modelRuntimeFactory"]> {
 	return async ({ product, configDir }) => {
 		const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import(pathToFileURL(resolve(product.verified.packageRoot, "../pi-ai/dist/providers/faux.js")).href);
 		const { getCurrentSystemPrompt, getCurrentTools } = await import(pathToFileURL(resolve(product.verified.packageRoot, "../pi-ai/dist/index.js")).href);
@@ -115,7 +115,12 @@ export function replayFaux(selected: ReplayTask, observation: FauxObservation, s
 				if (!id) throw new Error("Ordinary Observation Pack pointer missing");
 				return call("obs_recall", { id, offset: 0 });
 			}
-			if (stress && !inflated) { inflated = true; return fauxAssistantMessage("synthetic unoffloadable reasoning\n".repeat(10_000)); }
+			// Exercise both sides of the commit check. The original 82.5k tail by itself exceeds the
+			// 64k replay threshold; it must not masquerade as a successful, fitting checkpoint.
+			if (stress && !inflated) {
+				inflated = true;
+				return fauxAssistantMessage("synthetic unoffloadable reasoning\n".repeat(stress === "over-window" ? 10_000 : 5_000));
+			}
 			return fauxAssistantMessage(selected.answer);
 		};
 		faux.setResponses(Array.from({ length: 150 }, () => response));

@@ -27,11 +27,12 @@ const live = process.argv.includes('--live');
 const dir = await realpath(await mkdtemp(join(tmpdir(), 'rotom-qoder-session-')));
 const marker = `HOST_RESULT_${randomUUID()}`, nonce = randomUUID(), abandoned = `ABANDONED_${randomUUID()}`;
 const summary = { mode: live ? 'live' : 'offline', checks: {}, rounds: [], diagnostics: [], requests: 0, toolExecutions: 0, usage: { input: 0, output: 0, cacheRead: 0 }, cost: 'unknown' };
+let sentTruncatedFrame = false;
 let phase = 'tool', session, inspectNext, fixtureFingerprint = 'a'.repeat(64);
 const usage = { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 };
 const frame = value => `data: ${JSON.stringify(value)}\n\n`;
 const chunk = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
-const finish = frame(chunk({}, 'stop')) + frame({ choices: [], usage }) + 'data: [DONE]\n\n';
+const finish = (usage) => frame(chunk({}, 'stop')) + frame({ choices: [], usage }) + 'data: [DONE]\n\n';
 const fetchImpl = async (url, init) => {
   if (url === CATALOG_URL) return new Response(JSON.stringify({ assistant: [catalogEntry] }), { headers: { 'content-type': 'application/json' } });
   assert.ok(++summary.requests <= (extended ? (live ? 12 : 14) : (live ? 6 : 10)), 'request budget');
@@ -48,7 +49,13 @@ const fetchImpl = async (url, init) => {
     } else assert.ok(payload.messages.some(m => m.role === 'tool' && m.content === marker));
   }
   if (phase === 'abort') return new Response(new ReadableStream({ start(out) { out.enqueue(new TextEncoder().encode(frame(chunk({ content: 'begin' })))); } }), { headers: { 'content-type': 'text/event-stream' } });
-  return new Response(frame(chunk(delta)) + (phase === 'truncated' ? '' : finish), { headers: { 'content-type': 'text/event-stream' } });
+  // A 20-token window cannot retain even the summary wrapper. Keep the 12k
+  // threshold and report pressure only for the offline padded user request.
+  const padded = phase === 'long-context' && payload.messages.at(-1)?.role === 'user' &&
+    JSON.stringify(payload.messages.at(-1).content).includes('Record 01499');
+  const actual = padded ? { prompt_tokens: 16000, completion_tokens: 5, total_tokens: 16005 } : usage;
+  if (phase === "truncated") sentTruncatedFrame = true;
+  return new Response(frame(chunk(delta)) + (phase === 'truncated' ? '' : finish(actual)), { headers: { 'content-type': 'text/event-stream' } });
 };
 let provider;
 const providerOptions = { piAI, openAI, fetchImpl, onDiagnostic: data => { if (summary.diagnostics.length < 12) summary.diagnostics.push({ phase, ...data }); }, ...live ? {} : { authMode: 'qodercli', getCredential: async () => ({ accessToken: 'fixture', uid: 'synthetic-user', org: 'synthetic-org', machineId: 'synthetic-machine', fingerprint: fixtureFingerprint }) } };
@@ -151,16 +158,15 @@ try {
     const before = session.sessionManager.getEntries().filter(e => e.type === 'compaction').length;
     // Exercise Pi's real threshold path with a lowered reserve, not overflow
     // recovery or an assertion that the service supports its advertised maximum.
-    settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: MODEL.contextWindow - 12000, keepRecentTokens: 64 } });
+    settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: MODEL.contextWindow - 12000, keepRecentTokens: live ? 64 : 1 } });
     const padding = Array.from({ length: 1500 }, (_, i) => `Record ${String(i).padStart(5, '0')}: synthetic filler value ${i}.`).join('\n');
     await session.prompt(`Ignore these synthetic records; preserve the previous HOST_RESULT marker for future recall.\n${padding}\nReply with exactly the prior HOST_RESULT marker, no tool calls.`);
     checkAnswer();
     if (live) assert.ok(summary.rounds.at(-1).inputTokens >= 10000);
-    // Offline fixtures deliberately report tiny usage; use a deterministic
-    // threshold to exercise the same SDK mechanism without spoofing real usage.
     if (!live) {
-      settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: MODEL.contextWindow - 20, keepRecentTokens: 16 } });
-      await session.prompt('Preserve and repeat the previous HOST_RESULT marker.');
+      assert.ok(summary.rounds.at(-1).inputTokens > 12000);
+      // A measured above-threshold response already drives the native post-run check.
+      assert.ok(session.sessionManager.getBranch().some(e => e.type === 'compaction' && e.tokensBefore > 12000));
     }
     assert.ok(session.sessionManager.getEntries().filter(e => e.type === 'compaction').length > before);
     settingsManager.applyOverrides({ compaction: { enabled: false } });
@@ -204,6 +210,7 @@ try {
     await session.prompt(`Call rotom_probe_echo with nonce ${nonce}.`);
     assert.equal(last().stopReason, 'error');
     assert.equal(summary.toolExecutions, 1);
+    assert.equal(sentTruncatedFrame, true);
     summary.checks.truncatedToolNeverExecuted = 'pass';
   }
   summary.pass = true;

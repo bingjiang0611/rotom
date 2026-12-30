@@ -62,6 +62,7 @@ export function createReplayMetrics(now = () => performance.now(), manifestFiles
 	let coverageNudges = 0;
 	let started = 0;
 	let pending: number | undefined;
+	let legacy = false;
 	let thresholdCompactions = 0, nativeCompactions = 0, deferred = 0, compactionWaitMs = 0;
 	const thresholdAtTurns: number[] = [];
 	const finish = () => {
@@ -79,6 +80,7 @@ export function createReplayMetrics(now = () => performance.now(), manifestFiles
 		pi.on("session_before_compact", (event, ctx) => {
 			if (event.reason !== "threshold") return;
 			pending = now();
+			legacy = !("deferOffload" in event);
 			thresholdCompactions++;
 			thresholdAtTurns.push(ctx.sessionManager.getBranch().filter((e) => e.type === "message" && e.message.role === "assistant").length);
 		});
@@ -87,9 +89,13 @@ export function createReplayMetrics(now = () => performance.now(), manifestFiles
 			if (!event.fromExtension) nativeCompactions++;
 			finish();
 		});
+		pi.on("session_compact_deferred", () => {
+			deferred++;
+			finish();
+		});
 		pi.on("session_compact_failed", (event) => {
 			if (event.reason !== "threshold") return;
-			if (event.aborted) deferred++;
+			if (legacy && event.aborted) deferred++;
 			finish();
 		});
 	};

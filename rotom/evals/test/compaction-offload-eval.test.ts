@@ -107,6 +107,17 @@ it("faux trajectory has deferral, native fallback and both kinds of recall", asy
 	expect(observed.summaryCalls).toBe(2);
 }, 90_000);
 
+it("keeps the original oversized tail without committing an over-window checkpoint", async () => {
+	const task = REPLAY_TASKS[1]!;
+	const observed = freshObservation();
+	const scenario = { ...task.scenario, steps: [...task.scenario.steps, { type: "prompt" as const, content: "Now give the final exact answer only." }] };
+	const { output } = await createReplayHarness(task, true, { model: FAUX_MODEL, modelRuntimeFactory: replayFaux(task, observed, "over-window") }).run(scenario, context());
+	expect(output).toMatchObject({ correct: true, nativeCompactions: 0, obsRecallCalls: 2, recalledOffloaded: 1, usageComplete: true });
+	expect(output.deferred).toBeGreaterThan(0);
+	expect(output.thresholdCompactions).toBe(output.deferred + 1);
+	expect(observed.summaryCalls).toBe(2);
+}, 90_000);
+
 it.each(REPLAY_TASKS.flatMap(task => [10, 20].map(batchSize => ({ id: task.id, task, batchSize }))))("$id: $batchSize reads per turn cross the threshold in phase one", async ({ task, batchSize }) => {
 	vi.stubGlobal("fetch", vi.fn(() => { throw new Error("05 forbids model/network requests"); }));
 	const firstThresholds: number[] = [];

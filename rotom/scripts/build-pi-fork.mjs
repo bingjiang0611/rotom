@@ -93,15 +93,26 @@ async function buildFork() {
 			for (const path of paths) await lstat(resolve(tree, path));
 			console.log(run(["exec", "--offline", "--", "vitest", "run", ...paths], tree));
 		};
-		console.log(run(["test", "--", "test/context-estimate.test.ts", "test/openai-completions-empty-tools.test.ts", "test/bedrock-thinking-payload.test.ts", "test/mistral-raw-stop-reason.test.ts", "test/retry.test.ts", "test/model-cost-tiers.test.ts", "test/models-runtime.test.ts", "test/model-data-validation.test.ts"], resolve(tree, "packages/ai")));
-		console.log(run(["test", "--", "test/identity.test.ts", "test/telemetry.test.ts", "test/transcript-tool-changes.test.ts", "test/telemetry-options.test.ts", "test/classifier-models.test.ts"], resolve(tree, "packages/ai")));
-		console.log(run(["test", "--", "test/agent-loop.test.ts"], resolve(tree, "packages/agent")));
+		console.log(run(["test", "--", "--config", "vitest.config.ts", "test/context-estimate.test.ts", "test/openai-completions-empty-tools.test.ts", "test/bedrock-thinking-payload.test.ts", "test/mistral-raw-stop-reason.test.ts", "test/retry.test.ts", "test/model-cost-tiers.test.ts", "test/models-runtime.test.ts", "test/model-data-validation.test.ts"], resolve(tree, "packages/ai")));
+		console.log(run(["test", "--", "--config", "vitest.config.ts", "test/identity.test.ts", "test/telemetry.test.ts", "test/transcript-tool-changes.test.ts", "test/telemetry-options.test.ts", "test/classifier-models.test.ts"], resolve(tree, "packages/ai")));
+		console.log(run(["test", "--", "--config", "vitest.config.ts", "test/agent-loop.test.ts"], resolve(tree, "packages/agent")));
 		await codingTests(
 			"suite/agent-session-background-compaction.test.ts",
+			"suite/agent-session-context-manager.test.ts",
+			"suite/agent-session-compaction-model-overrides.test.ts",
+			"compaction-estimation.test.ts",
+			"compaction-bounded.test.ts",
+			"compaction-handoff.test.ts",
+			"compaction-file-evidence.test.ts",
+			"compaction-file-evidence-edited.test.ts",
+			"compaction-handoff-edit.test.ts",
+			"compaction-view-boundary.test.ts",
+			"branch-summary-provenance.test.ts",
+			"suite/agent-session-capacity.test.ts",
 			"suite/agent-session-compaction.test.ts",
 			"suite/regressions/compaction-failure-backoff.test.ts",
 		);
-		console.log(run(["test", "--", "test/sandbox.test.ts"], resolve(tree, "packages/codemode")));
+		console.log(run(["test", "--", "--config", "vitest.config.ts", "test/sandbox.test.ts"], resolve(tree, "packages/codemode")));
 		await codingTests(
 			"codemode-renderer.test.ts",
 			"tool-execution-component.test.ts",
@@ -110,7 +121,7 @@ async function buildFork() {
 			"suite/agent-session-boundaries.test.ts",
 			"suite/regressions/6363-agent-settled-event.test.ts",
 		);
-		console.log(run(["test", "--", "test/model-types.test.ts", "test/providers.test.ts", "test/images-models.test.ts", "test/model-data-validation.test.ts", "test/image-model-data.test.ts"], resolve(tree, "packages/ai")));
+		console.log(run(["test", "--", "--config", "vitest.config.ts", "test/model-types.test.ts", "test/providers.test.ts", "test/images-models.test.ts", "test/model-data-validation.test.ts", "test/image-model-data.test.ts"], resolve(tree, "packages/ai")));
 		await codingTests(
 			"model-selector.test.ts",
 			"scoped-models-selector.test.ts",

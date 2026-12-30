@@ -52,3 +52,16 @@ it("counts read requests per phase-one assistant turn, not summaries or phase-tw
 	expect(output.toolNames.read).toBe(5);
 	expect(JSON.stringify(output)).not.toContain("PRIVATE_PATH");
 });
+
+it("only counts an explicitly deferred check as offload on capable runtimes", () => {
+	const handlers = new Map<string, Function>();
+	const metrics = createReplayMetrics(() => 0);
+	(metrics.extension as Function)({ on: (name: string, handler: Function) => handlers.set(name, handler) });
+	const ctx = {cwd: "/synthetic",sessionManager:{getBranch:()=>[]}};
+	handlers.get("session_start")!({},ctx);
+	for(const outcome of ["session_compact_failed","session_compact_deferred"]){
+		handlers.get("session_before_compact")!({reason:"threshold",deferOffload(){}},ctx);
+		handlers.get(outcome)!({reason:"threshold",aborted:true},ctx);
+	}
+	expect(metrics.output([],true,false)).toMatchObject({thresholdCompactions:2,deferred:1,nativeCompactions:0});
+});

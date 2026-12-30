@@ -82,11 +82,12 @@ The default product selects **`pi-background@0.4.8-rotom.2`**, maintained in `pa
 
 ## Locked SoL-Pi distribution
 
-The default product selects **`sol-pi@0.1.1-rotom.10`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
+The default product selects **`sol-pi@0.1.1-rotom.11`**, maintained in `packages/rotom-sol-pi/`. SoL-Pi has no npm release of this build; this archive is packed from that directory.
 
-- Archive: `sol-pi-0.1.1-rotom.10.tgz`
-- SHA256: `ce78aa9677f269a771381b8b1277248f2cadd01e9cc7d8f2b282f9b92bf095e5`
-- SHA512 SRI: `sha512-DBpS91vEipfDdr2J+7Y5L1J82JMfNsJTMPUvnb7P23ZV4Ojz7SOhzPct8rwApwMogDSvL4tpLdbWx+1q0l+NSA==`
+- Archive: `sol-pi-0.1.1-rotom.11.tgz`
+- SHA256: `257a1535fc9bd58b11039eb8cc14e22c0d638749f382ef2f0c1abc3004b3e4d9`
+- SHA512 SRI: `sha512-i9U5QEZWKVJOcZyDNskNxJDtEhVkXE72vIj3A0d2xQLwVzrMyjEGxa6VVK5mPs2q/mNxR6EXTqLnJRjsTSrsjQ==`
+- `.rotom.11`: unified Pack and Offload sizing, verified recall, and deferred threshold receipts. A remains the default.
 - `.rotom.10`: Action Fusion queues Pi 1.12 edit path candidates and checks the actual mutation target before `then_run`. Writes preserve leading `@` and Unicode spaces.
 - `.rotom.9`: accepts string/object `then_run`, adds Evidence-Preserving Reducer diagnostics and JSON extraction, and defaults `compactionOffload` to true.
 - `.rotom.8`: raises Reducer `DEFAULT_MAX_OUTPUT_TOKENS` to `8_192` (clamped to `model.maxTokens`) and documents the synchronous foreground `then_run` boundary (no 120s auto-background, no default timeout). `extensions/third-party/sol-pi.ts` now defaults `evidencePreservingReducer` to `false` (`ROTOM_EVIDENCE_REDUCER=1` opts in).
