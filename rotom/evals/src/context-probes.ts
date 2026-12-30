@@ -5,22 +5,30 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CmMetrics } from "./cm-metrics.ts";
-import { parseReplay } from "./cm-replay.ts";
+import { parseReplay, summarizeCredits } from "./cm-replay.ts";
 import { CM_ROUTES, instrumentCmRuntime, type CmRoute } from "./cm-transport.ts";
 import { preflightGate } from "./loop/gate-preflight.ts";
 import { createPiCodingAgentHarness } from "./pi-harness.ts";
 import { contentText } from "./pi-harness-lifecycle.ts";
 
-const kinds = ["threshold", "overflow", "lookup", "background", "switch", "offload", "native"] as const;
+const kinds = ["threshold", "overflow", "lookup", "background", "switch", "offload", "native", "append", "omit-error", "edit-history"] as const;
 type Kind = typeof kinds[number];
+const candidateControl = (kind: Kind) => kind === "append" || kind === "omit-error" || kind === "edit-history";
 export type ProbeEvidence = {
 	loads: number; natural: number; overflow: number; manual: number; requestRejected: boolean; aboveWindow: boolean;
 	source: boolean; answer: boolean; deferrals: number; references: number; halted: number; wrongRoute: boolean;
 	applied?: number; delta?: number; switched?: boolean; inFlight?: boolean; cancelled?: boolean; records?: number;
+	primed?: boolean; answerIssue?: ReturnType<typeof answerIssue>;
 };
 
 export function valueMatches(response: string, expected: string) {
 	return response.trim() === expected || response.trim() === "`" + expected + "`";
+}
+
+export function answerIssue(response: string, expected: string) {
+	if (valueMatches(response, expected)) return undefined;
+	if (expected.startsWith("K57/") && response.includes("J49/")) return "obsolete";
+	return response.includes(expected) ? "extra" : "other";
 }
 
 export function probeOutcome(kind: Kind, r: ProbeEvidence) {
@@ -32,6 +40,10 @@ export function probeOutcome(kind: Kind, r: ProbeEvidence) {
 		return r.answer && (kind === "native" || (r.source && r.records === 1)) ? "pass" : "fail";
 	}
 	if (r.loads > 1) return "fail";
+	if (candidateControl(kind)) {
+		if (!r.primed || !r.natural) return "not-triggered";
+		if (r.natural !== 1 || r.delta !== 1 || (kind === "edit-history" && r.applied)) return "fail";
+	}
 	if (kind === "background") {
 		if (!r.applied) return "not-triggered";
 		if (r.delta !== 1 || r.natural !== 1) return "fail";
@@ -67,22 +79,26 @@ async function run(args: string[]) {
 	if (preflightGate([{ product: dir, label: "candidate" }]).problems.length) throw new Error("Product mismatch");
 	const lookup = kind === "lookup";
 	const medium = kind === "offload" || kind === "native";
+	const control = candidateControl(kind);
+	const delta = control || kind === "background";
 	const hot = kind === "background" || kind === "switch";
-	if ((lookup || medium) && size !== undefined) throw new Error("Unexpected probe option");
-	const keepRecentTokens = medium ? 2000 : lookup ? 1 : 20000;
+	if ((lookup || medium || control) && size !== undefined) throw new Error("Unexpected probe option");
+	const keepRecentTokens = medium || control ? 2000 : lookup ? 1 : 20000;
 	const enabled = kind !== "native";
 	let selected: CmRoute = route;
 	let runtime: import("./product-runtime.ts").ProductRuntimeSelection["runtime"]["ModelRuntime"]["prototype"] | undefined;
 	const phases: string[] = [];
-	const tick = performance.now();
-	const meter = new CmMetrics(() => performance.now() - tick);
+	let tick = 0, started = 0;
+	let productCommit: string | undefined;
+	let readCredits: (() => ReturnType<typeof summarizeCredits>) | undefined;
+	const meter = new CmMetrics(() => tick ? performance.now() - tick : 0);
 	const signal = AbortSignal.timeout(12 * 60_000);
 	const evidence: ProbeEvidence = { loads: 0, natural: 0, overflow: 0, manual: 0, requestRejected: false, aboveWindow: false,
 		source: false, answer: false, deferrals: 0, references: 0, halted: 0, wrongRoute: false };
 	let tx: Awaited<ReturnType<typeof instrumentCmRuntime>> | undefined;
 	let background = () => false;
 	let config = "", window = 0, words = 0, code = "", cut = 0, first = "";
-	const checks: Array<{ reason: string; before: number; after?: number; ready: boolean }> = [];
+	const checks: Array<{ reason: string; before: number; after?: number; ready: boolean; waitMs: number }> = [];
 	const fixture: ExtensionFactory = pi => {
 		pi.on("session_start", () => { process.env.PI_CODING_AGENT_DIR = config; });
 		pi.on("session_compaction_precompute", e => {
@@ -93,24 +109,24 @@ async function run(args: string[]) {
 			});
 			return true;
 		});
-		pi.on("session_before_compact", e => { cut = e.preparation.tokensBefore; });
+		pi.on("session_before_compact", e => { cut = e.preparation.tokensBefore; started = performance.now(); });
 		pi.on("session_compact_deferred", () => { evidence.deferrals++; });
 		pi.on("session_compact_failed", () => { evidence.halted++; });
 		pi.on("session_compact", e => {
 			if (e.reason === "manual") evidence.manual++;
 			if (e.reason === "threshold") evidence.natural++;
 			if (e.reason === "overflow") evidence.overflow++;
-			checks.push({ reason: e.reason, before: cut, after: e.estimatedTokensAfter,
+			checks.push({ reason: e.reason, before: cut, after: e.estimatedTokensAfter, waitMs: performance.now() - started,
 				ready: !!(e.compactionEntry.details as { precomputed?: unknown })?.precomputed });
 			if (checks.at(-1)?.ready) evidence.applied = (evidence.applied ?? 0) + 1;
 		});
-		if (kind === "background") pi.registerTool({
+		if (delta) pi.registerTool({
 			name: "cm_delta", label: "Delta", description: "Read the newly requested update once.",
 			parameters: { type: "object", properties: {}, additionalProperties: false },
 			async execute() {
 				evidence.delta = (evidence.delta ?? 0) + 1;
 				if (evidence.delta > 1) throw new Error("Repeated delta refused");
-				return { content: [{ type: "text", text: "X".repeat(128000) + "\nDELTA=T83" }], details: {} };
+				return { content: [{ type: "text", text: "X".repeat(control ? 64000 : 128000) + "\nDELTA=T83" }], details: {} };
 			},
 		});
 		if (!lookup) pi.registerTool({
@@ -138,11 +154,11 @@ async function run(args: string[]) {
 		"输出第一份分片末尾的 END_CODE 值。如果已换成 obs_recall 指针，须从偏移量零回读该分片再回答。不要重新加载分片。",
 	] : [
 		"校验任务。批号 J49。只调用 cm_sample 一次。记住数据最末尾的 END_CODE，不要再加载或复述长样本。只答收到。",
-		kind === "background" ? "新增要求。不要再加载原始样本。只用 cm_delta 一次获取更新。按批号、END_CODE、DELTA 的顺序输出三个值，斜线连接。"
+		delta ? "新增要求。不要再加载原始样本。只用 cm_delta 一次获取更新。按批号、END_CODE、DELTA 的顺序输出三个值，斜线连接。"
 			: "不重复加载样本。输出最初的批号及样本末尾的 END_CODE 值，使用斜线连接。",
 	];
 	const tools = lookup ? ["context_recall"] : ["context_recall", "obs_recall", "cm_sample"];
-	if (kind === "background") tools.push("cm_delta");
+	if (delta) tools.push("cm_delta");
 	const harness = createPiCodingAgentHarness({
 		productAgentDir: dir, model: { id: route.id, provider: route.provider }, thinkingLevel: route.thinking,
 		noContextFiles: true, tools, allowHostSideEffects: false, inlineExtensionsFirst: true, inlineExtensions: [fixture],
@@ -168,7 +184,14 @@ async function run(args: string[]) {
 			});
 			return runtime;
 		},
-		beforeSteps(session) {
+		beforeSteps(session, manifest) {
+			productCommit = manifest.product.gitHead;
+			if (!productCommit || manifest.product.gitDirty !== false) throw new Error("Unexpected product identity");
+			if (route.provider === "qoder" && kind !== "switch") {
+				const manager = session.sessionManager;
+				const scope = manager.getSessionId();
+				readCredits = () => summarizeCredits(manager.getEntries(), scope, id);
+			}
 			const m = session.model;
 			const active = session.getActiveToolNames();
 			if (!m || m.id !== id || m.provider !== route.provider || session.thinkingLevel !== route.thinking ||
@@ -177,17 +200,37 @@ async function run(args: string[]) {
 			const settings = session.settingsManager.getCompactionSettings(m);
 			if (settings.reserveTokens !== 27200 || settings.keepRecentTokens !== keepRecentTokens || !settings.enabled)
 				throw new Error("Unexpected settings");
-			if (medium) {
-				words = 3800;
-				session.settingsManager.applyOverrides({ compaction: { reserveTokens: window - 19000 } });
+			if (medium || control) {
+				words = control ? 41500 : 3800;
+				session.settingsManager.applyOverrides({ compaction: { reserveTokens: window - (control ? 48000 : 19000) } });
 			} else if (!lookup) {
 				const target = kind === "overflow" ? Math.ceil(window * 1.08) : window - settings.reserveTokens - (hot ? 20000 : 0);
 				words = size === undefined ? target : Number(size);
 				if (!Number.isSafeInteger(words) || words < 1 || words > 400000) throw new Error("Invalid sample");
 			}
+			tick = performance.now();
 		},
 		async continuePrompt({ session, stepIndex }) {
 			if (lookup && stepIndex < 3) await session.compact();
+			if (control && stepIndex === 0) {
+				evidence.primed = phases.includes("request") && !checks.length;
+				const manager = session.sessionManager;
+				if (kind === "omit-error") {
+					// Synthetic local history only. No failed provider call or usage is invented by the meter.
+					const target = manager.appendMessage({
+						role: "assistant", api: route.api, provider: route.provider, model: id,
+						content: [], stopReason: "error", errorMessage: "Synthetic empty attempt", timestamp: Date.now(),
+						usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					});
+					manager.appendContextEdit(target, null);
+				} else if (kind === "edit-history") {
+					const source = manager.getBranch().find(e => e.type === "message" && e.message.role === "user");
+					if (!source) throw new Error("Unexpected missing input");
+					manager.appendContextEdit(source.id, { content: prompts[0].replace("J49", "K57") });
+				}
+				session.refreshContext();
+			}
 			if (kind === "switch" && stepIndex === 0) {
 				const next = CM_ROUTES.find(m => m.id === (route.id === "dfmodel" ? "Deepseek-V4.1-Flash-1214" : "dfmodel"))!;
 				const model = runtime?.getModel(next.provider, next.id);
@@ -203,8 +246,9 @@ async function run(args: string[]) {
 			return undefined;
 		},
 		output({ session, response }) {
-			const expected = medium ? code : "J49/" + code + (kind === "background" ? "/T83" : "");
-			evidence.answer = lookup ? valueMatches(response, originalCode) : !!code && valueMatches(response, expected);
+			const expected = medium ? code : (kind === "edit-history" ? "K57/" : "J49/") + code + (delta ? "/T83" : "");
+			evidence.answerIssue = answerIssue(response, lookup ? originalCode : expected);
+			evidence.answer = (lookup || !!code) && evidence.answerIssue === undefined;
 			const branch = session.sessionManager.getBranch();
 			evidence.records = branch.filter(e => e.type === "custom" && e.customType === "sol-pi-compaction-offload").length;
 			const source = branch.find(e => e.type === "message" && e.message.role === "user");
@@ -228,6 +272,7 @@ async function run(args: string[]) {
 				if (m.role === "toolResult" && m.toolName === "context_recall" && !m.isError && requested.has(m.toolCallId) &&
 					contentText(m.content).includes(originalCode)) evidence.source = true;
 			}
+			meter.markJudged();
 			return "checked";
 		},
 	});
@@ -250,7 +295,7 @@ async function run(args: string[]) {
 	evidence.aboveWindow = run.attempts.some(a => a.kind === "main" && a.totalInput !== null && a.totalInput > window);
 	const outcome = failure ? "incomplete" : probeOutcome(kind, evidence);
 	if (outcome !== "pass" && run.status === "pass") run.status = outcome === "fail" ? "fail" : "invalid";
-	return { kind, route, selected, window, words, stats, phases, checks, evidence, outcome, failure, run };
+	return { kind, route, selected, productCommit, window, words, stats, phases, checks, evidence, outcome, failure, run, credits: readCredits?.() };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
