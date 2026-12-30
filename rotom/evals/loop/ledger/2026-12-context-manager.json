@@ -1,0 +1,67 @@
+[
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-measure",
+		"date": "2026-12-30",
+		"title": "Calibrate context-manager measurements",
+		"hypothesis": "Separate real work, billed attempts and missing evidence before comparing policies.",
+		"change": "eval",
+		"measurement": "Frozen product plus controlled streams and four synthetic tasks, 38 tests.",
+		"result": "Calibrated weighted hit counts, nonempty deltas and artifact judges. No live performance claim.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/cm-delivery-2026-12-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-view",
+		"date": "2026-12-30",
+		"title": "Share request sizing and distinguish threshold deferral",
+		"hypothesis": "A common display plan avoids unnecessary foreground compaction and dangling references.",
+		"change": "mechanism",
+		"measurement": "Mixed large and medium reads with a 7000 threshold, pure projection, corrupt archives, precomputation and cancellation controls.",
+		"result": "The baseline sizes the same content at 19457 vs 7282 estimated tokens and chooses a different path. Follow up in product replay.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/cm-delivery-2026-12-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-boundary",
+		"date": "2026-12-30",
+		"title": "Retain valid receipts across empty retry omissions",
+		"hypothesis": "Deleting a later empty failure should preserve receipts and the prepared prefix without accepting edits to older messages.",
+		"change": "mechanism",
+		"measurement": "Controlled session with empty and partially emitted failed responses, model changes and budget overrides.",
+		"result": "The empty retry took seven requests on the frozen baseline, six expected. Preserve genuine invalidation.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/cm-delivery-2026-12-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-handoff",
+		"date": "2026-12-30",
+		"title": "Preserve unfinished work and point to branch-local evidence",
+		"hypothesis": "Critical work, verified mutation receipts and user sources should survive repeated compaction.",
+		"change": "mechanism",
+		"measurement": "Boundary, failed-write and three-cut synthetic tasks, plus three frozen manual checkpoints on each of four responding routes.",
+		"result": "The baseline did not provide a user source address in any of twelve successful answer samples. Semantic outcomes must still be judged separately.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/cm-delivery-2026-12-30.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-policies",
+		"date": "2026-12-30",
+		"title": "Compare repeated, initial and batched observation replacement",
+		"hypothesis": "The best replacement time should depend on recovered work, cost and latency.",
+		"change": "mechanism",
+		"measurement": "Compare A/B/C and frozen/current in the same fixture, route and thinking level. No cost estimates from zero price placeholders.",
+		"result": "Keep A until repeated matched-task evidence warrants a change.",
+		"evidence": "unmeasured",
+		"decision": "open",
+		"source": "docs/agent/cm-delivery-2026-12-30.md"
+	}
+]
