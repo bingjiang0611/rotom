@@ -9,11 +9,7 @@ import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-a
 import type { RetryCallbacks, RetryPolicy } from "@earendil-works/pi-ai";
 import { contentText, normalizeContext } from "@earendil-works/pi-ai";
 import type { Model, SimpleStreamOptions, Usage } from "@earendil-works/pi-ai/compat";
-import {
-	createBranchSummaryMessage,
-	createCompactionSummaryMessage,
-	createCustomMessage,
-} from "../messages.ts";
+import { createBranchSummaryMessage, createCompactionSummaryMessage, createCustomMessage } from "../messages.ts";
 import {
 	type ContextEditEntry,
 	projectContextEntry,
@@ -21,15 +17,16 @@ import {
 	type SessionEntry,
 } from "../session-manager.ts";
 import { completeSummarization, estimateTokens, getSummarizationFailure } from "./compaction.ts";
+import { isEditedCheckpoint, prepareHandoff, resolveHandoff } from "./handoff.ts";
 import {
 	computeFileLists,
 	createFileOps,
 	extractFileOpsFromMessage,
 	type FileOperations,
 	formatFileOperations,
+	MAX_READ_FILES,
 	SUMMARIZATION_SYSTEM_PROMPT,
 	SUMMARY_SOURCE_RULES,
-	MAX_READ_FILES,
 	serializeMessagesForSummary,
 } from "./utils.ts";
 
@@ -174,10 +171,14 @@ function getMessageFromEntry(entry: SessionEntry, edit?: ContextEditEntry): Agen
 			return createCustomMessage(entry.customType, entry.content, entry.display, entry.details, entry.timestamp);
 
 		case "branch_summary":
-			return createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp);
+			return createBranchSummaryMessage(resolveHandoff(entry.summary).summary, entry.fromId, entry.timestamp);
 
 		case "compaction":
-			return createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp);
+			return createCompactionSummaryMessage(
+				resolveHandoff(entry.summary).summary,
+				entry.tokensBefore,
+				entry.timestamp,
+			);
 
 		// These don't contribute to conversation content
 		case "thinking_level_change":
@@ -234,6 +235,18 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 	// Second pass: walk from newest to oldest, adding messages until token budget
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
+		// The abandoned suffix need not contain the checkpoint's original sources.
+		// Never reintroduce an edited excerpt or its paraphrase through older prose.
+		if (entry.type === "compaction") {
+			if (edits.size && isEditedCheckpoint(entries, entry)) continue;
+			if (
+				entry.details &&
+				typeof entry.details === "object" &&
+				"handoff" in entry.details &&
+				prepareHandoff(entries, [], entry)?.stale
+			)
+				continue;
+		}
 		const message = getMessageFromEntry(entry, edits.get(entry.id));
 		if (!message) continue;
 
@@ -382,7 +395,8 @@ export async function generateBranchSummary(
 		return { error: "Branch summarization attempted to call a tool" };
 	}
 
-	let summary = contentText(response.content);
+	// The destination cannot rely on addresses from the branch being left.
+	let summary = resolveHandoff(contentText(response.content)).summary;
 
 	// Prepend preamble to provide context about the branch summary
 	summary = BRANCH_SUMMARY_PREAMBLE + summary;

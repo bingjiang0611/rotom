@@ -6,58 +6,36 @@
  */
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { type RetryCallbacks, type RetryPolicy } from "@earendil-works/pi-ai";
+import type { RetryCallbacks, RetryPolicy } from "@earendil-works/pi-ai";
 import type { Model, Usage } from "@earendil-works/pi-ai/compat";
 import {
 	buildSessionProjection,
 	type CompactionEntry,
 	type ProjectedSessionEntry,
 	type SessionEntry,
+	type SessionProjection,
 } from "../session-manager.ts";
 import { combineUsage } from "../usage-totals.ts";
-import {
-	computeFileLists,
-	createFileOps,
-	extractFileOpsFromMessage,
-	type FileOperations,
-	formatFileOperations,
-	MAX_READ_FILES,
-} from "./utils.ts";
-import {
-	buildContractAnchors,
-	buildHandoffAdvisory,
-	capCompactionSummary,
-	compactionHistory,
-	hasContractAnchors,
-	MAX_COMPACTION_SUMMARY_CHARS,
-	MIN_SUMMARY_BODY_CHARS,
-} from "./summary-format.ts";
-import {
-	calculateContextTokens,
-	type CompactionSettings,
-	DEFAULT_COMPACTION_SETTINGS,
-	estimateTokens,
-	estimateProjectedContextTokens,
-	getLastAssistantUsage,
-	shouldCompact,
-} from "./context-estimation.ts";
-import {
-	completeSummarization,
-	type SummarizationCallMetrics,
-	generateSummaryWithUsage,
-	generateTurnPrefixSummary,
-} from "./summarization.ts";
+import { type CompactionSettings, estimateProjectedContextTokens } from "./context-estimation.ts";
 import { findProjectedCutPoint } from "./cut-point.ts";
-
-export {
-	buildContractAnchors,
+import { buildFileEvidence, carriedFileListSuffix, checkpointFileOps, type FileEvidence } from "./file-evidence.ts";
+import {
+	type HandoffDetails,
+	type HandoffPlan,
+	handoffInput,
+	prepareHandoff,
+	projectHandoff,
+	resolveHandoff,
+} from "./handoff.ts";
+import { generateSummaryWithUsage, generateTurnPrefixSummary, type SummarizationCallMetrics } from "./summarization.ts";
+import {
 	buildHandoffAdvisory,
 	capCompactionSummary,
 	compactionHistory,
-	MAX_COMPACTION_SUMMARY_CHARS,
-	MAX_COMPACTION_SUMMARY_TOKENS,
-	MIN_SUMMARY_BODY_CHARS,
+	finalizeCompactionSummary,
 } from "./summary-format.ts";
+import type { FileOperations } from "./utils.ts";
+
 export type { CompactionSettings, ContextUsageEstimate } from "./context-estimation.ts";
 export {
 	calculateContextTokens,
@@ -68,10 +46,24 @@ export {
 	getLastAssistantUsage,
 	shouldCompact,
 } from "./context-estimation.ts";
-export { completeSummarization, generateSummary, generateSummaryWithUsage, getSummarizationFailure } from "./summarization.ts";
-export type { SummarizationCallMetrics } from "./summarization.ts";
-export { findCutPoint, findTurnStartIndex } from "./cut-point.ts";
 export type { CutPointResult } from "./cut-point.ts";
+export { findCutPoint, findTurnStartIndex } from "./cut-point.ts";
+export type { SummarizationCallMetrics } from "./summarization.ts";
+export {
+	completeSummarization,
+	generateSummary,
+	generateSummaryWithUsage,
+	getSummarizationFailure,
+} from "./summarization.ts";
+export {
+	buildContractAnchors,
+	buildHandoffAdvisory,
+	capCompactionSummary,
+	compactionHistory,
+	MAX_COMPACTION_SUMMARY_CHARS,
+	MAX_COMPACTION_SUMMARY_TOKENS,
+	MIN_SUMMARY_BODY_CHARS,
+} from "./summary-format.ts";
 
 // ============================================================================
 // File Operation Tracking
@@ -81,55 +73,9 @@ export type { CutPointResult } from "./cut-point.ts";
 export interface CompactionDetails {
 	readFiles: string[];
 	modifiedFiles: string[];
+	fileEvidence?: FileEvidence;
+	handoff?: HandoffDetails;
 }
-
-/** Identify only the exact Pi-appended suffix backed by carried details.
- * Hook summaries and unmatched text remain intact because their lists may not be carried.
- */
-function carriedFileListSuffix(entry: CompactionEntry): string | undefined {
-	const details = entry.details as Partial<CompactionDetails> | undefined;
-	if (entry.fromHook || !Array.isArray(details?.readFiles) || !Array.isArray(details.modifiedFiles)) {
-		return undefined;
-	}
-	const carried = formatFileOperations(details.readFiles, details.modifiedFiles);
-	return carried && entry.summary.endsWith(carried) ? carried : undefined;
-}
-
-/** Extract file operations from messages and previous compaction entries. */
-function extractFileOperations(
-	messages: AgentMessage[],
-	entries: SessionEntry[],
-	prevCompactionIndex: number,
-): FileOperations {
-	const fileOps = createFileOps();
-
-	// Collect from previous compaction's details (if pi-generated)
-	if (prevCompactionIndex >= 0) {
-		const prevCompaction = entries[prevCompactionIndex] as CompactionEntry;
-		if (!prevCompaction.fromHook && prevCompaction.details) {
-			// fromHook field kept for session file compatibility
-			const details = prevCompaction.details as CompactionDetails;
-			if (Array.isArray(details.readFiles)) {
-				// Only the recent bounded tail is carried; modifiedFiles stay complete below.
-				for (const f of details.readFiles.slice(-MAX_READ_FILES)) fileOps.read.add(f);
-			}
-			if (Array.isArray(details.modifiedFiles)) {
-				for (const f of details.modifiedFiles) fileOps.edited.add(f);
-			}
-		}
-	}
-
-	// Extract from tool calls in messages
-	for (const msg of messages) {
-		extractFileOpsFromMessage(msg, fileOps);
-	}
-
-	return fileOps;
-}
-
-// ============================================================================
-// Message Extraction
-// ============================================================================
 
 /**
  * Extract AgentMessage from an entry if it produces one.
@@ -185,19 +131,29 @@ export interface CompactionPreparation {
 	compactionCount?: number;
 	/** User-turn intervals between consecutive compactions, including the current one. */
 	compactionIntervals?: number[];
+	usageEntryId?: string | null;
+	handoff?: HandoffPlan;
+	canRecall?: boolean;
 }
 
 export function prepareCompaction(
 	pathEntries: SessionEntry[],
 	settings: CompactionSettings,
+	options: {
+		model?: Pick<Model<string>, "provider" | "id">;
+		canRecall?: boolean;
+		project?: (canonical: SessionProjection) => SessionProjection;
+	} = {},
 ): CompactionPreparation | undefined {
 	if (pathEntries.length > 0 && pathEntries[pathEntries.length - 1].type === "compaction") {
 		return undefined;
 	}
 
-	const projection = buildSessionProjection(pathEntries);
+	const projection = projectHandoff(buildSessionProjection(pathEntries), pathEntries, options.canRecall === true);
+	// Size and choose the cut by the request view, summarize the canonical, edited messages at the same positions.
+	const display = options.project?.(projection) ?? projection;
 	const projectedEntries = projection.entries;
-	const sourceEntries = projectedEntries.map((entry) => entry.sourceEntry);
+	let previous: CompactionEntry | undefined;
 	// The newest compaction is projected first. Older compaction entries can still
 	// occur in its retained raw range, but their projected contribution is empty.
 	const prevCompactionIndex = projectedEntries.findIndex(
@@ -208,15 +164,23 @@ export function prepareCompaction(
 	let previousSummaryFileListSuffix: string | undefined;
 	let boundaryStart = 0;
 	if (prevCompactionIndex >= 0) {
-		const previous = projectedEntries[prevCompactionIndex].sourceEntry as CompactionEntry;
-		previousSummary = previous.summary;
-		previousSummaryFileListSuffix = carriedFileListSuffix(previous);
+		const entry = projectedEntries[prevCompactionIndex];
+		previous = entry.sourceEntry as CompactionEntry;
+		const checkpoint = entry.messages.find((m) => m.role === "compactionSummary");
+		previousSummary = checkpoint?.summary;
+		const suffix = carriedFileListSuffix(previous);
+		if (suffix && previousSummary?.endsWith(suffix)) previousSummaryFileListSuffix = suffix;
 		// The canonical projection has already selected the previous compaction's retained tail.
 		boundaryStart = prevCompactionIndex + 1;
 	}
 	const boundaryEnd = projectedEntries.length;
-	const tokensBefore = estimateProjectedContextTokens(projection, pathEntries).tokens;
-	const cutPoint = findProjectedCutPoint(projectedEntries, boundaryStart, boundaryEnd, settings.keepRecentTokens);
+	const { tokens: tokensBefore, lastUsageIndex } = estimateProjectedContextTokens(display, pathEntries, options.model);
+	const usageEntryId =
+		lastUsageIndex === null
+			? null
+			: (display.entries.findLast((entry) => entry.messages.includes(display.messages[lastUsageIndex]))?.sourceEntry
+					.id ?? null);
+	const cutPoint = findProjectedCutPoint(display.entries, boundaryStart, boundaryEnd, settings.keepRecentTokens);
 
 	const firstKeptEntry = projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;
 	if (!firstKeptEntry?.id) return undefined;
@@ -234,20 +198,16 @@ export function prepareCompaction(
 
 	if (messagesToSummarize.length === 0 && turnPrefixMessages.length === 0) return undefined;
 
-	// Extract file operations from edited model-visible messages and the previous compaction.
-	const fileOps = extractFileOperations(messagesToSummarize, sourceEntries, prevCompactionIndex);
-
-	// Also extract file ops from turn prefix if splitting
-	if (cutPoint.isSplitTurn) {
-		for (const msg of turnPrefixMessages) {
-			extractFileOpsFromMessage(msg, fileOps);
-		}
-	}
-
+	const summarized = projectedEntries.slice(boundaryStart, cutPoint.firstKeptEntryIndex);
+	const fileOps = checkpointFileOps(pathEntries, summarized, previous);
+	const handoff = prepareHandoff(pathEntries, summarized, previous);
 	const history = compactionHistory(pathEntries);
 
 	return {
 		firstKeptEntryId,
+		usageEntryId,
+		handoff,
+		canRecall: options.canRecall,
 		messagesToSummarize,
 		turnPrefixMessages,
 		isSplitTurn: cutPoint.isSplitTurn,
@@ -296,9 +256,8 @@ export async function compact(
 		carried && preparation.previousSummary?.endsWith(carried)
 			? preparation.previousSummary.slice(0, -carried.length)
 			: preparation.previousSummary;
-	const previousSummary = unboundedPreviousSummary
-		? capCompactionSummary(unboundedPreviousSummary, MAX_COMPACTION_SUMMARY_CHARS)
-		: unboundedPreviousSummary;
+	const input = handoffInput(unboundedPreviousSummary, preparation.handoff);
+	const previousSummary = input ? capCompactionSummary(input) : input;
 
 	// Generate summaries and merge into one
 	let summary: string;
@@ -334,6 +293,7 @@ export async function compact(
 							retry,
 							callbacks,
 							sessionId,
+							preparation.handoff,
 						),
 					)
 				: undefined,
@@ -351,6 +311,7 @@ export async function compact(
 					callbacks,
 					sessionId,
 					customInstructions,
+					preparation.handoff,
 				),
 			),
 		]);
@@ -376,44 +337,30 @@ export async function compact(
 			retry,
 			callbacks,
 			sessionId,
+			preparation.handoff,
 		);
 		summary = result.text;
 		summaryUsage = result.usage;
 		summaryCalls = [result.metrics];
 	}
 
-	// Compute file lists and append to summary
-	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
-	const handoff = buildHandoffAdvisory(
-		preparation.compactionCount ?? 0,
-		preparation.compactionIntervals ?? [],
-	);
-	const fileSuffix = formatFileOperations(readFiles, modifiedFiles);
-	let anchors: string | undefined;
-	let boundedBody = summary;
-	for (let attempt = 0; attempt < 4; attempt++) {
-		const fixedChars =
-			(anchors ? anchors.length + 2 : 0) +
-			(handoff ? handoff.length + 2 : 0) +
-			fileSuffix.length;
-		const bodyBudget = Math.max(MIN_SUMMARY_BODY_CHARS, MAX_COMPACTION_SUMMARY_CHARS - fixedChars);
-		const nextBody = capCompactionSummary(summary, bodyBudget);
-		// Capping can trim a model-provided Contract Anchors section out of the kept head/tail; only
-		// skip the fallback when the anchors survived in the bounded body.
-		const nextAnchors = hasContractAnchors(nextBody)
-			? undefined
-			: buildContractAnchors(nextBody, previousSummary, modifiedFiles);
-		if (nextBody === boundedBody && nextAnchors === anchors) break;
-		boundedBody = nextBody;
-		anchors = nextAnchors;
-	}
-	summary = [
-		boundedBody,
-		...(anchors ? [anchors] : []),
-		...(handoff ? [handoff] : []),
-	].join("\n\n");
-	// Keep the file-list suffix final so carriedFileListSuffix can match it on the next compaction.
-	summary += fileSuffix;
+	const files = buildFileEvidence(fileOps);
+	const evidence = resolveHandoff(summary, preparation.handoff, preparation.canRecall, [
+		...messagesToSummarize,
+		...turnPrefixMessages,
+	]);
+	summary = finalizeCompactionSummary({
+		summary: evidence.summary,
+		modifiedFiles: files.confirmedFiles,
+		fileSuffix: files.fileSuffix,
+		handoff: buildHandoffAdvisory(preparation.compactionCount ?? 0, preparation.compactionIntervals ?? []),
+		quotes: evidence.quotes,
+		omitted: evidence.omitted,
+	});
+	const details: CompactionDetails = summary.endsWith(files.fileSuffix)
+		? files.details
+		: buildFileEvidence(fileOps, 0).details;
+	if (evidence.handoff) details.handoff = evidence.handoff;
 
 	if (!firstKeptEntryId) {
 		throw new Error("First kept entry has no UUID - session may need migration");
@@ -425,6 +372,6 @@ export async function compact(
 		tokensBefore,
 		usage: summaryUsage,
 		summaryCalls,
-		details: { readFiles, modifiedFiles } as CompactionDetails,
+		details,
 	};
 }

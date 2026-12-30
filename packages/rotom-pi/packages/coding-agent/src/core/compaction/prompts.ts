@@ -110,3 +110,6 @@ Create a concise checkpoint of the user's request and the progress shown above. 
 Only summarize information explicitly present above. Do not infer or recreate later messages.
 
 ${SUMMARY_SOURCE_RULES}`;
+
+export const HANDOFF_INSTRUCTIONS = `Cite only supplied trailing [[S<number>]] labels inline for current constraints, rejected options, decisions, failures and writes. Mark condensed evidence with [[O<number>]] using the same source number. Explain why and when to retrieve it. Never invent an address or reproduce older excerpt/index sections.
+Later corrections and cancellations take precedence. Keep pending or unknown writes explicit: a call alone does not confirm success. Before repeating a write, retrying an error or reversing a decision, verify the original evidence and current state.`;

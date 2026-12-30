@@ -27,7 +27,7 @@ export type CompactionObservation = {
 	/** cacheRead of the last request before and the first request after the compaction. */
 	cacheReadBefore: number | null;
 	cacheReadAfter: number | null;
-	/** Files the summary listed as read or modified. */
+	/** Paths visible in the generated file list, including explicit unsuccessful attempts. */
 	listedFiles: number;
 	/** Distinct listed files read again within the window. */
 	rereadFiles: number;
@@ -50,9 +50,23 @@ function usageOf(entry: Entry): Record<string, unknown> | undefined {
 function listedFiles(entry: Entry): Set<string> {
 	const details = isRecord(entry.details) ? entry.details : {};
 	const files = new Set<string>();
-	for (const key of ["readFiles", "modifiedFiles"]) {
-		const list = details[key];
-		if (Array.isArray(list)) for (const file of list) if (typeof file === "string") files.add(file);
+	const evidence = details.fileEvidence;
+	// Legacy checkpoints displayed the full lists. New ones retain even paths that never fit.
+	const display = isRecord(evidence) && evidence.version === 1 && isRecord(evidence.display) ? evidence.display : undefined;
+	if (evidence !== undefined && !display) return files;
+	for (const key of ["read", "modified"] as const) {
+		const paths = details[`${key}Files`];
+		if (!Array.isArray(paths)) continue;
+		if (!display) {
+			for (const path of paths) if (typeof path === "string") files.add(path);
+			continue;
+		}
+		const indices = display[key];
+		if (!Array.isArray(indices)) return new Set();
+		for (const i of indices) {
+			if (!Number.isSafeInteger(i) || typeof paths[i] !== "string") return new Set();
+			files.add(paths[i]);
+		}
 	}
 	return files;
 }

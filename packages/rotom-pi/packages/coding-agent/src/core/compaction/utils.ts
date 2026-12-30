@@ -3,9 +3,11 @@
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { contentText, type Message } from "@earendil-works/pi-ai";
-import { convertToLlm } from "../messages.ts";
+import { contentText, type Message, type NestedToolCallRecord, type ToolCall } from "@earendil-works/pi-ai";
+import { bashExecutionToText, convertToLlm } from "../messages.ts";
 import { sliceHead, sliceTail } from "../tools/truncate.ts";
+import type { FileOutcome } from "./file-evidence.ts";
+import type { HandoffPlan } from "./handoff.ts";
 
 // ============================================================================
 // File Operation Tracking
@@ -18,6 +20,8 @@ export interface FileOperations {
 	read: Set<string>;
 	written: Set<string>;
 	edited: Set<string>;
+	/** Session-derived mutations are candidates until matched to an outcome. */
+	writeOutcomes?: Map<string, FileOutcome>;
 }
 
 export function createFileOps(): FileOperations {
@@ -32,44 +36,52 @@ export function createFileOps(): FileOperations {
  * Extract file operations from tool calls in an assistant message, or from the nested calls
  * recorded on a tool result.
  */
-export function extractFileOpsFromMessage(message: AgentMessage, fileOps: FileOperations): void {
+export function extractFileOpsFromMessage(
+	message: AgentMessage,
+	fileOps: FileOperations,
+	onMutation?: (path: string, call: ToolCall | NestedToolCallRecord) => void,
+): void {
 	if (message.role === "toolResult") {
-		// Calls made from codemode scripts are recorded on the script's result.
-		for (const call of message.nestedCalls?.calls ?? []) addFileOp(call.name, call.arguments, fileOps);
-		return;
-	}
-	if (message.role !== "assistant") return;
-	if (!("content" in message) || !Array.isArray(message.content)) return;
-
-	for (const block of message.content) {
-		if (typeof block !== "object" || block === null) continue;
-		if (!("type" in block) || block.type !== "toolCall") continue;
-		if (!("arguments" in block) || !("name" in block)) continue;
-		addFileOp(block.name, block.arguments as Record<string, unknown> | undefined, fileOps);
+		for (const call of message.nestedCalls?.calls ?? []) addFileOp(call, fileOps, onMutation);
+	} else if (message.role === "assistant") {
+		for (const block of message.content) {
+			if (block?.type === "toolCall") addFileOp(block, fileOps, onMutation);
+		}
 	}
 }
 
-function addFileOp(toolName: string, args: Record<string, unknown> | undefined, fileOps: FileOperations): void {
-	if (toolName === "read") {
-		if (typeof args?.path === "string") fileOps.read.add(args.path);
-		if (Array.isArray(args?.files)) {
-			for (const entry of args.files) {
-				const entryPath = entry !== null && typeof entry === "object" ? (entry as { path?: unknown }).path : undefined;
-				if (typeof entryPath === "string") fileOps.read.add(entryPath);
+function filePath(args: unknown): string | undefined {
+	if (!args || typeof args !== "object") return undefined;
+	const { path, file_path } = args as { path?: unknown; file_path?: unknown };
+	if (path !== undefined && file_path !== undefined && path !== file_path) return undefined;
+	const value = path ?? file_path;
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function addFileOp(
+	call: ToolCall | NestedToolCallRecord,
+	fileOps: FileOperations,
+	onMutation?: (path: string, call: ToolCall | NestedToolCallRecord) => void,
+): void {
+	const path = filePath(call.arguments);
+	if (call.name === "read") {
+		if (path) recordRead(path, fileOps);
+		if (Array.isArray(call.arguments?.files)) {
+			for (const entry of call.arguments.files) {
+				const item = filePath(entry);
+				if (item) recordRead(item, fileOps);
 			}
 		}
-		return;
+	} else if (path && (call.name === "write" || call.name === "edit")) {
+		(call.name === "write" ? fileOps.written : fileOps.edited).add(path);
+		onMutation?.(path, call);
 	}
-	const path = typeof args?.path === "string" ? args.path : undefined;
-	if (!path) return;
-	switch (toolName) {
-		case "write":
-			fileOps.written.add(path);
-			break;
-		case "edit":
-			fileOps.edited.add(path);
-			break;
-	}
+}
+
+function recordRead(path: string, fileOps: FileOperations): void {
+	// Set.add(existing) alone would leave the most recently re-read file at the oldest position.
+	fileOps.read.delete(path);
+	fileOps.read.add(path);
 }
 
 /**
@@ -142,7 +154,7 @@ function truncateForSummary(text: string, maxChars: number): string {
  * summarization request larger than the context it summarizes. Visible text,
  * tool calls, and tool results record what happened.
  */
-export function serializeConversation(messages: Message[]): string {
+export function serializeConversation(messages: Message[], onTruncate?: () => void): string {
 	const parts: string[] = [];
 
 	for (const msg of messages) {
@@ -160,6 +172,7 @@ export function serializeConversation(messages: Message[]): string {
 						.join(", ");
 					// Write/edit payloads can be whole files; the result and later turns
 					// record what happened, so bound the call text like a tool result.
+					if (argsStr.length > TOOL_CALL_ARGS_MAX_CHARS) onTruncate?.();
 					toolCalls.push(`${block.name}(${truncateForSummary(argsStr, TOOL_CALL_ARGS_MAX_CHARS)})`);
 				}
 			}
@@ -173,6 +186,7 @@ export function serializeConversation(messages: Message[]): string {
 		} else if (msg.role === "toolResult") {
 			const content = contentText(msg.content, "");
 			if (content) {
+				if (content.length > TOOL_RESULT_MAX_CHARS) onTruncate?.();
 				parts.push(`[Tool result]: ${truncateForSummary(content, TOOL_RESULT_MAX_CHARS)}`);
 			}
 		}
@@ -189,7 +203,7 @@ export function serializeConversation(messages: Message[]): string {
  * context (for example a Goal-mode contract) as the user's own goals and
  * constraints. Extension messages keep their own label here.
  */
-export function serializeMessagesForSummary(messages: AgentMessage[]): string {
+export function serializeMessagesForSummary(messages: AgentMessage[], handoff?: HandoffPlan): string {
 	const parts: string[] = [];
 	for (const message of messages) {
 		if (message.role === "custom") {
@@ -197,8 +211,27 @@ export function serializeMessagesForSummary(messages: AgentMessage[]): string {
 			if (text) parts.push(`[Extension message (${message.customType})]: ${text}`);
 			continue;
 		}
-		const serialized = serializeConversation(convertToLlm([message]));
-		if (serialized) parts.push(serialized);
+		if (message.role === "branchSummary" || message.role === "compactionSummary") {
+			parts.push(`[${message.role === "branchSummary" ? "Branch" : "Prior"} summary]: ${message.summary}`);
+			continue;
+		}
+		if (message.role === "bashExecution") {
+			if (!message.excludeFromContext) parts.push(`[Shell output]: ${bashExecutionToText(message)}`);
+			continue;
+		}
+		const label = handoff?.labels.get(message);
+		const serialized = serializeConversation(
+			convertToLlm([message]),
+			label && handoff ? () => handoff.truncated.add(label) : undefined,
+		);
+		let detail = "";
+		if (message.role === "assistant") {
+			const ids = message.content.flatMap((b) => (b.type === "toolCall" ? [b.id] : []));
+			if (ids.length) detail = ` [call IDs: ${JSON.stringify(ids)}]`;
+		} else if (message.role === "toolResult") {
+			detail = ` [${JSON.stringify(message.toolName)} call=${JSON.stringify(message.toolCallId)} isError=${message.isError}]`;
+		}
+		if (serialized || detail) parts.push(serialized + detail + (label ? ` ${label}` : ""));
 	}
 	return parts.join("\n\n");
 }

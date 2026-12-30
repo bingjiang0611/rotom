@@ -52,6 +52,22 @@ describe("post-compaction harvest", () => {
 		expect(observation).toMatchObject({ tokensBefore: 120000, summaryOutputTokens: 4000, listedFiles: 3, rereadFiles: 1, recallCalls: 1, cacheReadBefore: 50000, cacheReadAfter: 2000 });
 	});
 
+	it("uses only displayed paths for bounded lists and treats unknown formats conservatively", () => {
+		const files = { readFiles: ["read.ts", "omitted.ts"], modifiedFiles: ["hidden.ts", "shown.ts"] };
+		const display = { read: [0], modified: [1], omitted: 2 };
+		const recent = (fileEvidence: unknown) => observe(chain([
+			user("carry files"),
+			{ ...compaction({}), details: { ...files, fileEvidence } },
+			call("a", "read", { path: "hidden.ts" }),
+			call("b", "read", { path: "omitted.ts" }),
+			call("c", "read", { path: "shown.ts" }),
+		]))[0];
+		expect(recent({ version: 1, display })).toMatchObject({ listedFiles: 2, rereadFiles: 1 });
+		expect(recent({ version: 1 })).toMatchObject({ listedFiles: 0, rereadFiles: 0 });
+		expect(recent({ version: 2, display })).toMatchObject({ listedFiles: 0, rereadFiles: 0 });
+		expect(recent(undefined)).toMatchObject({ listedFiles: 4, rereadFiles: 3 });
+	});
+
 	it("only reads inside the window count, and a later compaction closes the window", () => {
 		const late = observe(chain([
 			user("go"),

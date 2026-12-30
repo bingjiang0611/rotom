@@ -15,11 +15,14 @@ import type {
 	Usage,
 } from "@earendil-works/pi-ai/compat";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { filterResponseCitations, type HandoffPlan } from "./handoff.ts";
 import {
+	HANDOFF_INSTRUCTIONS,
 	SUMMARIZATION_PROMPT,
 	TURN_PREFIX_SUMMARIZATION_PROMPT,
 	UPDATE_SUMMARIZATION_PROMPT,
 } from "./prompts.ts";
+import { assertSummaryContent } from "./summary-format.ts";
 import { SUMMARIZATION_SYSTEM_PROMPT, serializeMessagesForSummary } from "./utils.ts";
 
 /**
@@ -34,6 +37,22 @@ export function getSummarizationFailure(response: AssistantMessage, label: strin
 		return `${label} failed: generation hit the token cap and the summary is incomplete`;
 	}
 	return undefined;
+}
+
+function checkpointText(response: AssistantMessage, label: string, signal?: AbortSignal): string {
+	const failure = getSummarizationFailure(response, label);
+	if (failure) throw new Error(failure);
+	if (response.content.some((block) => block.type === "toolCall")) {
+		throw new Error(`${label} attempted to call a tool`);
+	}
+	// Explicit cancellation is handled by the caller before commit. An upstream abort
+	// without local cancellation must not turn a partial response into a checkpoint.
+	if (response.stopReason !== "stop" && !(signal?.aborted && response.stopReason === "aborted")) {
+		throw new Error(`${label} failed: incomplete summary (${response.stopReason})`);
+	}
+	const text = contentText(response.content);
+	assertSummaryContent(text, label);
+	return text;
 }
 
 function createSummarizationOptions(
@@ -63,6 +82,9 @@ export interface SummarizationCallMetrics {
 	firstThinkingMs?: number;
 	/** Time from the start of the final attempt to its first text block, when one streamed. */
 	firstTextMs?: number;
+	firstTokenMs?: number;
+	firstTokenKind?: "text" | "toolcall" | "thinking";
+	firstVisibleTextMs?: number;
 }
 
 type SummarizationTiming = Omit<SummarizationCallMetrics, "kind">;
@@ -104,14 +126,28 @@ async function completeTimedSummarization(
 	let attempts = 0;
 	let firstThinkingMs: number | undefined;
 	let firstTextMs: number | undefined;
+	let firstDelta: Partial<SummarizationTiming> = {};
 	const produce = async (): Promise<AssistantMessage> => {
 		attempts++;
 		firstThinkingMs = undefined;
 		firstTextMs = undefined;
+		firstDelta = {};
 		if (!streamFn) return completeSimple(model, context, requestOptions);
 		const attemptStartedAt = performance.now();
 		const stream = await streamFn(model, context, requestOptions);
 		for await (const event of stream) {
+			if (
+				(event.type === "thinking_delta" || event.type === "text_delta" || event.type === "toolcall_delta") &&
+				event.delta
+			) {
+				const elapsed = performance.now() - attemptStartedAt;
+				if (firstDelta.firstTokenMs === undefined) {
+					firstDelta.firstTokenMs = elapsed;
+					firstDelta.firstTokenKind =
+						event.type === "thinking_delta" ? "thinking" : event.type === "text_delta" ? "text" : "toolcall";
+				}
+				if (event.type === "text_delta" && event.delta.trim()) firstDelta.firstVisibleTextMs ??= elapsed;
+			}
 			if (firstThinkingMs === undefined && event.type === "thinking_start") {
 				firstThinkingMs = performance.now() - attemptStartedAt;
 			} else if (firstTextMs === undefined && event.type === "text_start") {
@@ -124,6 +160,7 @@ async function completeTimedSummarization(
 	return {
 		response,
 		timing: {
+			...firstDelta,
 			durationMs: performance.now() - startedAt,
 			attempts,
 			...(firstThinkingMs !== undefined ? { firstThinkingMs } : {}),
@@ -204,6 +241,7 @@ export async function generateSummaryWithUsage(
 	retry?: RetryPolicy,
 	callbacks?: RetryCallbacks,
 	sessionId?: string,
+	handoff?: HandoffPlan,
 ): Promise<{ text: string; usage: Usage; metrics: SummarizationCallMetrics }> {
 	// Use update prompt if we have a previous summary, otherwise initial prompt
 	let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
@@ -213,7 +251,7 @@ export async function generateSummaryWithUsage(
 
 	// Serialize conversation to text so model doesn't try to continue it
 	// Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
-	const conversationText = serializeMessagesForSummary(currentMessages);
+	const conversationText = serializeMessagesForSummary(currentMessages, handoff);
 
 	// Build the prompt with conversation wrapped in tags
 	let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
@@ -221,6 +259,7 @@ export async function generateSummaryWithUsage(
 		promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
 	}
 	promptText += basePrompt;
+	if (handoff) promptText += `\n\n${HANDOFF_INSTRUCTIONS}`;
 
 	const completionOptions = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
 
@@ -233,17 +272,13 @@ export async function generateSummaryWithUsage(
 		callbacks,
 	);
 
-	const failure = getSummarizationFailure(response, "Summarization");
-	if (failure) {
-		throw new Error(failure);
-	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		throw new Error("Summarization attempted to call a tool");
-	}
-
-	const textContent = contentText(response.content);
-
-	return { text: textContent, usage: response.usage, metrics: { kind: "history", ...timing } };
+	const text = filterResponseCitations(
+		checkpointText(response, "Summarization", signal),
+		handoff,
+		currentMessages,
+		previousSummary,
+	);
+	return { text, usage: response.usage, metrics: { kind: "history", ...timing } };
 }
 
 /**
@@ -262,9 +297,11 @@ export async function generateTurnPrefixSummary(
 	callbacks?: RetryCallbacks,
 	sessionId?: string,
 	customInstructions?: string,
+	handoff?: HandoffPlan,
 ): Promise<{ text: string; usage: Usage; metrics: SummarizationCallMetrics }> {
-	const conversationText = serializeMessagesForSummary(messages);
+	const conversationText = serializeMessagesForSummary(messages, handoff);
 	let promptText = `# Conversation\n${conversationText}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
+	if (handoff) promptText += `\n\n${HANDOFF_INSTRUCTIONS}`;
 	if (customInstructions) {
 		promptText = `${promptText}\n\nAdditional focus: ${customInstructions}`;
 	}
@@ -278,17 +315,10 @@ export async function generateTurnPrefixSummary(
 		callbacks,
 	);
 
-	const failure = getSummarizationFailure(response, "Turn prefix summarization");
-	if (failure) {
-		throw new Error(failure);
-	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		throw new Error("Turn prefix summarization attempted to call a tool");
-	}
-
-	return {
-		text: contentText(response.content),
-		usage: response.usage,
-		metrics: { kind: "turn_prefix", ...timing },
-	};
+	const text = filterResponseCitations(
+		checkpointText(response, "Turn prefix summarization", signal),
+		handoff,
+		messages,
+	);
+	return { text, usage: response.usage, metrics: { kind: "turn_prefix", ...timing } };
 }
