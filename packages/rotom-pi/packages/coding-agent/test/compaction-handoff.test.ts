@@ -158,6 +158,23 @@ describe("recoverable checkpoints", () => {
 		expect(summary).not.toContain("context_recall");
 	});
 
+	it("does not report each verified source as missing when lookup is disabled", async () => {
+		const s = SessionManager.inMemory();
+		const task = user(s, "Verify before writing.");
+		user(s, "Status?");
+		const points = Array.from({ length: 20 }, (_, i) => `- Item ${i} [[S1]]`).join("\n");
+		const { summary } = await checkpoint(s, `## Goal\n${points}\n- Read[[S1]]only\n- Unverified [[S90]]`, false);
+		expect(summary).toContain("Verify before writing.");
+		expect(summary).toContain("Item 19");
+		expect(summary).toContain("Read only");
+		expect(summary).not.toContain(task);
+		expect(summary).toContain("Unverified [source unavailable]");
+		expect(summary.match(/\[source unavailable\]/gu)).toHaveLength(1);
+		user(s, "Continue.");
+		const next = await checkpoint(s, "## Goal\nCheck the files.", true);
+		expect(next.summary).toContain(`@${task}`);
+	});
+
 	it("uses a shared table across split requests and never references the retained tail", async () => {
 		const s = SessionManager.inMemory();
 		const task = user(s, "Read the fixture.");
@@ -235,6 +252,7 @@ describe("time-of-use source checks", () => {
 			expect(read(false)).not.toContain(id);
 		}
 		expect(read(false)).toContain("Stop retrying the write.");
+		expect(read(false)).not.toContain("[missing]");
 		expect(read()).not.toContain(hidden);
 		expect(checkpoint.summary).toEqual(body);
 		expect(s.getBranch()).toEqual(source);

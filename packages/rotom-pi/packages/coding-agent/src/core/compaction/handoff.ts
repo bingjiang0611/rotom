@@ -180,7 +180,9 @@ export function resolveHandoff(
 	const cite = (s: Available, purpose: Purpose): string => {
 		if (selected.size >= MAX_SOURCES && !selected.has(s.id)) return MISSING;
 		selected.set(s.id, { id: s.id, index: s.index, purpose });
-		return canRecall ? `@${s.id}` : MISSING;
+		// A verified source remains valid when the tool is disabled. Preserve
+		// its provenance without claiming that the evidence went missing.
+		return canRecall ? `@${s.id}` : "";
 	};
 	// Allocate space to user evidence before processing a potentially long list of citations.
 	const mentioned = new Set([...clean.matchAll(CODE)].map((match) => `[[S${match[2]}]]`));
@@ -226,10 +228,11 @@ export function resolveHandoff(
 		const s = byCode.get(`[[S${n}]]`);
 		if (!s) return MISSING;
 		if (kind === "O") omitted.set(s.code, "Details condensed. Recheck before revisiting this decision.");
+		const address = cite(s, kind === "O" ? "omitted" : "evidence");
 		// Keep references tokenizable even if a model emits "note[[S1]][[S2]]".
 		const before = /[\w./@-]/u.test(clean[start - 1] ?? "") ? " " : "";
 		const after = /[\w/[-]/u.test(clean[start + token.length] ?? "") ? " " : "";
-		return before + cite(s, kind === "O" ? "omitted" : "evidence") + after;
+		return address ? before + address + after : before && after;
 	});
 	for (const s of sources.slice().reverse()) {
 		if (plan.truncated.has(s.code)) omitted.set(s.code, "Tool data truncated. Inspect original if details matter.");
@@ -243,7 +246,7 @@ export function resolveHandoff(
 	for (const [code, reason] of omitted) {
 		const s = byCode.get(code)!;
 		if (selected.size >= MAX_SOURCES && !selected.has(s.id)) break;
-		const line = `\n- ${reason} ${canRecall ? `@${s.id}` : MISSING}`;
+		const line = `\n- ${reason}${canRecall ? ` @${s.id}` : ""}`;
 		if (block.length + line.length > OMITTED_LIMIT) break;
 		cite(s, "omitted");
 		block += line;
@@ -322,7 +325,7 @@ export function projectHandoff(
 					...m,
 					summary: valid
 						? [CHANGED, valid.quotes].filter(Boolean).join("\n\n")
-						: m.summary.replace(ADDRESS, (ref, id) => (addresses.has(id) ? "[missing]" : ref)),
+						: m.summary.replace(ADDRESS, (ref, id) => (addresses.has(id) ? "" : ref)),
 				},
 	);
 	const entries = [{ ...current, messages }, ...projection.entries.slice(1)];
