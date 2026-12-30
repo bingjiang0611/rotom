@@ -52,6 +52,12 @@ async function checkpoint(history: string, prefix?: string, options: Partial<Com
 }
 
 describe("bounded handoff", () => {
+	it("rejects an unstructured instruction when only a few characters would fit", async () => {
+		const note = "Write only after confirmation.";
+		await expect(checkpoint(note, undefined, { summaryTokensAvailable: 2 })).rejects.toThrow(/budget/u);
+		expect(await checkpoint(note, undefined, { summaryTokensAvailable: 8 })).toBe(note);
+	});
+
 	it.each([-1, 0, 1])("keeps active siblings of Done at the body limit + %i", async (delta) => {
 		const start =
 			"## Contract Anchors\n- Goal: export\n- Active Constraints: no deploy\n- Modified Files: none\n- Current Blocker / Next Action: check\n\n## Goal\nexport\n\n## Constraints & Preferences\n- 禁止发布\n\n## Progress\n### Done\n- ";

@@ -160,6 +160,17 @@ export function checkpointBudget(messages: AgentMessage[], window: number, setti
 	return window - settings.reserveTokens - (system ? estimateTokens(system) : 0);
 }
 
+/** The checkpoint must stay strictly below the threshold, including the whole protected tool batch. */
+export function summaryTokenBudget(projection: SessionProjection, cut: number, available: number): number {
+	let remaining = available - 1;
+	for (let i = cut; i < projection.entries.length; i++) {
+		for (const message of projection.entries[i].messages) {
+			if (message.role !== "system") remaining -= estimateTokens(message);
+		}
+	}
+	return remaining;
+}
+
 const ESTIMATED_IMAGE_CHARS = 4800;
 
 function estimateTextAndImageContentChars(content: string | Array<{ type: string; text?: string }>): number {

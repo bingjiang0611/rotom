@@ -6,7 +6,7 @@ import type { Extension } from "../extensions/types.ts";
 import { createCompactionSummaryMessage } from "../messages.ts";
 import type { SessionEntry, SessionManager, SessionProjection } from "../session-manager.ts";
 import { type CompactionPreparation, type CompactionResult, prepareCompaction } from "./compaction.ts";
-import { type CompactionSettings, checkpointBudget, estimateTokens } from "./context-estimation.ts";
+import { type CompactionSettings, checkpointBudget, estimateTokens, summaryTokenBudget } from "./context-estimation.ts";
 import { isHistoryCurrent } from "./history-boundary.ts";
 
 const background = new AsyncLocalStorage<boolean>();
@@ -144,15 +144,10 @@ export function checkpointFits(result: CompactionResult, { manager, settings, mo
 	const cut = projection.entries.findIndex((entry) => entry.sourceEntry.id === result.firstKeptEntryId);
 	if (cut < 0) return false;
 	const budget = checkpointBudget(projection.messages, model.contextWindow, settings);
-	let tokens = estimateTokens(
+	const tokens = estimateTokens(
 		createCompactionSummaryMessage(result.summary, result.tokensBefore, new Date().toISOString()),
 	);
-	for (let i = cut; i < projection.entries.length; i++) {
-		for (const message of projection.entries[i].messages) {
-			if (message.role !== "system") tokens += estimateTokens(message);
-		}
-	}
-	return tokens < budget;
+	return tokens <= summaryTokenBudget(projection, cut, budget);
 }
 
 /** One speculative checkpoint per session. Only the foreground may apply it. */

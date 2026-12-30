@@ -16,7 +16,12 @@ import {
 	type SessionProjection,
 } from "../session-manager.ts";
 import { combineUsage } from "../usage-totals.ts";
-import { type CompactionSettings, checkpointBudget, estimateProjectedContextTokens } from "./context-estimation.ts";
+import {
+	type CompactionSettings,
+	checkpointBudget,
+	estimateProjectedContextTokens,
+	summaryTokenBudget,
+} from "./context-estimation.ts";
 import { findProjectedCutPoint } from "./cut-point.ts";
 import { buildFileEvidence, carriedFileListSuffix, checkpointFileOps, type FileEvidence } from "./file-evidence.ts";
 import {
@@ -120,6 +125,8 @@ export interface CompactionPreparation {
 	/** Whether this is a split turn (cut point in middle of turn) */
 	isSplitTurn: boolean;
 	tokensBefore: number;
+	/** Room beside the retained request view at preparation time. Rechecked before commit. */
+	summaryTokensAvailable?: number;
 	/** Summary from previous compaction, for iterative update */
 	previousSummary?: string;
 	/** Exact Pi-appended suffix backed by fileOps; omitted only by built-in summarization. */
@@ -224,6 +231,9 @@ export function prepareCompaction(
 		turnPrefixMessages,
 		isSplitTurn: cutPoint.isSplitTurn,
 		tokensBefore,
+		summaryTokensAvailable: options.model?.contextWindow
+			? summaryTokenBudget(display, cutPoint.firstKeptEntryIndex, available)
+			: undefined,
 		previousSummary,
 		previousSummaryFileListSuffix,
 		fileOps,
@@ -261,6 +271,9 @@ export async function compact(
 ): Promise<CompactionResult> {
 	const { firstKeptEntryId, messagesToSummarize, turnPrefixMessages, isSplitTurn, tokensBefore, fileOps } =
 		preparation;
+	if (preparation.summaryTokensAvailable !== undefined && preparation.summaryTokensAvailable <= 0) {
+		throw new Error("Compaction summary exceeds budget beside the retained messages");
+	}
 	// Preserve the full extension-visible checkpoint. Only the built-in summary omits
 	// the carried suffix; check again because a before-compact hook may edit preparation.
 	const carried = preparation.previousSummaryFileListSuffix;
@@ -361,14 +374,17 @@ export async function compact(
 		...messagesToSummarize,
 		...turnPrefixMessages,
 	]);
-	summary = finalizeCompactionSummary({
-		summary: evidence.summary,
-		modifiedFiles: files.confirmedFiles,
-		fileSuffix: files.fileSuffix,
-		handoff: buildHandoffAdvisory(preparation.compactionCount ?? 0, preparation.compactionIntervals ?? []),
-		quotes: evidence.quotes,
-		omitted: evidence.omitted,
-	});
+	summary = finalizeCompactionSummary(
+		{
+			summary: evidence.summary,
+			modifiedFiles: files.confirmedFiles,
+			fileSuffix: files.fileSuffix,
+			handoff: buildHandoffAdvisory(preparation.compactionCount ?? 0, preparation.compactionIntervals ?? []),
+			quotes: evidence.quotes,
+			omitted: evidence.omitted,
+		},
+		preparation.summaryTokensAvailable,
+	);
 	const details: CompactionDetails = summary.endsWith(files.fileSuffix)
 		? files.details
 		: buildFileEvidence(fileOps, 0).details;

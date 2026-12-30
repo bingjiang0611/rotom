@@ -153,6 +153,72 @@ it("allows a dispatched tool result to enter history once a terminal error remai
 });
 
 describe("foreground checkpoint capacity", () => {
+	it("keeps an undelivered receipt and mandatory sections by trimming completed work to the remaining room", async () => {
+		const h = await createHarness({
+			models: [{ id: "window", contextWindow: 6000, maxTokens: 4096 }],
+			tools: [],
+			settings: {
+				compaction: { enabled: false, keepRecentTokens: 300, reserveTokens: 1000 },
+				retry: { enabled: false },
+			},
+		});
+		onTestFinished(h.cleanup);
+		const s = h.sessionManager;
+		s.appendMessage({ role: "user", content: "Never resubmit.", timestamp: 1 });
+		s.appendMessage(fauxAssistantMessage("previous work"));
+		s.appendMessage({ role: "user", content: "Check the result.", timestamp: 2 });
+		const call = s.appendMessage(
+			fauxAssistantMessage(fauxToolCall("status", {}, { id: "pending" }), { stopReason: "toolUse" }),
+		);
+		const receipt = `${"x".repeat(11700)}RECEIPT-42`;
+		s.appendMessage({
+			role: "toolResult",
+			toolName: "status",
+			toolCallId: "pending",
+			content: [{ type: "text", text: receipt }],
+			isError: false,
+			timestamp: 3,
+		});
+		h.setResponses([
+			fauxAssistantMessage(
+				"## Goal\nKeep data.\n## Progress\n### Done\n" +
+					"old ".repeat(3000) +
+					"\n### In Progress\nCheck the ledger.\n### Blocked\nAwaiting confirmation.",
+			),
+			fauxAssistantMessage("## Original Request\nInspect the receipt."),
+		]);
+		const result = await h.session.compact();
+		expect(result.firstKeptEntryId).toBe(call);
+		expect(result.estimatedTokensAfter).toBeLessThan(5000);
+		for (const text of [
+			"Never resubmit.",
+			"Check the ledger.",
+			"Awaiting confirmation.",
+			"Inspect the receipt.",
+			"omitted",
+		]) {
+			expect(result.summary).toContain(text);
+		}
+		expect(JSON.stringify(h.session.messages)).toContain(receipt);
+		expect(h.faux.state.callCount).toBe(2);
+	});
+
+	it("does not request a summary when the protected tail alone exceeds the available window", async () => {
+		const h = await createHarness({
+			models: [{ id: "window", contextWindow: 6000, maxTokens: 4096 }],
+			tools: [],
+			settings: { compaction: { enabled: false, keepRecentTokens: 1, reserveTokens: 1000 } },
+		});
+		onTestFinished(h.cleanup);
+		h.sessionManager.appendMessage({ role: "user", content: "Keep this history.", timestamp: 1 });
+		h.sessionManager.appendMessage(fauxAssistantMessage("done"));
+		h.sessionManager.appendMessage({ role: "user", content: "x".repeat(20000), timestamp: 2 });
+		h.setResponses([fauxAssistantMessage("## Goal\nReview the request.")]);
+		await expect(h.session.compact()).rejects.toThrow(/budget/u);
+		expect(h.sessionManager.getBranch().some((e) => e.type === "compaction")).toBe(false);
+		expect(h.faux.state.callCount).toBe(0);
+	});
+
 	for (const reason of ["manual", "threshold"] as const) {
 		for (const oversized of [true, false]) {
 			it(`${reason} ${oversized ? "rejects an oversized" : "commits a fitting"} summary plus retained tail`, async () => {

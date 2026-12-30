@@ -255,7 +255,11 @@ interface CheckpointParts {
 }
 
 /** Reserve critical work first. Attach optional whole blocks only if they fit, keeping the file suffix last. */
-export function finalizeCompactionSummary(parts: CheckpointParts): string {
+export function finalizeCompactionSummary(
+	parts: CheckpointParts,
+	availableTokens = MAX_COMPACTION_SUMMARY_TOKENS,
+): string {
+	const limit = Math.min(availableTokens, MAX_COMPACTION_SUMMARY_TOKENS) * 4;
 	const sections = parseSections(parts.summary);
 	const split = sections.findLastIndex((s) => s.title === SPLIT);
 	const body = sections.flatMap((s, i) => {
@@ -278,7 +282,8 @@ export function finalizeCompactionSummary(parts: CheckpointParts): string {
 		lines.length ? [bodyChars ? "\n\n## Contract Anchors" : "## Contract Anchors", ...lines].join("\n") : "";
 	// Constraints that only appear in model-provided anchors are irreplaceable. Generated duplicates are optional.
 	const base = anchor(reported);
-	let room = Math.max(0, MAX_COMPACTION_SUMMARY_CHARS - reserved - base.length);
+	let room = limit - reserved - base.length;
+	if (room < 0) throw new Error("Compaction summary exceeds budget for required work and anchors");
 	const keep = (text?: string) => {
 		if (!text || text.length > room) return "";
 		room -= text.length;
@@ -296,9 +301,7 @@ export function finalizeCompactionSummary(parts: CheckpointParts): string {
 	const fileSuffix = keep(parts.fileSuffix);
 	const handoff = keep(block(parts.handoff));
 	const additions = anchors + handoff + quotes + omitted + fileSuffix;
-	if (additions.length > MAX_COMPACTION_SUMMARY_CHARS)
-		throw new Error("Compaction summary exceeds budget for required anchors");
-	const bounded = trimSections(body, MAX_COMPACTION_SUMMARY_CHARS - additions.length);
+	const bounded = trimSections(body, limit - additions.length);
 	assertSummaryContent(bounded + anchors, "Compaction summary");
 	return bounded + additions;
 }
