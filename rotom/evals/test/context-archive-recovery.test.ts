@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 // Exercise the actual installed extension with its own Pi. Inspect the very first
 // provider request: an accurate footer and a later checkpoint can both mask a late cut.
-it.each(["fork", "reopen", "live"])("re-estimates unavailable archive bytes before dispatch on %s", async mode => {
+it.each(["fork", "reopen", "live", "repeat previews"])("verifies the installed request projection on %s", async mode => {
 	const dir = await realpath(await mkdtemp(join(tmpdir(), "rotom-archive-")));
 	onTestFinished(() => rm(dir, { recursive: true, force: true }));
 	const agentDir = join(dir, "agent");
@@ -27,11 +28,14 @@ it.each(["fork", "reopen", "live"])("re-estimates unavailable archive bytes befo
 	const model = { id: "cm-archive", contextWindow: 10000, maxTokens: 1000 };
 	const faux = ai.fauxProvider({ provider: model.id, api: model.id, models: [model] });
 	let results = 0;
-	const requests: { summary: boolean; estimated: number; original: number }[] = [];
+	let repeat = false, previews = 0;
+	const requests: { summary: boolean; estimated: number; original: number; digest: string }[] = [];
 	const respond = (ctx: TranscriptContext) => {
 		const summary = !ai.getCurrentTools(ctx.messages).length;
 		const original = ctx.messages.filter(m => m.role === "toolResult" && ai.contentText(m.content).length === 8192).length;
-		requests.push({ summary, original, estimated: ctx.messages.reduce((s, m) => s + pi.estimateTokens(m), 0) });
+		const digest = createHash("sha256").update(JSON.stringify(ctx.messages, (key, value) =>
+			key === "timestamp" || key === "durationMs" ? undefined : value)).digest("hex");
+		requests.push({ summary, original, digest, estimated: ctx.messages.reduce((s, m) => s + pi.estimateTokens(m), 0) });
 		if (summary) return ai.fauxAssistantMessage("## Goal\nInspect the local shards.\n## Next Steps\nContinue.");
 		if (results === 7) return ai.fauxAssistantMessage("verified");
 		const call = ai.fauxToolCall("synthetic", { index: results }, { id: "r" + results++ });
@@ -50,6 +54,13 @@ it.each(["fork", "reopen", "live"])("re-estimates unavailable archive bytes befo
 			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
 			systemPrompt: "Synthetic lifecycle test assistant.",
 			extensionFactories: [{ name: "synthetic", factory(api) {
+				api.on("turn_end", (_, context) => {
+					if (!repeat) return;
+					for (let i = 0; i < 5; i++) {
+						context.getContextUsage();
+						previews++;
+					}
+				});
 				api.registerTool({ name: "synthetic", label: "Synthetic", description: "Read one fixture.",
 					parameters: { type: "object", properties: { index: { type: "integer" } } },
 					async execute() { return { content: [{ type: "text", text: "x".repeat(8192) }], details: {} }; },
@@ -72,6 +83,20 @@ it.each(["fork", "reopen", "live"])("re-estimates unavailable archive bytes befo
 		expect(events).toEqual(["deferred"]);
 		expect(session.getContextUsage()!.tokens).toBeLessThan(9000);
 		expect(requests.at(-1)!.original).toBeLessThan(7);
+		if (mode === "repeat previews") {
+			const reference = requests.splice(0);
+			session.dispose();
+			repeat = true;
+			results = 0;
+			faux.setResponses(Array.from({ length: 18 }, () => respond));
+			session = await create(pi.SessionManager.create(dir, join(dir, "sessions")));
+			await session.prompt("Inspect all.");
+			expect(previews).toBeGreaterThanOrEqual(35);
+			expect(requests).toEqual(reference);
+			expect(events).toEqual(["deferred", "deferred"]);
+			expect(fetch).not.toHaveBeenCalled();
+			return;
+		}
 		if (mode !== "fork") await rm(join(source.getSessionDir(), "sol-pi", source.getSessionId(), "observation-pack", "objects"),
 			{ recursive: true });
 		if (mode !== "live") {
