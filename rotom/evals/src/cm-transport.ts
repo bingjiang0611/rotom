@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
@@ -25,6 +26,27 @@ type Options = {
 
 function object(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/** Positions in consecutive main payloads. No payloads or digests leave the observer. */
+export function trackCmPrefix() {
+	const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+	let previous: { header: string; rows: string[] } | undefined;
+	return (payload: unknown) => {
+		const body = object(payload);
+		const messages = body.messages ?? body.input ?? body.contents;
+		const prior = previous;
+		if (!Array.isArray(messages)) {
+			previous = undefined;
+			return null;
+		}
+		const header = digest([body.system, body.instructions, body.tools]);
+		const rows = messages.map(digest);
+		previous = { header, rows };
+		if (!prior) return null;
+		const index = prior.rows.findIndex((value, i) => value !== rows[i]);
+		return { changed: index < 0 ? null : index, header: prior.header !== header };
+	};
 }
 
 function matchesModel(model: Model<Api>, selected: CmRoute) {
@@ -82,8 +104,10 @@ export async function instrumentCmRuntime(
 	const original = runtime.streamSimple.bind(runtime);
 	const pending = new Set<Promise<void>>();
 	const stop = new AbortController();
+	const prefix = trackCmPrefix();
 	const stats = {
 		attempts: 0, verified: 0, mismatch: false, statuses: [] as number[], window: 0,
+		prefixes: [] as ReturnType<typeof prefix>[],
 		errors: 0, aborted: 0, accountingFailed: false, main: 0, background: 0, summary: 0, rawReceipts: 0,
 	};
 	const mismatch = (): never => {
@@ -127,7 +151,9 @@ export async function instrumentCmRuntime(
 						if (verified || !matchesModel(actual, route)) return mismatch();
 						const replacement = await request.onPayload?.(payload, actual);
 						signal.throwIfAborted();
-						if (!matchesPayload(replacement === undefined ? payload : replacement, route)) return mismatch();
+						const final = replacement === undefined ? payload : replacement;
+						if (!matchesPayload(final, route)) return mismatch();
+						if (kind === "main") stats.prefixes.push(prefix(final));
 						verified = true;
 						stats.verified++;
 						return replacement;

@@ -76,12 +76,12 @@ export function summarizeCredits(entries: readonly unknown[], sessionId: string)
 	return { reported, unknown, credits: reported ? credits : null, nonBillable };
 }
 
-function observe() {
+function observe(mainRequests: () => number) {
 	let started = 0,
 		isBackground = () => false;
 	const times = new Map<string, number>();
 	const completed: number[] = [];
-	const checks: { reason: string; ms: number; outcome: string; before: number; after?: number }[] = [];
+	const checks: { reason: string; ms: number; outcome: string; before: number; after?: number; mainBefore: number }[] = [];
 	let before = 0;
 	const candidates: {
 		reason: string;
@@ -132,6 +132,7 @@ function observe() {
 			completed.push(now);
 			checks.push({
 				reason: event.reason,
+				mainBefore: mainRequests(),
 				ms: now - started,
 				outcome: obj(event.compactionEntry.details).precomputed ? "background" : event.fromExtension ? "extension" : "foreground",
 				before,
@@ -139,11 +140,12 @@ function observe() {
 			});
 		});
 		pi.on("session_compact_failed", (event) => {
-			checks.push({ reason: event.reason, ms: performance.now() - started, outcome: event.aborted ? "cancelled" : "failed", before });
+			checks.push({ reason: event.reason, mainBefore: mainRequests(), ms: performance.now() - started, outcome: event.aborted ? "cancelled" : "failed", before });
 		});
 		pi.on("session_compact_deferred", (event) => {
 			checks.push({
 				reason: event.reason,
+				mainBefore: mainRequests(),
 				ms: performance.now() - started,
 				outcome: "deferred",
 				before,
@@ -249,11 +251,11 @@ export async function runReplay(args: string[]) {
 			: ["ultimate", "gpt-6.3-astra", "gemini-4-neon", "ultimate"];
 	if (trip && switchIds[0] !== selection.route.id) throw new Error("Wrong route for handoff");
 	let selected: CmRoute = selection.route;
-	const tracker = observe();
 	let started = 0;
 	const meter = new CmMetrics(() => (started ? performance.now() - started : 0));
 	const signal = AbortSignal.timeout(30 * 60_000);
 	let tx: Awaited<ReturnType<typeof instrumentCmRuntime>> | undefined;
+	const tracker = observe(() => tx?.stats.main ?? 0);
 	let runtime: import("./product-runtime.ts").ProductRuntimeSelection["runtime"]["ModelRuntime"]["prototype"] | undefined;
 	let workspaceConfig = "",
 		threshold = 0,
@@ -457,6 +459,7 @@ export async function runReplay(args: string[]) {
 		run,
 		stats,
 		checks: verdict?.checks,
+		activity: verdict?.activity,
 		duplicateWrites: verdict?.duplicateWrites,
 		firstActions,
 		observed,

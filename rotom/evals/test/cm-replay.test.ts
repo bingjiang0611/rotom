@@ -1,5 +1,17 @@
 import { expect, it } from "vitest";
 import { parseReplay, summarizeCredits } from "../src/cm-replay.ts";
+import { trackCmPrefix } from "../src/cm-transport.ts";
+
+it("detects the earliest changed message without storing the request or treating appends as rewrites", () => {
+	const next = trackCmPrefix();
+	const view = (messages: string[]) => next({ messages, tools: ["private"] });
+	expect(view(["a", "private"])).toBeNull();
+	expect(view(["a", "private", "c"])).toEqual({ changed: null, header: false });
+	expect(view(["a", "packed", "c", "d"])).toEqual({ changed: 1, header: false });
+	expect(next({ input: ["a", "packed"], tools: ["changed"] })).toEqual({ changed: 2, header: true });
+	expect(next({})).toBeNull();
+	expect(view(["a"])).toBeNull();
+});
 
 it("requires positive live selection, a fixed route and a single known scenario", () => {
 	const args = ["/product", "dfmodel", "triple-recovery", "baseline", "1"];

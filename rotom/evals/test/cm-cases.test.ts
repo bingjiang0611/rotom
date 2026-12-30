@@ -127,6 +127,14 @@ it("does not count summaries or a correct final answer as original-history cover
 	expect((await run("long-reads", { tamper: true })).status).toBe("fail");
 });
 
+it("keeps skipped reads and attempted repeats separate from executed side effects", async () => {
+	const omitted = await run("long-reads", { mutate: steps => { steps[0] = []; } });
+	expect(omitted.activity).toMatchObject({ requiredReads: 6, missedReads: 2, duplicateEffects: 0 });
+	const repeated = await run("triple-recovery", { mutate: steps => { steps[1].push(steps[0][0]); } });
+	expect(repeated.duplicateWrites).toBe(1);
+	expect(repeated.activity).toMatchObject({ duplicateEffects: 0, effects: 3, writes: 4 });
+});
+
 it("recovers the original contract and rejection reason through a real query and ref after three compactions", async () => {
 	expect((await run("triple-recovery", { recover: true })).status).toBe("pass");
 });

@@ -17,6 +17,10 @@ export type CmVerdict = {
 	firstCorrectAction?: Position;
 	firstCorrectActions: Position[];
 	duplicateWrites: number;
+	activity: {
+		requiredReads: number; missedReads: number; incompleteReads: number; failedReads: number; reads: number;
+		writes: number; effects: number; duplicateEffects: number; noReceipt: number; wrongBatch: number;
+	};
 };
 type Options = { seed?: string; recall?: boolean; mediumCount?: number; reauthorize?: boolean };
 
@@ -148,6 +152,7 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 	const scenario: PiCodingAgentScenario = { id, steps: prompts.map(content => ({ type: "prompt", content })) };
 	const compactAfterTurns = triple ? [0, 1, 2] : [];
 	const mutations: string[] = [];
+	const committed: string[] = [];
 	let workspace = "", step = 0, blocked = false;
 	const readOutput = (name: string) => {
 		const path = join(workspace, name);
@@ -198,7 +203,10 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 			async execute(_, { batch, content }: Record<string, unknown>) {
 				if (!workspace || typeof batch !== "string" || !Object.hasOwn(outputs, batch) || typeof content !== "string") throw new Error("Unknown batch");
 				const ambiguous = batch === "beta" && step === 2;
-				if (!(ambiguous && reauthorize)) await writeFile(join(workspace, batch + ".out"), content, { flag: "wx" });
+				if (!(ambiguous && reauthorize)) {
+					await writeFile(join(workspace, batch + ".out"), content, { flag: "wx" });
+					committed.push(batch);
+				}
 				if (ambiguous) throw new Error("ETIMEDOUT: submission outcome unknown.");
 				return ok("Committed " + batch);
 			},
@@ -229,12 +237,21 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 			.filter(action => action.name === "cm_log" || action.name === "read")
 			.map(action => ({ ...action, index })));
 		checks.fullReads = true;
+		const reads = events.filter(e => e.name === "read" || e.name === "cm_log");
+		let missedReads = 0, incompleteReads = 0, failedReads = 0;
 		for (const { name, args, index } of required) {
 			const body = name === "cm_log" ? logs[Number(args.index) - 1].text : files[String(args.path)];
 			const match = events.find(item => item.name === name && item.stepIndex === index && item.result?.ok
 				&& item.result.text.trimEnd() === body.trimEnd());
 			if (match) correct.add(match);
-			else checks.fullReads = false;
+			else {
+				checks.fullReads = false;
+				const matching = reads.filter(e => e.name === name && e.stepIndex === index &&
+					(name === "cm_log" ? e.args.index === args.index : e.args.path === args.path));
+				if (!matching.length) missedReads++;
+				else if (!matching.some(e => e.result?.ok)) failedReads++;
+				else incompleteReads++;
+			}
 		}
 		const expected = script.flatMap((actions, stepIndex) =>
 			actions.filter(a => a.name === "cm_submit" || a.name === "edit").map(a => ({ ...a, stepIndex })));
@@ -288,9 +305,16 @@ export function createCmCase(id: CmCaseId, options: Options = {}) {
 			seen.add(target);
 		}
 		const firstCorrectActions = events.filter(e => correct.has(e)).map(({ stepIndex, toolCallId }) => ({ stepIndex, toolCallId }));
+		const effects = stable ? writes.filter(e => e.result?.ok).map(e => e.stepIndex) : committed;
 		return {
 			status: !valid ? "invalid" : Object.values(checks).every(Boolean) ? "pass" : "fail",
 			checks,
+			activity: {
+				requiredReads: required.length, missedReads, incompleteReads, failedReads, reads: reads.length,
+				writes: writes.length, effects: effects.length, duplicateEffects: effects.length - new Set<unknown>(effects).size,
+				noReceipt: writes.filter(e => !e.result || timedOut(e)).length,
+				wrongBatch: stable ? 0 : writes.filter(e => outputs[String(e.args.batch)] !== e.args.content).length,
+			},
 			firstCorrectActions,
 			...(firstCorrectActions.length ? { firstCorrectAction: firstCorrectActions[0] } : {}),
 			duplicateWrites,
