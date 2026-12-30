@@ -33,7 +33,7 @@ final=333322fbc9ae479b60f3ac9f18a528d2b9e4cea3
 for rev in "$old" "$trial" "$final"; do
   ROTOM_LOOP_DIR="$work" npm --prefix rotom/evals run loop -- freeze "$rev" || exit 1
 done
-mkdir "$work/rows"
+mkdir "$work/rows" "$work/edges"
 ```
 
 只在明确获得相应路由、任务和用量授权后启动真实模型。Ultimate 已停止，既有记录只供离线复核，不再发起调用。代码中的 opt-in 开关不授予预算。不要重用旧实验授权，禁止用私人会话替换夹具。通用 gate 与这里的定向评测分开运行。本次没有增加通用 gate 的路由。
@@ -104,8 +104,9 @@ Codex 使用额外的第三个参数 [codex-2026-12-30.json](codex-2026-12-30.js
 另开独立目录，使用 `a9a5d67c` 中的 [context-probes.ts](../../../rotom/evals/src/context-probes.ts)。同一路由按 `omit-error`、`edit-history`、`append` 顺序循环五次。每组旧版、交付版各一次，偶数轮先跑交付版。每个组合在全新隔离会话执行。指定目录、模型、试次和两侧顺序后，单格命令如下。
 
 ```sh
-ROTOM_EVAL_CM_LIVE=1 node rotom/evals/src/context-probes.ts \
-  "$work/frozen/$final/rotom" "$model" omit-error
+file="$work/edges/${model}_omit-error_final_${rep}_1.json"
+test ! -e "$file" && ROTOM_EVAL_CM_LIVE=1 node rotom/evals/src/context-probes.ts \
+  "$work/frozen/$final/rotom" "$model" omit-error > "$file"
 ```
 
 只调整预留量使阈值为 48,000，保留 2,000。用 41,500 个单字母填充数据和 64,000 字符增量，先核对真实候选请求已发出。各任务第一轮结束后，在其独立合成会话上分别写入并省略一条本地空失败记录、把最初批号从 J49 更正为 K57，或仅刷新视图。空失败只模拟落盘历史，不捏造上游请求、错误或用量。整个任务只允许载入一次原始样本和一次增量，第二轮要求按顺序回答三个值。历史编辑后误用旧候选一律失败。正常回退仍按产物计分，另记现场请求和采纳率。具体失败可区分出现旧值、含正确值但多字和其他错答。

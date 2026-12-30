@@ -180,5 +180,18 @@
 		"evidence": "improved",
 		"decision": "shipped",
 		"source": "docs/agent/cm-results/functional.md"
+	},
+	{
+		"schema": "rotom-loop-ledger/v1",
+		"id": "L-2026-12-30-cm-version-pairs",
+		"date": "2026-12-30",
+		"title": "Compare the installed context manager with the frozen product",
+		"hypothesis": "A shared request view and recoverable checkpoints should make sustained tasks more reliable without increasing end-to-end work.",
+		"change": "eval",
+		"measurement": "8422e36a vs 333322fb. Four scenarios, five rotating pairs on each of DeepSeek xhigh, dfmodel high and Codex xhigh. Ultimate stopped after 4 pairs and one additional candidate task. One provider failure on each Qoder route. Neon blocked by HTTP 429.",
+		"result": "DeepSeek 20/20 to 19/20, median 28.53 to 28.83 s. dfmodel 17/20 to 18/20, 41.09 to 48.16 s. Codex 15/20 both, 85.96 to 97.80 s. DeepSeek mixed pressure 52.59 to 41.14 s with 5/5 both. Additional recovery pairs: DeepSeek 5/10 to 9/10, dfmodel 8/10 both. No duplicate effects in the paired matrix. Separate general behavior gate regressed. Complete cost unknown, no rollout or general speed claim.",
+		"evidence": "inconclusive",
+		"decision": "closed",
+		"source": "docs/agent/cm-delivery-2026-12-30.md"
 	}
 ]
