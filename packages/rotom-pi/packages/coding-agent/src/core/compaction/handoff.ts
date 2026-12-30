@@ -171,11 +171,17 @@ export function fitUserExcerpts(evidence: ResolvedHandoff, room: number): Resolv
 	let left = room - USER_HEADER.length - notice.length;
 	let start = lines.length;
 	while (start > 0 && lines[start - 1].length <= left) left -= lines[--start].length;
-	if (start === lines.length) throw new Error("Compaction summary exceeds budget for latest user correction");
+	let text = USER_HEADER + lines.slice(start).join("") + notice;
+	if (start === lines.length) {
+		const ref = lines.at(-1)?.match(/^\n- (@[\w-]+) /u)?.[1];
+		const warning = "[User excerpts omitted. Verify current authorization before acting.]";
+		text = ref && warning.length + ref.length + 1 <= room ? `${warning} ${ref}` : warning;
+		if (text.length > room) throw new Error("Compaction summary exceeds budget for latest user correction");
+	}
 	const dropped = new Set(ordered.slice(0, start).map((s) => s.id));
 	return {
 		...evidence,
-		quotes: USER_HEADER + lines.slice(start).join("") + notice,
+		quotes: text,
 		handoff: {
 			version: 1,
 			sources: handoff.sources.map((s) => (dropped.has(s.id) ? { ...s, purpose: "omitted" } : s)),

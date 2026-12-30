@@ -52,6 +52,27 @@ async function checkpoint(history: string, prefix?: string, options: Partial<Com
 }
 
 describe("bounded handoff", () => {
+	it.each([true, false])(
+		"keeps a full required goal and marks missing excerpts when no complete line fits (lookup %s)",
+		async (canRecall) => {
+			const s = SessionManager.inMemory();
+			const latest = s.appendMessage({ ...request, content: "Stop writes.".padEnd(271, "a") });
+			s.appendMessage({ ...request, content: "Status?" });
+			const plan = prepareCompaction(
+				s.getBranch(),
+				{ ...DEFAULT_COMPACTION_SETTINGS, keepRecentTokens: 1 },
+				{ canRecall },
+			)!;
+			const goal = `## Goal\n${"g".repeat(15900)}`;
+			const summary = await checkpoint(goal, undefined, plan);
+			expect(summary.length).toBeLessThanOrEqual(limit);
+			expect(summary).toContain(goal);
+			expect(summary).toMatch(/user.*omitted/i);
+			expect(summary).not.toContain("Stop writes.");
+			expect(summary.includes(`@${latest}`)).toBe(canRecall);
+		},
+	);
+
 	it.each([false, true])(
 		"retains a short later revocation when the entire quotation block cannot fit (lookup %s)",
 		async (canRecall) => {
