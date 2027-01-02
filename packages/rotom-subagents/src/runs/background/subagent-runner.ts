@@ -101,6 +101,7 @@ import { OWNER_LIFELINE_ENV, trackOwnedLifeline } from "../shared/owner-lifeline
 import { createRunnerDrain } from "./runner-drain.ts";
 import { createSteeringStatus, recordSteeringRequest, steeringStatus, terminalSteeringNoticeState, updateSteeringTarget } from "./steering.ts";
 import { attachPostExitStdioGuard, trySignalChild } from "../../shared/post-exit-stdio-guard.ts";
+import { PUBLIC_NAME_MAX_LENGTH, publicRunIdentity } from "../../shared/display-text.ts";
 import { PROMPT_REDACTED, detectSubagentError, extractTextFromContent, extractToolArgsPreview, getFinalOutput, hasEmptyTerminalAssistantResponse, readStatus } from "../../shared/utils.ts";
 
 import { evaluateCompletionMutationGuard } from "../shared/completion-guard.ts";
@@ -2461,6 +2462,7 @@ async function runSubagent(
 		...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 		lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 		runId: id,
+		runnerProcessInstanceId: config.runnerProcessInstanceId,
 		...(config.sessionId ? { sessionId: config.sessionId } : {}),
 		...(config.completionOwnerId ? { completionOwnerId: config.completionOwnerId } : {}),
 		mode: config.resultMode ?? (flatSteps.length > 1 ? "chain" : "single"),
@@ -2620,11 +2622,15 @@ async function runSubagent(
 		if (!state || finalResultCommitted || !config.sessionId) return;
 		const now = statusPayload.endedAt ?? statusPayload.lastUpdate ?? Date.now();
 		const summary = statusResultSummary(state);
+		const publicTitle = publicRunIdentity(statusPayload.steps, PUBLIC_NAME_MAX_LENGTH).displayTitle;
 		runPersistence.write(resultPath, omitUndefinedProperties({
 			...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
 			runId: id,
+			runnerProcessInstanceId: config.runnerProcessInstanceId,
+			startedAt: statusPayload.startedAt,
+			...(publicTitle ? { displayTitle: publicTitle } : {}),
 			agent: statusPayload.steps.length === 1 ? statusPayload.steps[0]!.agent : statusPayload.mode === "parallel" ? `parallel:${statusPayload.steps.map((step) => step.agent).join("+")}` : `chain:${statusPayload.steps.map((step) => step.agent).join("->")}`,
 			mode: statusPayload.mode,
 			success: state === "complete",
@@ -2770,10 +2776,10 @@ async function runSubagent(
 		}
 		for (const run of nestedRuns(registry.children)) {
 			if (run.state !== "running" && run.state !== "queued") continue;
-			const nestedAsyncDir = run.asyncDir ?? resolveNestedAsyncDir(config.nestedRoute.rootRunId, run);
+			const nestedAsyncDir = resolveNestedAsyncDir(config.nestedRoute.rootRunId, run);
 			if (!nestedAsyncDir) continue;
 			try {
-				deliverStopRequest(omitUndefinedProperties({ asyncDir: nestedAsyncDir, pid: run.pid, source: "ancestor-stop" }));
+				deliverStopRequest(omitUndefinedProperties({ asyncDir: nestedAsyncDir, pid: run.pid, nested: run, source: "ancestor-stop" }));
 			} catch (error) {
 				appendJsonl(eventsPath, JSON.stringify({
 					type: "subagent.nested.stop_failed",
@@ -3606,6 +3612,7 @@ async function runSubagent(
 	// it cannot deliver OS signals (e.g. ENOSYS on Windows) or when steering a
 	// live child. Interrupts still route into the same graceful interruptRunner().
 	const disposeControlInbox = watchAsyncControlInbox(asyncDir, {
+		runnerProcessInstanceId: config.runnerProcessInstanceId,
 		onInterrupt: interruptRunner,
 		onTimeout: timeoutRunner,
 		onStop: stopRunner,
@@ -4963,6 +4970,7 @@ async function runSubagent(
 		: resultMode === "parallel"
 			? `parallel:${finalFlatAgents.join("+")}`
 			: `chain:${finalFlatAgents.join("->")}`;
+	const publicTitle = publicRunIdentity(statusPayload.steps, PUBLIC_NAME_MAX_LENGTH).displayTitle;
 	let sessionFile: string | undefined;
 	let shareUrl: string | undefined;
 	let gistUrl: string | undefined;
@@ -5073,7 +5081,10 @@ async function runSubagent(
 			...(config.ownedExecution ? { ownedExecutionScope: config.ownedExecution.scope } : {}),
 			lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
 			id,
+			runnerProcessInstanceId: config.runnerProcessInstanceId,
+			startedAt: statusPayload.startedAt,
 			agent: agentName,
+			...(publicTitle ? { displayTitle: publicTitle } : {}),
 			mode: resultMode,
 			success: !stopped && !timedOut && !turnBudgetExceeded && !usageBudgetExceeded && !interrupted && !signalTerminated && results.every((r) => r.success),
 			state: stopped || signalTerminated ? "stopped" : timedOut || turnBudgetExceeded || usageBudgetExceeded ? "failed" : interrupted ? "paused" : results.every((r) => r.success) ? "complete" : "failed",

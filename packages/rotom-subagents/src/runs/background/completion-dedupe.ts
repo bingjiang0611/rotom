@@ -1,5 +1,7 @@
 interface CompletionDataLike {
 	id?: unknown;
+	attemptId?: unknown;
+	runnerProcessInstanceId?: unknown;
 	agent?: unknown;
 	timestamp?: unknown;
 	sessionId?: unknown;
@@ -24,6 +26,10 @@ export function buildCompletionKey(data: CompletionDataLike, fallback: string): 
 	const sessionId = asNonEmptyString(data.sessionId) ?? "no-session";
 	const id = asNonEmptyString(data.id);
 	const state = asNonEmptyString(data.state);
+	const attempt = asNonEmptyString(data.attemptId);
+	if (id && attempt) return JSON.stringify([sessionId, id, attempt, state]);
+	const runner = asNonEmptyString(data.runnerProcessInstanceId);
+	if (id && runner) return JSON.stringify([sessionId, id, runner, state]);
 	if (id) return state
 		? `session:${sessionId}:id:${id}:state:${state}`
 		: `session:${sessionId}:id:${id}`;

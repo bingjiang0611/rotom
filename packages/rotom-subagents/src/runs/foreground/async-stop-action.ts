@@ -1,7 +1,9 @@
 import * as path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Details, SubagentState } from "../../shared/types.ts";
+import { readStatus } from "../../shared/utils.ts";
 import { deliverStopRequest } from "../background/control-channel.ts";
+import { sameStopTarget, stopConflict } from "../background/runner-identity.ts";
 import { reconcileAsyncRun } from "../background/stale-run-reconciler.ts";
 
 function getAsyncStopTarget(
@@ -25,26 +27,28 @@ export function stopAsyncRun(
 	runId: string | undefined,
 	kill?: (pid: number, signal?: NodeJS.Signals | 0) => boolean,
 	location?: { asyncDir: string | null; resolvedId?: string },
+	attemptId?: string,
 ): AgentToolResult<Details> | null {
 	const target = getAsyncStopTarget(state, runId, location);
 	if (!target) return null;
-	const status = reconcileAsyncRun(target.asyncDir, { kill }).status;
-	if (state.currentSessionId && status?.sessionId !== state.currentSessionId) {
-		return {
-			content: [{ type: "text", text: `Async run '${target.asyncId}' was not found in the active session.` }],
-			isError: true,
-			details: { mode: "management", results: [] },
-		};
-	}
-	if (!status || (status.state !== "running" && status.state !== "queued")) {
-		return {
-			content: [{ type: "text", text: `No running or queued async run was found for '${runId ?? "current"}'.` }],
-			isError: true,
-			details: { mode: "management", results: [] },
-		};
-	}
+	const fail = (text: string): AgentToolResult<Details> => ({
+		content: [{ type: "text", text }], isError: true, details: { mode: "management", results: [] },
+	});
 	try {
-		deliverStopRequest({ asyncDir: target.asyncDir, pid: typeof status.pid === "number" ? status.pid : undefined, kill, source: "stop-action" });
+		const initial = readStatus(target.asyncDir);
+		if (!initial || initial.runId !== target.asyncId || !state.currentSessionId || initial.sessionId !== state.currentSessionId) {
+			return fail(`Async run '${target.asyncId}' was not found in the active session.`);
+		}
+		const conflict = stopConflict(initial, state, attemptId);
+		if (conflict) return fail(conflict);
+		const status = reconcileAsyncRun(target.asyncDir, { kill }).status;
+		if (!status || !sameStopTarget(initial, status) || stopConflict(status, state, attemptId)) {
+			return fail("Runner changed while resolving the stop request.");
+		}
+		if (status.state !== "running" && status.state !== "queued") {
+			return fail(`No running or queued async run was found for '${runId ?? "current"}'.`);
+		}
+		deliverStopRequest({ asyncDir: target.asyncDir, expectedStatus: status, pid: status.pid, kill, source: "stop-action" });
 		const tracked = state.asyncJobs.get(target.asyncId);
 		if (tracked) {
 			tracked.activityState = undefined;
@@ -56,10 +60,6 @@ export function stopAsyncRun(
 		};
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		return {
-			content: [{ type: "text", text: `Failed to stop async run ${target.asyncId}: ${message}` }],
-			isError: true,
-			details: { mode: "management", results: [] },
-		};
+		return fail(`Failed to stop async run ${target.asyncId}: ${message}`);
 	}
 }

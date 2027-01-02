@@ -5,7 +5,8 @@ import { DIRS, type AsyncStatus, type NestedRunSummary, type SubagentState } fro
 import { readStatus } from "../../shared/utils.ts";
 import { readSessionMessagesTail, type SessionTranscriptMessage } from "./fleet-view.ts";
 import { completionReplayPath, readCompletionArchive, readCompletionReplay } from "./completion-replay.ts";
-import { resultPayloadPathForSessionRun } from "./result-files.ts";
+import { readRunnerResult } from "./result-files.ts";
+import { hasRunnerConflict, matchesRunner } from "./runner-identity.ts";
 import { resolveSubagentRunId } from "./run-id-resolver.ts";
 import { reconcileAsyncRun, reconcileNestedAsyncDescendants } from "./stale-run-reconciler.ts";
 
@@ -235,9 +236,10 @@ function readSessionBackedOutput(sessionPath: string, trustedRoots: string[]): {
 	return { output: parts.map((part) => part.text).join("\n") };
 }
 
-function readResultOutput(resultsDir: string, sessionId: string, runId: string, stepIndex: number | undefined, trustedRoots: string[], stepAgent: string | undefined, now: () => number, readOnly = false): { output?: string; errorText?: string } {
-	const resultPath = resultPayloadPathForSessionRun(resultsDir, sessionId, runId);
-	if (resultPath) return resultOutput(JSON.parse(fs.readFileSync(resultPath, "utf-8")) as unknown, stepIndex);
+function readResultOutput(resultsDir: string, sessionId: string, status: AsyncStatus, stepIndex: number | undefined, trustedRoots: string[], stepAgent: string | undefined, now: () => number, readOnly = false): { output?: string; errorText?: string } {
+	const { runId } = status;
+	const result = readRunnerResult(resultsDir, status, { indexedOnly: true });
+	if (result) return resultOutput(result.data, stepIndex);
 	// Read the raw record first: readCompletionReplay best-effort deletes
 	// invalid or expired records, so reading after it cannot distinguish
 	// "never existed" from "failed validation".
@@ -263,7 +265,9 @@ function readResultOutput(resultsDir: string, sessionId: string, runId: string, 
 		}
 		return {};
 	}
+	if (!matchesRunner(status, replay)) return {};
 	const archive = readCompletionArchive(replay.archivePath);
+	if (archive && !matchesRunner(status, archive)) return {};
 	// Run-level inspection must not attribute a child's output to the run in a
 	// multi-child archive. Current child entries carry resultIndex and agent;
 	// run-level entries carry neither. Legacy archives (written before
@@ -362,6 +366,7 @@ export function buildInspectReply(request: InspectRequest, deps: InspectDeps = {
 		if (status.sessionId !== currentSessionId) {
 			return errorReply(request, "foreign_session", "Inspection is only available for async runs owned by the current session.");
 		}
+		if (hasRunnerConflict(status, deps.state)) return errorReply(request, "stale", "Cannot inspect an ambiguous runner.");
 
 		const node: ResolvedNode | { error: string } = request.childId === undefined
 			? { asyncDir, status }
@@ -372,7 +377,10 @@ export function buildInspectReply(request: InspectRequest, deps: InspectDeps = {
 				return errorReply(request, "foreign_session", "Inspection is only available for async runs owned by the current session.");
 			}
 			if (!readOnly) reconcileAsyncRun(node.asyncDir, { resultsDir, kill: deps.kill, now: deps.now });
-			node.status = readStatus(node.asyncDir) ?? node.status;
+			const current = readStatus(node.asyncDir);
+			if (!current || current.sessionId !== currentSessionId || !matchesRunner(node.status, current)
+				|| hasRunnerConflict(current, deps.state)) return errorReply(request, "stale", "Cannot inspect an ambiguous runner.");
+			node.status = current;
 		}
 
 		const step = node.stepIndex !== undefined ? node.status.steps?.[node.stepIndex] : undefined;
@@ -401,7 +409,7 @@ export function buildInspectReply(request: InspectRequest, deps: InspectDeps = {
 			}
 		}
 
-		const result = readResultOutput(resultsDir, currentSessionId, node.status.runId, node.stepIndex, trustedRoots, step?.agent, deps.now ?? Date.now, readOnly);
+		const result = readResultOutput(resultsDir, currentSessionId, node.status, node.stepIndex, trustedRoots, step?.agent, deps.now ?? Date.now, readOnly);
 		const failedText = step?.error ?? node.status.error;
 		if (result.output === undefined && result.errorText === undefined && failedText !== undefined) {
 			return errorReply(request, "internal", "Inspection could not read the async run artifacts.");

@@ -133,6 +133,12 @@ Inspection properties:
 - `childId` is exactly the node id the host received in the status snapshot
   (step `workflowKey`/`runId`/`step:<index>`, or a nested run id).
 
+The `pi-subagents.async-status-snapshot` v1 payload keeps its existing fields;
+nodes may also carry optional `displayTitle` (explicit step label or phase,
+proven role list, or a stable `Step N`) and `agentName` (one proven agent role;
+a composite `chain:`/`parallel:` label is omitted). Neither ever contains
+prompt text or a redacted placeholder. Older hosts may ignore both fields.
+
 In TUI mode the command only points at the interactive `/subagents` inspector.
 
 ## Async run artifacts

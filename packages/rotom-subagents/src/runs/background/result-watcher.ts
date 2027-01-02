@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { buildCompletionKey, markSeenWithTtl } from "./completion-dedupe.ts";
 import { createFileCoalescer } from "../../shared/file-coalescer.ts";
+import { writeAtomicJson } from "../../shared/atomic-json.ts";
 import { shouldUseNativeFsWatch } from "../../shared/watch-strategy.ts";
 import {
 	SUBAGENT_ASYNC_COMPLETE_EVENT,
@@ -20,12 +21,11 @@ import {
 	resolveSubagentResultStatus,
 } from "../../intercom/result-intercom.ts";
 import { projectNestedRegistryForRoot, sanitizeSummary } from "../shared/nested-events.ts";
-import { resolveWatchPath } from "../../shared/utils.ts";
+import { readStatus, resolveWatchPath } from "../../shared/utils.ts";
 import { recordWaitCompletion } from "./wait-completions.ts";
-import { promotePendingResultFile, removeResultIndex, resultCandidateFilesForSession, resultPayloadPathForIndexedRun, resultPayloadPathForSessionRun, writeAsyncResultFile, writeResultIndexForData } from "./result-files.ts";
+import { fallbackResultPayloadPathForSessionRun, legacyResultStart, promotePendingResultFile, removeResultIndex, resultCandidateFilesForSession, resultPayloadPathForIndexedRun, resultPayloadPathForSessionRun, writeResultIndexForData } from "./result-files.ts";
 import type { CompletionNotifier, CompletionNotification } from "./notify.ts";
 import { deliveryAttemptId, type DeliveryMember, type DeliveryRecord } from "./delivery-ledger.ts";
-import { readStatus } from "../../shared/utils.ts";
 
 const WATCHER_RESTART_DELAY_MS = 3000;
 const POLL_INTERVAL_MS = 3000;
@@ -164,12 +164,19 @@ function hasDeliveredNotification(data: ResultFileData): boolean {
 }
 
 type PublicResultIdentity = {
+	sessionId?: unknown;
+	completionOwnerId?: unknown;
+	runnerProcessInstanceId?: unknown;
+	startedAt?: unknown;
 	state?: string;
 	timestamp?: number;
 };
 
 function resultPayloadWasReplaced(delivered: ResultFileData, disk: PublicResultIdentity | undefined): boolean {
 	if (!disk) return false;
+	if (disk.sessionId !== delivered.sessionId || disk.completionOwnerId !== delivered.completionOwnerId) return true;
+	if (disk.runnerProcessInstanceId !== delivered.runnerProcessInstanceId) return true;
+	if (!disk.runnerProcessInstanceId && disk.startedAt !== legacyResultStart(delivered)) return true;
 	const deliveredState = typeof delivered.state === "string" ? delivered.state : undefined;
 	if (disk.state && deliveredState && disk.state !== deliveredState) return true;
 	const deliveredTimestamp = typeof delivered.timestamp === "number" && Number.isFinite(delivered.timestamp)
@@ -180,7 +187,9 @@ function resultPayloadWasReplaced(delivered: ResultFileData, disk: PublicResultI
 
 function markDeliveredNotification(resultPath: string, data: ResultFileData, runId: string, now: number): ResultFileData {
 	const marked = { ...data, runId, notificationDeliveredAt: now };
-	writeAsyncResultFile(resultPath, marked);
+	// Edit only the file we actually consumed. Re-staging through the shared
+	// pending slot would erase a different runner that arrived during delivery.
+	writeAtomicJson(resultPath, marked);
 	return marked;
 }
 
@@ -229,17 +238,21 @@ export function createResultWatcher(
 	};
 
 	/** Attempt identity comes from durable run evidence, never from ordering. */
-	const deliveryMembersFor = (sessionId: string, runId: string, asyncDir: unknown): DeliveryMember[] => {
-		let startedAt: number | undefined;
-		if (typeof asyncDir === "string" && asyncDir.length > 0 && path.isAbsolute(asyncDir)) {
+	const attemptFor = (sessionId: string, runId: string, result: ResultFileData): string => {
+		let startedAt = legacyResultStart(result);
+		if (startedAt === undefined && !result.runnerProcessInstanceId && typeof result.asyncDir === "string" && result.asyncDir.length > 0 && path.isAbsolute(result.asyncDir)) {
 			try {
-				startedAt = readStatus(asyncDir)?.startedAt;
+				const status = readStatus(result.asyncDir);
+				if (status && !status.runnerProcessInstanceId && status.runId === runId && status.sessionId === sessionId) startedAt = status.startedAt;
 			} catch {
 				startedAt = undefined;
 			}
 		}
-		return [{ runId, attemptId: deliveryAttemptId(sessionId, runId, startedAt) }];
+		return deliveryAttemptId(sessionId, runId, startedAt, result.runnerProcessInstanceId);
 	};
+	const deliveryMembersFor = (sessionId: string, runId: string, result: ResultFileData): DeliveryMember[] => [
+		{ runId, attemptId: attemptFor(sessionId, runId, result) },
+	];
 
 	const scheduleResult = (file: string, triggerTurn: boolean, delayMs = 0) => {
 		const pendingMode = pendingTriggerTurn.get(file);
@@ -259,7 +272,7 @@ export function createResultWatcher(
 	const resultPayloadPath = (file: string, observed?: ReadonlySet<string>): string | undefined => {
 		if (file !== path.basename(file) || !file.endsWith(".json")) return undefined;
 		const runId = file.replace(/\.json$/i, "");
-		const sessionResult = state.currentSessionId ? resultPayloadPathForSessionRun(resultsDir, state.currentSessionId, runId) : undefined;
+		const sessionResult = state.currentSessionId ? resultPayloadPathForSessionRun(resultsDir, state.currentSessionId, runId, state.completionOwnerId) : undefined;
 		if (sessionResult) return sessionResult;
 		if (observed?.has(runId)) {
 			const indexedResult = resultPayloadPathForIndexedRun(resultsDir, runId);
@@ -324,10 +337,11 @@ export function createResultWatcher(
 		return Boolean(deps.observeCompletion && !deps.observedCompletionRunIds);
 	};
 
-	const removeDeliveredResult = (file: string, sessionId: string, runId: string, toolCallId: string | undefined): boolean => {
+	const removeDeliveredResult = (file: string, resultPath: string, sessionId: string, runId: string, toolCallId: string | undefined): boolean => {
 		try {
-			if (publicResultFileExists(file)) fsApi.unlinkSync(publicResultPath(file));
+			fsApi.unlinkSync(resultPath);
 			identityCache.delete(file);
+			if (publicResultFileExists(file) || fallbackResultPayloadPathForSessionRun(resultsDir, sessionId, runId)) return false;
 			removeResultIndex(resultsDir, sessionId, runId, toolCallId);
 			return true;
 		} catch (error) {
@@ -357,17 +371,15 @@ export function createResultWatcher(
 		let rereadReplacedPayload = false;
 		let delivery: DeliveryRecord | undefined;
 		let resultPath = publicResultPath(file);
-		const readPublicResultIdentity = (): PublicResultIdentity | undefined => {
-			if (!publicResultFileExists(file)) return undefined;
-			const parsed: unknown = JSON.parse(fsApi.readFileSync(publicResultPath(file), "utf-8"));
+		const readResultIdentity = (): PublicResultIdentity | undefined => {
+			const parsed: unknown = JSON.parse(fsApi.readFileSync(resultPath, "utf-8"));
 			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
 			const record = parsed as Record<string, unknown>;
 			const state = typeof record.state === "string" && record.state ? record.state : undefined;
 			const timestamp = typeof record.timestamp === "number" && Number.isFinite(record.timestamp)
 				? record.timestamp
 				: undefined;
-			if (!state && timestamp === undefined) return undefined;
-			return { state, timestamp };
+			return { state, timestamp, startedAt: legacyResultStart(record), runnerProcessInstanceId: record.runnerProcessInstanceId, sessionId: record.sessionId, completionOwnerId: record.completionOwnerId };
 		};
 		try {
 			const payloadPath = resultPayloadPath(file, observed);
@@ -383,7 +395,7 @@ export function createResultWatcher(
 					raw = fsApi.readFileSync(resultPath, "utf-8");
 					identity = resultFileIdentity(raw, file);
 				} else if (pendingState === "pending") {
-					const pendingPath = resultPayloadPathForSessionRun(resultsDir, identity.sessionId, identity.runId);
+					const pendingPath = resultPayloadPathForSessionRun(resultsDir, identity.sessionId, identity.runId, state.completionOwnerId);
 					if (!pendingPath) {
 						scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
 						return;
@@ -396,10 +408,10 @@ export function createResultWatcher(
 			let data = parseResult(raw);
 			const markReplacedPayload = (): boolean => {
 				try {
-					if (!resultPayloadWasReplaced(data, readPublicResultIdentity())) return false;
+					if (!resultPayloadWasReplaced(data, readResultIdentity())) return false;
 				} catch (error) {
 					if (isAccessDenied(error)) throw error;
-					if (isNotFound(error)) return false;
+					if (isNotFound(error)) return true;
 					console.error(`Failed to re-read subagent result file '${publicResultPath(file)}':`, error);
 				}
 				identityCache.delete(file);
@@ -411,16 +423,21 @@ export function createResultWatcher(
 			const completionOwnerId = data.completionOwnerId;
 			const runId = data.runId ?? data.id ?? file.replace(/\.json$/i, "");
 			const toolCallId = typeof data.toolCallId === "string" ? data.toolCallId : undefined;
-			const deliveryMembers = deliveryMembersFor(sessionId, runId, data.asyncDir);
+			const deliveryMembers = deliveryMembersFor(sessionId, runId, data);
+			const attemptId = deliveryMembers[0]?.attemptId;
 			let observerSucceeded = true;
 			try {
-				deps.observeCompletion?.({ ...data, runId });
+				deps.observeCompletion?.({ ...data, runId, ...(attemptId ? { attemptId } : {}) });
 			} catch (error) {
 				observerSucceeded = false;
 				console.error(`Completion observer failed for '${resultPath}':`, error);
 			}
 			const epoch = deliveryEpoch;
 			if (!ownsCompletion(sessionId, completionOwnerId, epoch)) return;
+			const finishDelivery = () => {
+				if (!ownsCompletion(sessionId, completionOwnerId, epoch) || markReplacedPayload()) return;
+				if (!removeDeliveredResult(file, resultPath, sessionId, runId, toolCallId)) scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
+			};
 			// Recorded before dedupe and before the unlink below so subagent_wait can
 			// use the in-memory record or its bounded durable replay after cleanup.
 			recordWaitCompletion(state, runId, data, Date.now(), completionTtlMs, {
@@ -439,7 +456,7 @@ export function createResultWatcher(
 				}
 			}
 
-			const completionKey = buildCompletionKey(data, `result:${file}`);
+			const completionKey = buildCompletionKey({ ...data, id: data.id ?? runId, attemptId }, `result:${file}`);
 			const alreadyDelivered = hasDeliveredNotification(data);
 			const lastSeenAt = state.completionSeen.get(completionKey);
 			if (lastSeenAt !== undefined && Date.now() - lastSeenAt > completionTtlMs) {
@@ -452,7 +469,7 @@ export function createResultWatcher(
 				if (!ownsCompletion(sessionId, completionOwnerId, epoch)) return;
 				if (markReplacedPayload()) return;
 				deliveryRecords?.acceptExisting(sessionId, deliveryMembers, "native");
-				if (!removeDeliveredResult(file, sessionId, runId, toolCallId)) scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
+				finishDelivery();
 				return;
 			}
 
@@ -509,7 +526,7 @@ export function createResultWatcher(
 				if (!ownsCompletion(sessionId, completionOwnerId, epoch)) return;
 				if (markReplacedPayload()) return;
 				deliveryRecords?.acceptExisting(sessionId, deliveryMembers, "native");
-				if (!removeDeliveredResult(file, sessionId, runId, toolCallId)) scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
+				finishDelivery();
 				return;
 			}
 
@@ -538,6 +555,7 @@ export function createResultWatcher(
 				...data,
 				id: data.id ?? runId,
 				runId,
+				...(attemptId ? { attemptId } : {}),
 				triggerTurn,
 				intercomDelivered,
 				...(nestedChildren?.length ? { nestedChildren } : {}),
@@ -562,7 +580,7 @@ export function createResultWatcher(
 			if (delivery) deliveryRecords?.accept(delivery, { owner: intercomDelivered ? "intercom" : "native" });
 			if (markReplacedPayload()) return;
 			try {
-				data = markDeliveredNotification(publicResultPath(file), data, runId, Date.now());
+				data = markDeliveredNotification(resultPath, data, runId, Date.now());
 				identityCache.delete(file);
 			} catch (error) {
 				console.error(`Failed to mark subagent result notification delivered for '${resultPath}'; will retry:`, error);
@@ -574,6 +592,7 @@ export function createResultWatcher(
 				pi.events.emit(SUBAGENT_ASYNC_COMPLETE_EVENT, {
 					...data,
 					runId,
+					...(attemptId ? { attemptId } : {}),
 					triggerTurn,
 					intercomDelivered,
 					...(nestedChildren?.length ? { nestedChildren } : {}),
@@ -597,8 +616,7 @@ export function createResultWatcher(
 				scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
 				return;
 			}
-			if (!ownsCompletion(sessionId, completionOwnerId, epoch)) return;
-			if (!removeDeliveredResult(file, sessionId, runId, toolCallId)) scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
+			finishDelivery();
 		} catch (error) {
 			if (isAccessDenied(error)) {
 				console.error(`Failed to process subagent result file '${resultPath}'; will retry:`, error);

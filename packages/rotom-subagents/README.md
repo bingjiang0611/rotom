@@ -4,6 +4,13 @@ rotom 独立维护的 Subagent 组件，源码单源是本目录。它是 `pi-su
 
 首次导入为已验证的 `0.52.1-dev-agent-owned-flat.7`：213 TS 文件逐字节保持不变。来源、版权和维护差异见 [UPSTREAM.md](UPSTREAM.md) / `IMPORT.json`，原始 README 保存在 [docs/upstream-readme.md](docs/upstream-readme.md)。历史八层 patch 仅用于旧版本比较，不是本组件的构建输入。
 
+## Scry 的任务编号与停止请求
+
+- 新启动的子任务用同一个执行实例标识生成 `attemptId`。排队、运行、磁盘记录、恢复和结果通知沿用这个编号。实际开工时间仍来自运行记录。旧记录继续按已有的时间证据识别，无法区分的尝试不靠猜测拆开。
+- RPC v1 的 `ping` 可声明 `capabilities.stopAttempt.version === 1`。客户端确认支持后，向 `stop` 同时传递 `id` 和 `attemptId`。编号已变更时返回 `invalid_state`，客户端应刷新状态，不能删除 `attemptId` 后重发。旧客户端仍可按 `id` 提交，遇到冲突时拒绝。
+- 停止受理只说明请求已提交。核验时分别检查运行终态、写入进程是否退出、结果所属的尝试和投递回执。用 `npm test` 检查协议样本，再用 `npm run test:sdk` 核对本地进程退出与恢复。
+- 本节描述当前源码。已安装产品使用各自锁定的扩展，实际能力以握手为准。
+
 ## `0.52.1-rotom.15`：产品工具面收紧与有界回传
 
 - 产品工具面屏蔽 `share`（会用 `gh gist create` 把子会话上传到 GitHub Gist，scoped 异步路径可达）和 `sessionDir`（模型指定的日志目录）；schema 不再暴露，参数侧也拒绝。

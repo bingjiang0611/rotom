@@ -1,22 +1,11 @@
-import * as fs from "node:fs";
 import type { ArtifactPaths, SubagentState, WaitCompletion, WaitCompletionChild } from "../../shared/types.ts";
 import type { AsyncRunSummary } from "./async-status.ts";
 import { readCompletionReplay, writeCompletionReplay } from "./completion-replay.ts";
-import { fallbackResultPayloadPathForSessionRun, resultFilePath, resultPayloadPathForSessionRun } from "./result-files.ts";
+import { matchesRunner } from "./runner-identity.ts";
+import { readRunnerResult } from "./result-files.ts";
 
 function asNonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value ? value : undefined;
-}
-
-function errorCode(error: unknown): string | undefined {
-	return typeof error === "object" && error !== null && "code" in error
-		? (error as NodeJS.ErrnoException).code
-		: undefined;
-}
-
-function isAccessDenied(error: unknown): boolean {
-	const code = errorCode(error);
-	return code === "EPERM" || code === "EACCES";
 }
 
 function errorMessage(error: unknown): string {
@@ -87,6 +76,10 @@ export function recordWaitCompletion(
 		if (now - entry.seenAt > ttlMs) store.delete(key);
 	}
 	let completion = toWaitCompletion(data, runId);
+	const sessionId = persistence?.sessionId ?? asNonEmptyString(data.sessionId);
+	const runnerProcessInstanceId = asNonEmptyString(data.runnerProcessInstanceId);
+	const active = state.asyncJobs?.get(runId);
+	if (active && !matchesRunner({ runId, sessionId, runnerProcessInstanceId }, active)) return;
 	if (persistence) {
 		try {
 			completion = writeCompletionReplay({
@@ -101,7 +94,7 @@ export function recordWaitCompletion(
 			console.error(`Failed to persist completion replay for '${runId}':`, error);
 		}
 	}
-	store.set(runId, { seenAt: now, completion });
+	store.set(runId, { seenAt: now, completion, sessionId, runnerProcessInstanceId });
 }
 
 /**
@@ -114,52 +107,28 @@ export function collectWaitCompletions(terminal: AsyncRunSummary[], state: Subag
 	if (terminal.length === 0) return undefined;
 	const completions: WaitCompletion[] = [];
 	for (const run of terminal) {
+		const expected = { runId: run.id, sessionId: run.sessionId, runnerProcessInstanceId: run.runnerProcessInstanceId };
 		const recorded = state.completedResults?.get(run.id);
-		if (recorded) {
+		if (recorded && matchesRunner(expected, recorded)) {
 			completions.push(recorded.completion);
 			continue;
 		}
-		const publicResultPath = resultFilePath(resultsDir, run.id);
-		let resultPath = publicResultPath;
 		try {
-			resultPath = run.sessionId
-				? resultPayloadPathForSessionRun(resultsDir, run.sessionId, run.id) ?? publicResultPath
-				: publicResultPath;
-		} catch (error) {
-			if (!isAccessDenied(error) || !run.sessionId) throw error;
-			try {
-				resultPath = fallbackResultPayloadPathForSessionRun(resultsDir, run.sessionId, run.id) ?? publicResultPath;
-			} catch (fallbackError) {
-				throw new Error(`Failed to read subagent result '${publicResultPath}': ${errorMessage(fallbackError)}`, {
-					cause: fallbackError instanceof Error ? fallbackError : undefined,
-				});
-			}
-		}
-		try {
-			const raw = JSON.parse(fs.readFileSync(resultPath, "utf-8")) as Record<string, unknown>;
-			completions.push(toWaitCompletion(raw, run.id));
-		} catch (error) {
-			if (errorCode(error) !== "ENOENT") {
-				throw new Error(`Failed to read subagent result '${resultPath}': ${errorMessage(error)}`, {
-					cause: error instanceof Error ? error : undefined,
-				});
-			}
-			// The watcher may have consumed the file between the store check and the
-			// read. Prefer its in-memory record, then the durable replay written before
-			// result cleanup so watcher reloads do not lose completion details.
-			const late = state.completedResults?.get(run.id);
-			if (late) {
-				completions.push(late.completion);
+			const result = readRunnerResult(resultsDir, expected);
+			if (result) {
+				completions.push(toWaitCompletion(result.data, run.id));
 				continue;
 			}
-			try {
-				const replay = readCompletionReplay(resultsDir, run.id, { sessionId: run.sessionId });
-				if (replay) completions.push(replay.completion);
-			} catch (replayError) {
-				throw new Error(`Failed to read completion replay for '${run.id}': ${errorMessage(replayError)}`, {
-					cause: replayError instanceof Error ? replayError : undefined,
-				});
-			}
+		} catch (error) {
+			throw new Error(`Failed to read subagent result '${run.id}': ${errorMessage(error)}`, { cause: error });
+		}
+		// A watcher might already have consumed this attempt while another
+		// runner now owns the same public result path.
+		try {
+			const replay = readCompletionReplay(resultsDir, run.id, { sessionId: run.sessionId, repair: false });
+			if (replay && matchesRunner(expected, replay)) completions.push(replay.completion);
+		} catch (error) {
+			throw new Error(`Failed to read completion replay for '${run.id}': ${errorMessage(error)}`, { cause: error });
 		}
 	}
 	return completions.length > 0 ? completions : undefined;

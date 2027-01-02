@@ -26,6 +26,7 @@ globalThis.fetch=()=>{throw Error('Network forbidden in readiness units')};
 const {DIRS,EXECUTION_STORE}=await load('src/shared/types.ts');
 const {writePrivateAtomicJson}=await load('src/shared/atomic-json.ts');
 const {waitForSubagents}=await load('src/runs/background/subagent-wait.ts');
+const {createWaitSubscriptionManager}=await load('src/runs/background/wait-subscriptions.ts');
 const {drainOutstandingWork}=await load('src/runs/background/auto-drain.ts');
 const {ownedClosureObserved,ownedClosureWasObserved}=await load('src/runs/background/owned-execution.ts');
 const {acquireSessionLease,canonicalSessionId}=await load('src/runs/shared/session-lease.ts');
@@ -120,6 +121,40 @@ test('a new lease cannot reopen historical close, but still fences capacity/reco
   proof.ownedClosure.writers[0].sessionLease.released=false;assert.equal(ownedClosureWasObserved(proof.ownedClosure,expected),false);
  }finally{assert.equal(next.release(),true)}
 });
+test('a blocking wait armed for A cannot report the terminal state of successor B',async()=>{
+ const f=fixture(),writer=randomUUID(),sleep=f.deps.sleep;
+ f.job.runnerProcessInstanceId=writer;
+ Object.assign(f.status,{runnerProcessInstanceId:writer,state:'running'});
+ f.save();
+ f.deps.sleep=async ms=>{
+  Object.assign(f.status,{runnerProcessInstanceId:f.runner,state:'complete'});
+  f.job.runnerProcessInstanceId=f.runner;
+  f.save();f.close();await sleep(ms);
+ };
+ const answer=await f.wait({timeoutMs:1000});
+ assert.equal(answer.isError,true,text(answer));
+ assert.match(text(answer),/unconfirmed/);
+ assert.equal(answer.details.completions,undefined);
+});
+
+test('a restored non-blocking wait never settles from a different runner',async()=>{
+ const f=fixture(),messages=[],writer=randomUUID();
+ f.job.runnerProcessInstanceId=writer;
+ Object.assign(f.status,{runnerProcessInstanceId:writer,state:'running'});
+ f.save();
+ const manager=createWaitSubscriptionManager({events:{on(){return ()=>{}}},sendMessage:m=>messages.push(m)},f.state);
+ try{
+  f.deps.subscribe=input=>manager.arm(input);
+  const armed=await f.wait({id:f.id,all:false,nonBlocking:true,timeoutMs:60_000});
+  assert.match(text(armed),/Armed wait/);
+  Object.assign(f.status,{runnerProcessInstanceId:f.runner,state:'complete'});
+  f.job.runnerProcessInstanceId=f.runner;
+  f.save();f.close();
+  manager.restore();manager.reconcile();
+  assert.deepEqual(messages.map(m=>m.details.outcome),['could not be reconciled']);
+ }finally{manager.dispose();}
+});
+
 test('runner instance mismatch beats historical proof even with an identical PID',async()=>{
  const f=fixture();f.save();f.close();
  const capacity=acquireActiveAsyncCapacity({sessionId:f.session,runId:f.id,asyncDir:f.dir,kind:'runner',limit:1,scope:EXECUTION_STORE.scope});assert.ok(capacity);capacity.markStarted(randomUUID());

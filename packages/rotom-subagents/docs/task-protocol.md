@@ -50,6 +50,28 @@ run), `kind` (`subagent` | `workflow` | `step`), `state`
 `rejected`), `label`, `canInspect`, `canStop`, and optional `parentId`,
 `childId`, `toolCallId`.
 
+Optional evidence-only metadata (all additive; older hosts may ignore it):
+
+- `displayTitle`: an independent public title, chosen from an explicit
+  workflow step label/phase, a proven agent role, or a stable step ordinal
+  (`Step N` for a workflow step). It never contains prompt text, and a
+  redacted placeholder never replaces a real title. When no title can be
+  proven it is absent; hosts fall back to `label` or the run id.
+- `agentName`: the proven primary agent role for the task (active or first
+  step agent, or the single result agent). Multi-agent runs expose the
+  primary role here; step tasks carry their own.
+- `modelAttempts`: per-attempt model evidence in attempt order:
+  `{ model: string; success: boolean; error?: string; usage?: Usage }`.
+  `error` is sanitized and bounded. `usage` (`input`, `output`, `cacheRead`,
+  `cacheWrite`, `cost`, `turns`) is present only when all fields are proven
+  numbers; absent usage is not zero. Each attempt owns its own usage — the
+  snapshot never adds attempts from different tasks or steps. Live workflow
+  parents omit `modelAttempts` because their step tasks carry them; a
+  result-only workflow task (no synthesized step tasks) keeps them on the
+  parent.
+- `label` keeps its existing non-prompt shape: an explicit step label or a
+  proven agent role. A redacted placeholder is never used as a public name.
+
 - A task absent from the list is not proven terminal; it only means this scope
   has no evidence for it.
 - `complete: false` means the returned `tasks`/`deliveries` are truncated, or
@@ -109,6 +131,33 @@ it already knows (the launch receipt carries one) or read the persisted
 must not replay or re-trigger a turn. The captured Scry sessions show a parent
 assistant reply 1.2–2.3 s after the notification; that timeline is replayed by
 `test/lifecycle-replay.test.mjs`.
+
+## Completion notification correlation
+
+`subagent:async-complete` events and persisted `subagent-notify` messages carry
+correlation metadata so a host can match a notification to a snapshot task:
+
+- A single `subagent-notify` message puts `runId?`, `childId?`, `attemptId?`,
+  `displayTitle?`, and `agentName?` on its `details` alongside the renderer
+  fields. `childId` is the child-scoped id when the producer distinguishes it
+  from the canonical run id (for example a detached foreground child
+  `${runId}:${index}`); keeping both preserves the parent/child relation, and
+  saved full-output files use `childId ?? runId` so siblings sharing a run id
+  do not collide. `attemptId` is the same durable attempt identity used by
+  `snapshot` and the delivery ledger; a foreground completion without durable
+  status omits it. `displayTitle` prefers the durable result title, then an
+  explicit label, then the single proven role; `agentName` never reports a
+  composite `chain:`/`parallel:` label as one role.
+- A grouped `subagent-notify` message carries
+  `details: { items: [{ agent, status, runId?, childId?, attemptId?, displayTitle?, agentName?, source? }] }`.
+  Grouped items are correlation-only references and contain no result text; the
+  message body holds the bounded preview.
+- `subagent:async-complete` event data carries the same `attemptId` next to
+  `runId`.
+
+A notification without a matching `runId`/`attemptId` must stay unassociated:
+do not guess from agent name, timing or log path. Notifications never carry
+the raw task prompt.
 
 ## `inspect`
 

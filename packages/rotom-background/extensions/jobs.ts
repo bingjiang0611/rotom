@@ -78,6 +78,34 @@ export function elapsed(job: Job): string {
 	return duration((job.ended ?? Date.now()) - job.started);
 }
 
+export type JobLifecycleState = "running" | "exited" | "failed" | "killed";
+
+/** Structured lifecycle carried in tool-result and background-job message `details`; never carries output. */
+export interface JobLifecycleDetails {
+	id: string;
+	state: JobLifecycleState;
+	exitCode?: number;
+	elapsed: string;
+}
+
+/** Tool-result `details` when a bash command moves to the background. */
+export interface BackgroundJobToolDetails {
+	id: string;
+	log: string;
+	job: JobLifecycleDetails;
+}
+
+/** Reports the job state proven right now; a null/unknown exit code is omitted, not reported as zero. */
+export function jobDetails(job: Pick<Job, "id" | "status" | "exitCode" | "started" | "ended">, now = Date.now()): JobLifecycleDetails {
+	const exitCode = typeof job.exitCode === "number" && Number.isFinite(job.exitCode) ? job.exitCode : undefined;
+	return {
+		id: job.id,
+		state: job.status,
+		...(exitCode !== undefined ? { exitCode } : {}),
+		elapsed: duration((job.ended ?? now) - job.started),
+	};
+}
+
 export function state(job: Job): string {
 	return job.status === "exited" ? `exit ${job.exitCode}` : job.status;
 }

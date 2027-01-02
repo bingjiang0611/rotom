@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.ts";
+import { publicRunIdentity } from "../../shared/display-text.ts";
 import { isStorageCapacityError } from "../../shared/file-system-retry.ts";
 import { getSingleResultOutput, readStatus } from "../../shared/utils.ts";
 import {
@@ -12,7 +13,9 @@ import {
 	type SubagentState,
 } from "../../shared/types.ts";
 import { updateActiveRunIndex } from "../background/active-run-index.ts";
+import { deliveryAttemptId } from "../background/delivery-ledger.ts";
 import { resultFilePath, writeAsyncResultFile } from "../background/result-files.ts";
+import { workflowChildModelAttempts, type WorkflowStatusStep } from "./workflow-result-children.ts";
 
 function cloneWorkflowStatus(status: AsyncStatus): AsyncStatus {
 	return {
@@ -28,7 +31,7 @@ function childSucceeded(result: Pick<SingleResult, "exitCode" | "error">): boole
 
 export function applyDetachedChildToPausedWorkflow(
 	status: AsyncStatus,
-	input: { childRunId: string; result: Pick<SingleResult, "exitCode" | "error" | "sessionFile">; workflowKey?: string },
+	input: { childRunId: string; result: Pick<SingleResult, "exitCode" | "error" | "sessionFile" | "modelAttempts">; workflowKey?: string },
 ): AsyncStatus | undefined {
 	if (status.mode !== "workflow" || status.state !== "paused") return undefined;
 	const next = cloneWorkflowStatus(status);
@@ -43,6 +46,7 @@ export function applyDetachedChildToPausedWorkflow(
 	delete step.currentTool;
 	delete step.currentToolStartedAt;
 	if (input.result.sessionFile) step.sessionFile = input.result.sessionFile;
+	if (input.result.modelAttempts?.length) step.modelAttempts = input.result.modelAttempts;
 	if (succeeded) delete step.error;
 	else if (input.result.error) step.error = input.result.error;
 	next.lastUpdate = updatedAt;
@@ -69,13 +73,16 @@ export function promotePausedWorkflowIfSettled(status: AsyncStatus): AsyncStatus
 	return next;
 }
 
-function workflowResultChildren(status: AsyncStatus, childRunId: string, result: SingleResult, existingResults: unknown): unknown {
+function workflowResultChildren(status: AsyncStatus, childRunId: string, result: SingleResult, existingResults: unknown, completedStep: WorkflowStatusStep | undefined): unknown {
 	const output = getSingleResultOutput(result);
 	if (Array.isArray(existingResults)) {
 		return existingResults.map((entry) => {
 			if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
 			const child = entry as Record<string, unknown>;
-			if (child.runId !== childRunId) return child;
+			const matches = child.runId === childRunId
+				|| (child.runId === undefined && completedStep?.workflowKey !== undefined && child.workflowKey === completedStep.workflowKey);
+			if (!matches) return child;
+			const modelAttempts = workflowChildModelAttempts(result, completedStep);
 			return {
 				...child,
 				success: childSucceeded(result),
@@ -83,22 +90,32 @@ function workflowResultChildren(status: AsyncStatus, childRunId: string, result:
 				outputState: output.trim() ? "present" : "absent",
 				detached: undefined,
 				...(result.error ? { error: result.error } : {}),
+				...(modelAttempts ? { modelAttempts } : {}),
 			};
 		});
 	}
-	return status.steps?.map((step) => ({
-		workflowKey: step.workflowKey,
-		agent: step.agent,
-		runId: step.runId,
-		success: step.status === "completed" || step.status === "complete",
-		output: step.runId === childRunId ? output : "",
-		outputState: step.runId === childRunId && output.trim() ? "present" : "absent",
-		...(step.error ? { error: step.error } : {}),
-	}));
+	return status.steps?.map((step) => {
+		const completed = step === completedStep;
+		const modelAttempts = completed
+			? workflowChildModelAttempts(result, step)
+			: step.modelAttempts?.length ? step.modelAttempts : undefined;
+		return {
+			workflowKey: step.workflowKey,
+			agent: step.agent,
+			runId: step.runId,
+			success: step.status === "completed" || step.status === "complete",
+			output: completed ? output : "",
+			outputState: completed && output.trim() ? "present" : "absent",
+			...(step.error ? { error: step.error } : {}),
+			...(modelAttempts ? { modelAttempts } : {}),
+		};
+	});
 }
 
-function publishedWorkflowResult(status: AsyncStatus, childRunId: string, result: SingleResult, asyncDir: string, existing?: Record<string, unknown>): Record<string, unknown> {
+function publishedWorkflowResult(status: AsyncStatus, childRunId: string, result: SingleResult, asyncDir: string, existing?: Record<string, unknown>, workflowKey?: string): Record<string, unknown> {
 	const sessionId = status.sessionId ?? (typeof existing?.sessionId === "string" ? existing.sessionId : undefined);
+	const completedStep = status.steps?.find((candidate) => candidate.runId === childRunId)
+		?? (workflowKey ? status.steps?.find((candidate) => candidate.workflowKey === workflowKey) : undefined);
 	const summary = status.state === "complete"
 		? `Workflow completed after detached child ${childRunId} finished.`
 		: status.error ?? (typeof existing?.summary === "string" ? existing.summary : undefined);
@@ -106,6 +123,8 @@ function publishedWorkflowResult(status: AsyncStatus, childRunId: string, result
 		...(existing ?? {}),
 		id: status.runId,
 		runId: status.runId,
+		runnerProcessInstanceId: status.runnerProcessInstanceId,
+		startedAt: status.startedAt,
 		toolCallId: status.toolCallId,
 		agent: "workflow",
 		mode: "workflow",
@@ -116,7 +135,7 @@ function publishedWorkflowResult(status: AsyncStatus, childRunId: string, result
 		activityState: status.activityState,
 		endedAt: status.endedAt,
 		timestamp: Date.now(),
-		results: workflowResultChildren(status, childRunId, result, existing?.results),
+		results: workflowResultChildren(status, childRunId, result, existing?.results, completedStep),
 		workflow: status.workflow,
 		asyncDir,
 		cwd: status.cwd,
@@ -160,9 +179,13 @@ export function reconcileDetachedWorkflowChildCompletion(input: {
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
-	const published = publishedWorkflowResult(next, input.childRunId, input.result, asyncDir, existing);
+	const published = publishedWorkflowResult(next, input.childRunId, input.result, asyncDir, existing, input.workflowKey);
 	writeAsyncResultFile(resultPath, published);
 	if (next.state === "complete" || next.state === "failed") {
+		const identity = publicRunIdentity(next.steps);
+		const attemptId = typeof next.sessionId === "string" && next.sessionId.length > 0
+			? deliveryAttemptId(next.sessionId, next.runId, Number.isFinite(next.startedAt) ? next.startedAt : 0, next.runnerProcessInstanceId)
+			: undefined;
 		try {
 			fs.appendFileSync(path.join(asyncDir, "events.jsonl"), `${JSON.stringify({
 				ts: Date.now(),
@@ -178,6 +201,10 @@ export function reconcileDetachedWorkflowChildCompletion(input: {
 		input.events?.emit(SUBAGENT_ASYNC_COMPLETE_EVENT, {
 			id: input.workflowRunId,
 			runId: input.workflowRunId,
+			...(next.runnerProcessInstanceId ? { runnerProcessInstanceId: next.runnerProcessInstanceId } : {}),
+			...(attemptId ? { attemptId } : {}),
+			...(identity.displayTitle ? { displayTitle: identity.displayTitle } : {}),
+			...(identity.agentName ? { agentName: identity.agentName } : {}),
 			source: "async",
 			mode: "workflow",
 			agent: "workflow",

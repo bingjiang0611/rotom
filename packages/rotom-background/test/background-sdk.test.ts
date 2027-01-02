@@ -113,8 +113,13 @@ test("job_start returns at once, then its exit code and log tail wake the agent"
 	const log = started.details.log as string;
 	assert.equal(statSync(log).mode & 0o777, 0o600, "job output is private to the user");
 	assert.equal(readFileSync(log, "utf8"), "first-line\nlast-line\n");
+	assert.deepEqual({ ...started.details.job, elapsed: undefined }, { id: "job1", state: "running", elapsed: undefined }, "job_start details carry the running lifecycle");
+	assert.match(started.details.job.elapsed, /^\d+s$/u);
+	assert.equal("exitCode" in started.details.job, false, "a running job has no exit code");
 	assert.equal(h.jobMessages().length, 1);
 	assert.match(text(h.jobMessages()[0]), /Background job finished: job1 \[exit 3, \d+s\][\s\S]*first-line\nlast-line/u);
+	assert.deepEqual({ ...h.jobMessages()[0].details.job, elapsed: undefined }, { id: "job1", state: "exited", exitCode: 3, elapsed: undefined }, "the terminal message carries the exited lifecycle");
+	assert.match(h.jobMessages()[0].details.job.elapsed, /^\d+s$/u);
 	assert.match(sawResult, /exit 3/u, "the model is woken with the result, not left to poll");
 	assert.equal(h.provider.state.callCount, 3);
 });
@@ -133,7 +138,14 @@ test("bash moves a command that outlives its timeout to the background instead o
 	assert.match(moved, /check it with job_status, or stop it with job_stop/u);
 	assert.match(moved, /^before$/mu);
 	assert.doesNotMatch(moved, /^after$/mu);
+	const handedOff = h.toolResult("bash");
+	assert.equal(handedOff.details.id, "job1");
+	assert.equal(typeof handedOff.details.log, "string");
+	assert.equal(handedOff.details.job.id, "job1", "auto-background details carry the running lifecycle");
+	assert.equal(handedOff.details.job.state, "running");
+	assert.match(handedOff.details.job.elapsed, /^\d+s$/u);
 	assert.match(text(h.jobMessages()[0]), /job1 \[exit 0[\s\S]*before\nafter/u, "the command ran to completion after the hand-off");
+	assert.deepEqual({ ...h.jobMessages()[0].details.job, elapsed: undefined }, { id: "job1", state: "exited", exitCode: 0, elapsed: undefined });
 	assert.equal(h.provider.state.callCount, 3);
 });
 
@@ -156,6 +168,10 @@ test("job_stop ends the whole process group and records it without waking the ag
 	await until(() => !alive(child));
 	await until(() => h.jobMessages().length === 1);
 	assert.match(text(h.jobMessages()[0]), /job1 \[killed/u);
+	assert.equal(h.jobMessages()[0].details.job.id, "job1");
+	assert.equal(h.jobMessages()[0].details.job.state, "killed");
+	assert.equal("exitCode" in h.jobMessages()[0].details.job, false, "a killed job has no proven exit code");
+	assert.match(h.jobMessages()[0].details.job.elapsed, /^\d+s$/u);
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	assert.equal(h.provider.state.callCount, 4, "a job the agent stopped itself does not start another turn");
 });
